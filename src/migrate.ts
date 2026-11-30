@@ -1,0 +1,25 @@
+import {MIGRATIONS,LEDGER_TRIGGERS} from "./migrations";
+export type Db={q:(s:string,a?:any[])=>Promise<any[]>;run:(s:string,a?:any[])=>Promise<any>;exec:(s:string)=>Promise<any>};
+export const TABLES=["clients","client_billing_details","services","client_custom_rates","invoices","invoice_items","payments","receipts","write_offs","writers","writer_rates","orders","order_events","writer_earnings","employees","employee_comp","attendance","leave_requests","performance_reviews","employee_docs","payroll_params","payroll_runs","payslips","tax_params","wht_remit","documents","expenses","expense_approvals","approval_rules","recurring_expenses","budgets","tasks","task_comments","leads","lead_activities","accounts","exchange_rates","journal_entries","journal_lines","reconciliations","recon_items","public_holidays","hr_settings","leave_types","employment_history","employee_contracts","order_reviews","suppliers","assets","asset_dep","recurring_journals","recurring_journal_lines","fiscal_years","approval_policy","approval_steps","order_approval_rules","order_action_requests","statement_lines","wht_certificates","business_settings","invoice_sequences","audit_logs","application_preferences"];
+/** Configuration tables that migrations fill on purpose. They are never part of the "no data lost" check, and a backup that lacks them must not wipe them. */
+export const SEEDED=["accounts","approval_rules","payroll_params","tax_params","approval_policy","order_approval_rules","leave_types","hr_settings"];
+export async function dumpAll(db:Db){const o:any={app:"elitext",version:3,at:new Date().toISOString()};for(const t of TABLES){try{o[t]=await db.q(`SELECT * FROM ${t}`)}catch{o[t]=[]}}return o}
+export async function loadAll(db:Db,o:any,present:Set<string>){
+ for(const t of [...TABLES].reverse()){if(SEEDED.includes(t)&&!present.has(t))continue;await db.run(`DELETE FROM ${t}`)}
+ for(const t of TABLES){if(!present.has(t))continue;for(const r of o[t]){const k=Object.keys(r).filter(c=>/^\w+$/.test(c));await db.run(`INSERT INTO ${t}(${k.join(",")}) VALUES(${k.map(()=>"?").join(",")})`,k.map(c=>r[c]))}}}
+export async function restoreAll(db:Db,o:any){
+ if(!o||o.app!=="elitext")throw new Error("This file is not an Elitext backup.");
+ const present=new Set(TABLES.filter(t=>Array.isArray(o[t])));for(const t of ["clients","invoices","payments"])if(!present.has(t))throw new Error("Backup is incomplete: "+t);
+ const before=await dumpAll(db);for(const t of LEDGER_TRIGGERS)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
+ try{try{await loadAll(db,o,present)}catch(e){await loadAll(db,before,new Set(TABLES));throw new Error("Restore failed and your existing data was put back. Details: "+((e as any)?.message||e))}}
+ finally{for(const t of LEDGER_TRIGGERS)await db.exec(t.sql)}}
+/** Applies pending migrations. Every migration is safe to repeat, so a crash half-way is repaired on the next start. Returns the versions applied. */
+export async function runMigrations(db:Db,saveBackup:(name:string,json:string)=>Promise<string>){
+ await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");
+ const done=new Set((await db.q("SELECT version FROM schema_migrations")).map(r=>r.version)),todo=MIGRATIONS.filter(m=>!done.has(m.version));if(!todo.length)return [] as number[];
+ const prot=TABLES.filter(t=>!SEEDED.includes(t)),counts=async()=>{const o:any={};for(const t of prot){try{o[t]=(await db.q(`SELECT COUNT(*) n FROM ${t}`))[0].n}catch{o[t]=-1}}return o};
+ let before=await counts();const name=`pre-migration-${todo[0].version}-${new Date().toISOString().replace(/[:.]/g,"-")}.json`,file=await saveBackup(name,JSON.stringify(await dumpAll(db)));
+ for(const m of todo){for(const st of m.sql){try{await db.exec(st)}catch(e){if(!/duplicate column/i.test(String((e as any)?.message||e)))throw e}}
+  const after=await counts();for(const t of prot)if(before[t]>=0&&after[t]!==before[t])throw new Error(`Upgrade check failed for ${t} (${before[t]} -> ${after[t]}). Your data is unchanged; restore the safety backup if needed: ${file}`);
+  await db.run("INSERT INTO schema_migrations(version,name,backup_file,checks) VALUES(?,?,?,?)",[m.version,m.name,file,JSON.stringify(after)]);before=after}
+ return todo.map(m=>m.version)}

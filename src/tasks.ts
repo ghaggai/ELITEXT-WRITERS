@@ -1,0 +1,11 @@
+import {q,x,audit,me,allowed} from "./lib";
+export const TPRIO=["Low","Normal","High","Urgent"],TSTAT=["Open","In progress","Done","Cancelled"],TLINK=["","Client","Lead","Order","Employee","Expense","Invoice","Other"];
+const get=async(id:number)=>{const t=(await q("SELECT * FROM tasks WHERE id=?",[id]))[0];if(!t)throw new Error("Task not found.");return t};
+const ok=(t:any)=>allowed("tasks.manage")||t.assignee===me().username||t.created_by===me().username;
+export async function createTask(f:any){const u=me().username,who=(f.assignee||u).trim();if(!(f.title||"").trim())throw new Error("Enter a task title.");if(who!==u&&!allowed("tasks.manage"))throw new Error("You can only create tasks for yourself.");
+ if(!(await q("SELECT 1 FROM users WHERE username=? AND active=1",[who])).length)throw new Error("Choose an active user.");
+ const r=await x("INSERT INTO tasks(title,description,assignee,created_by,priority,due_date,link_type,link_ref) VALUES(?,?,?,?,?,?,?,?)",[f.title.trim(),f.description||null,who,u,f.priority||"Normal",f.due_date||null,f.link_type||null,f.link_ref||null]);await audit("create","task",r.lastInsertId,f.title);return r.lastInsertId as number}
+export async function setTaskStatus(id:number,status:string){const t=await get(id);if(!ok(t))throw new Error("You cannot change this task.");if(!TSTAT.includes(status))throw new Error("Invalid status.");
+ await x("UPDATE tasks SET status=?,done_at=? WHERE id=?",[status,status==="Done"?new Date().toISOString():null,id]);await audit("status","task",id,t.title,t.status,status)}
+export async function reassignTask(id:number,who:string){if(!allowed("tasks.manage"))throw new Error("Permission denied (tasks.manage).");const t=await get(id);if(!(await q("SELECT 1 FROM users WHERE username=? AND active=1",[who])).length)throw new Error("Choose an active user.");await x("UPDATE tasks SET assignee=? WHERE id=?",[who,id]);await audit("reassign","task",id,t.title,t.assignee,who)}
+export async function addTaskComment(id:number,text:string){const t=await get(id);if(!ok(t))throw new Error("You cannot comment on this task.");if(!(text||"").trim())return;await x("INSERT INTO task_comments(task_id,by_user,text) VALUES(?,?,?)",[id,me().username,text.trim()])}

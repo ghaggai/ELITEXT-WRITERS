@@ -1,0 +1,67 @@
+name: Build macOS DMG (Intel + Apple Silicon)
+
+on:
+  workflow_dispatch:        # adds the "Run workflow" button in the Actions tab
+  push:
+    tags: ['v*']            # also builds when you create a tag such as v1.0.1
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: macos-latest   # Apple Silicon runner; the Intel build is cross-compiled
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false      # if one build fails, the other still finishes
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            label: Intel (x86_64)
+          - target: aarch64-apple-darwin
+            label: Apple Silicon (aarch64)
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust with both macOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: rust-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.toml') }}
+          restore-keys: rust-${{ matrix.target }}-
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run tests
+        run: npm test
+
+      - name: Generate app icons from the Elitext logo
+        run: npx tauri icon src/assets/app-icon-1024.png
+
+      - name: Build the DMG (${{ matrix.target }})
+        run: npx tauri build --target ${{ matrix.target }} --bundles dmg
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elitext-Writers-Manager-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 30

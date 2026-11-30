@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT UNIQUE COLLATE NOCASE,phone TEXT,whatsapp TEXT,country TEXT,city TEXT,type TEXT NOT NULL DEFAULT 'Individual' CHECK(type IN('Individual','Business','Institution','Other')),status TEXT NOT NULL DEFAULT 'Active',onboarded TEXT,notes TEXT,archived INTEGER NOT NULL DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS client_billing_details(client_id INTEGER PRIMARY KEY REFERENCES clients(id),billing_name TEXT,address TEXT,company TEXT,tax_id TEXT);
+CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,description TEXT,category TEXT,unit TEXT NOT NULL DEFAULT 'page' CHECK(unit IN('page','word','project','fixed','hour')),rate REAL NOT NULL DEFAULT 0 CHECK(rate>=0),active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS client_custom_rates(client_id INTEGER NOT NULL REFERENCES clients(id),service_id INTEGER NOT NULL REFERENCES services(id),rate REAL NOT NULL CHECK(rate>=0),PRIMARY KEY(client_id,service_id));
+CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY,number TEXT NOT NULL UNIQUE,client_id INTEGER NOT NULL REFERENCES clients(id),issue_date TEXT NOT NULL,due_date TEXT NOT NULL,reference TEXT,po TEXT,instructions TEXT,notes TEXT,discount REAL NOT NULL DEFAULT 0 CHECK(discount>=0),tax_rate REAL NOT NULL DEFAULT 0 CHECK(tax_rate>=0),subtotal REAL NOT NULL,total REAL NOT NULL CHECK(total>=0),status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN('draft','sent','cancelled')),snap TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS invoice_items(id INTEGER PRIMARY KEY,invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,service_name TEXT NOT NULL,description TEXT,qty REAL NOT NULL CHECK(qty>0),unit TEXT NOT NULL,rate REAL NOT NULL CHECK(rate>=0),discount_pct REAL NOT NULL DEFAULT 0,total REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id),invoice_id INTEGER NOT NULL REFERENCES invoices(id),amount REAL NOT NULL CHECK(amount>0),date TEXT NOT NULL,reference TEXT,notes TEXT,overpay INTEGER NOT NULL DEFAULT 0,method TEXT NOT NULL DEFAULT 'Wise bank transfer (USD)',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS receipts(id INTEGER PRIMARY KEY,number TEXT NOT NULL UNIQUE,payment_id INTEGER NOT NULL UNIQUE REFERENCES payments(id),created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS business_settings(key TEXT PRIMARY KEY,value TEXT);
+CREATE TABLE IF NOT EXISTS invoice_sequences(key TEXT PRIMARY KEY,last INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_logs(id INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,action TEXT,entity TEXT,entity_id TEXT,detail TEXT);
+CREATE TABLE IF NOT EXISTS application_preferences(key TEXT PRIMARY KEY,value TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pay_ref ON payments(reference) WHERE reference IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_inv_client ON invoices(client_id);
+CREATE INDEX IF NOT EXISTS ix_inv_status ON invoices(status,due_date);
+CREATE INDEX IF NOT EXISTS ix_items_inv ON invoice_items(invoice_id);
+CREATE INDEX IF NOT EXISTS ix_pay_inv ON payments(invoice_id);
+CREATE INDEX IF NOT EXISTS ix_pay_date ON payments(date);
+CREATE INDEX IF NOT EXISTS ix_audit ON audit_logs(entity,entity_id);
+CREATE TABLE IF NOT EXISTS write_offs(id INTEGER PRIMARY KEY,number TEXT NOT NULL UNIQUE,invoice_id INTEGER NOT NULL REFERENCES invoices(id),client_id INTEGER NOT NULL REFERENCES clients(id),amount REAL NOT NULL CHECK(amount>0),date TEXT NOT NULL,reason TEXT,notes TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,reversed_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_wo_inv ON write_offs(invoice_id)

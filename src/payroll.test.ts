@@ -1,0 +1,33 @@
+import {describe,it,expect} from "vitest";import {compute,DEFAULT_PARAMS as P,validateParams,paramsToRows,rowsToParams,lastDay,weekdays} from "./payroll";
+const K=(n:number)=>Math.round(n*100);const base={basic:0,allowances:0,bonus:0,overtime:0,otherDed:0,insurance:0,resident:true,exempt:{}};
+const run=(gross:number,x:any={})=>compute({...base,basic:K(gross),...x},P);
+describe("Kenya payroll engine (rates as at Nov 2026)",()=>{
+ it("KES 100,000 matches published worked example",()=>{const r=run(100000);expect(r.nssf).toBe(K(6000));expect(r.shif).toBe(K(2750));expect(r.ahl).toBe(K(1500));expect(r.taxable).toBe(K(89750));expect(r.tax).toBe(2170835);expect(r.paye).toBe(1930835);expect(r.net).toBe(7044165)});
+ it("KES 50,000 matches published example",()=>{const r=run(50000);expect(r.nssf).toBe(K(3000));expect(r.paye).toBe(584585);expect(r.net).toBe(3902915)});
+ it("low earner pays no PAYE after relief",()=>{const r=run(20000);expect(r.nssf).toBe(K(1200));expect(r.shif).toBe(K(550));expect(r.paye).toBe(0)});
+ it("NSSF stops at the upper earnings limit (max 6,480 each)",()=>{const r=run(200000);expect(r.nssf).toBe(K(6480));expect(r.nssfEr).toBe(K(6480));expect(r.ahl).toBe(K(3000));expect(r.employerCost).toBe(K(200000)+K(6480)+K(3000)+K(50))});
+ it("NSSF below the lower limit is 6% of pay",()=>expect(run(6000).nssf).toBe(K(360)));
+ it("SHIF minimum applies",()=>expect(run(5000).shif).toBe(K(300)));
+ it("band boundaries",()=>{expect(compute({...base,basic:K(24000)},{...P,on:{...P.on,nssf:false,shif:false,ahl:false}}).tax).toBe(K(2400));expect(compute({...base,basic:K(32333)},{...P,on:{...P.on,nssf:false,shif:false,ahl:false}}).tax).toBe(K(2400)+K(2083.25))});
+ it("non-residents get no personal relief",()=>expect(run(50000,{resident:false}).paye).toBe(584585+240000));
+ it("insurance relief is 15% capped at 5,000",()=>{expect(run(50000,{insurance:K(10000)}).paye).toBe(584585-K(1500));expect(run(50000,{insurance:K(100000)}).paye).toBe(584585-K(5000))});
+ it("bonus, overtime, piece pay and other deductions",()=>{const r=run(50000,{bonus:K(5000),overtime:K(1000),piece:K(2000),otherDed:K(500)});expect(r.gross).toBe(K(58000));expect(r.net).toBe(r.gross-r.nssf-r.shif-r.ahl-r.paye-K(500))});
+ it("switching a statutory deduction off is flagged as a compliance issue",()=>{const r=compute({...base,basic:K(50000)},{...P,on:{...P.on,nssf:false}});expect(r.nssf).toBe(0);expect(r.flags.join()).toMatch(/does not exempt/)});
+ it("employee exemption needs a reason and is flagged",()=>{const r=run(50000,{exempt:{shif:"Covered by employer scheme"}});expect(r.shif).toBe(0);expect(r.flags.join()).toMatch(/Covered by employer scheme/)});
+ it("net always reconciles",()=>{for(const g of [8000,35000,150000,900000]){const r=run(g);expect(r.net).toBe(r.gross-r.nssf-r.shif-r.ahl-r.paye)}});
+ it("params round-trip and validation",()=>{expect(rowsToParams(paramsToRows(P).map(([key,value])=>({key,value})))).toEqual(P);expect(validateParams(P)).toBe("");expect(validateParams({...P,bands:[[100,10]]})).toMatch(/no upper limit/);expect(validateParams({...P,nssfUel:1})).toMatch(/upper/)});
+ it("period helpers",()=>{expect(lastDay("2026-02")).toBe("2026-02-28");expect(lastDay("2028-02")).toBe("2028-02-29");expect(weekdays("2026-11-02","2026-11-06")).toBe(5);expect(weekdays("2026-11-06","2026-11-09")).toBe(2)});
+});
+import {prorate} from "./payroll";
+describe("part-month pay (V3.8)",()=>{
+ const c=(basic=3100000,allow=620000,from="2026-01-01")=>[{from,basic,allow}];
+ it("pays a full month exactly",()=>{const r=prorate({period:"2026-03",start:"2025-01-01",end:null,comps:c(),basis:"calendar"});expect(r).toMatchObject({basic:3100000,allow:620000,paid:31,den:31,partial:false})});
+ it("starter: paid from the start date (calendar days)",()=>{const r=prorate({period:"2026-03",start:"2026-03-16",end:null,comps:c(),basis:"calendar"});expect(r.paid).toBe(16);expect(r.basic).toBe(Math.round(3100000*16/31));expect(r.note).toMatch(/16 of 31/);expect(r.note).toMatch(/started 2026-03-16/)});
+ it("leaver: paid to the last day, inclusive",()=>{const r=prorate({period:"2026-03",start:"2025-01-01",end:"2026-03-10",comps:c(),basis:"calendar"});expect(r.paid).toBe(10);expect(r.basic).toBe(1000000)});
+ it("starter and leaver in the same month",()=>{const r=prorate({period:"2026-02",start:"2026-02-10",end:"2026-02-19",comps:c(2800000,0),basis:"calendar"});expect(r.paid).toBe(10);expect(r.basic).toBe(1000000)});
+ it("working-day basis counts Monday to Friday",()=>{const r=prorate({period:"2026-03",start:"2026-03-16",end:null,comps:c(2200000,0),basis:"working"});expect(r.den).toBe(22);expect(r.paid).toBe(12);expect(r.basic).toBe(1200000)});
+ it("a raise in the middle of the month is paid from its own date",()=>{const r=prorate({period:"2026-03",start:"2025-01-01",end:null,comps:[{from:"2025-01-01",basic:3100000,allow:0},{from:"2026-03-16",basic:6200000,allow:0}],basis:"calendar"});expect(r.paid).toBe(31);expect(r.basic).toBe(Math.round(3100000*15/31+6200000*16/31))});
+ it("unpaid leave removes its share of working days",()=>{const r=prorate({period:"2026-03",start:"2025-01-01",end:null,comps:c(2200000,0),basis:"calendar",unpaidDays:2});expect(r.employedWorking).toBe(22);expect(r.basic).toBe(Math.round(2200000*(1-2/22)));expect(r.unpaidDays).toBe(2);expect(r.partial).toBe(true)});
+ it("nothing is paid outside the employment dates, or without a salary record",()=>{expect(prorate({period:"2026-03",start:"2026-04-01",end:null,comps:c(),basis:"calendar"}).none).toBe(true);expect(prorate({period:"2026-03",start:"2025-01-01",end:"2026-02-28",comps:c(),basis:"calendar"}).none).toBe(true);expect(prorate({period:"2026-03",start:"2025-01-01",end:null,comps:[],basis:"calendar"}).note).toMatch(/No salary/)});
+ it("pays days before the first salary record at that salary and says so",()=>{const r=prorate({period:"2026-03",start:"2026-03-01",end:null,comps:c(3100000,0,"2026-03-10"),basis:"calendar"});expect(r.paid).toBe(31);expect(r.basic).toBe(3100000);expect(r.note).toMatch(/first salary record starts 2026-03-10/)});
+});

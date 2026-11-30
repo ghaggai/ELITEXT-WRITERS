@@ -1,0 +1,40 @@
+import {describe,it,expect} from "vitest";import fs from "node:fs";import {createRequire} from "node:module";
+let DatabaseSync:any=null;try{DatabaseSync=createRequire(import.meta.url)("node:sqlite").DatabaseSync}catch{}
+import {runMigrations,dumpAll,restoreAll,TABLES,Db} from "./migrate";import {MIGRATIONS} from "./migrations";
+const mk=()=>{const db=new DatabaseSync(":memory:");for(const s of fs.readFileSync("src/schema.sql","utf8").split(";").filter(x=>x.trim()))db.exec(s);
+ const a:Db={q:async(s,p=[])=>db.prepare(s).all(...p).map((r:any)=>({...r})),run:async(s,p=[])=>{const r=db.prepare(s).run(...p);return {rowsAffected:Number(r.changes),lastInsertId:Number(r.lastInsertRowid)}},exec:async s=>{db.exec(s)}};return {db,a}};
+const v21=(db:any)=>{db.exec("INSERT INTO clients(name,email) VALUES('Jane','j@x.com'),('Bob','b@x.com')");db.exec("INSERT INTO services(name,unit,rate) VALUES('Editing','page',5)");
+ db.exec("INSERT INTO invoices(number,client_id,issue_date,due_date,subtotal,total,status,snap) VALUES('ELX-2026-0001',1,'2026-01-01','2026-01-15',100,100,'sent','{}'),('ELX-2026-0002',2,'2026-01-02','2026-01-16',50,50,'sent','{}')");
+ db.exec("INSERT INTO payments(client_id,invoice_id,amount,date,reference) VALUES(1,1,60,'2026-01-05','W1')");db.exec("INSERT INTO receipts(number,payment_id) VALUES('RCT-1',1)");db.exec("INSERT INTO write_offs(number,invoice_id,client_id,amount,date,reason) VALUES('WO-1',2,2,50,'2026-01-20','x')");
+ db.exec("INSERT INTO audit_logs(action,entity,entity_id,detail) VALUES('create','client','1','Jane')");db.exec("INSERT INTO business_settings(key,value) VALUES('prefix','ELX')")};
+const cnt=(db:any,t:string)=>db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;const save=async(n:string)=>"backups/"+n;
+const applyAll=(db:any,upTo:number)=>{for(const m of MIGRATIONS)if(m.version<=upTo)for(const s of m.sql)try{db.exec(s)}catch(e:any){if(!/duplicate column/.test(String(e.message)))throw e}};
+describe.skipIf(!DatabaseSync)("database upgrade safety",()=>{
+ it("fresh install applies every migration and records them",async()=>{const {db,a}=mk();expect(await runMigrations(a,save)).toEqual(MIGRATIONS.map(m=>m.version));expect(cnt(db,"schema_migrations")).toBe(MIGRATIONS.length);expect(cnt(db,"accounts")).toBeGreaterThan(30);expect(await runMigrations(a,save)).toEqual([])});
+ it("upgrading a v2.1 database with data keeps every record and takes a backup first",async()=>{const {db,a}=mk();v21(db);let backup:any=null;await runMigrations(a,async(n,j)=>{backup=JSON.parse(j);return n});
+  expect(backup.clients.length).toBe(2);expect(backup.invoices.length).toBe(2);for(const [t,n] of [["clients",2],["invoices",2],["payments",1],["receipts",1],["write_offs",1],["services",1],["audit_logs",1]] as any)expect(cnt(db,t)).toBe(n);
+  expect(db.prepare("SELECT hash FROM audit_logs").get().hash).toBeNull()});
+ it("REPRODUCES THE REPORTED BUG: upgrade applied but not recorded (accounts 33 -> 34) now completes",async()=>{const {db,a}=mk();v21(db);
+  db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");applyAll(db,3004);for(const v of [3001,3002,3003,3004])db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${v},'x')`);
+  applyAll(db,3005);const accountsBefore=cnt(db,"accounts");expect(accountsBefore).toBe(34);
+  expect(await runMigrations(a,save)).toEqual([3005,3006,3007,3008,3009]);expect(cnt(db,"accounts")).toBe(37);expect(cnt(db,"clients")).toBe(2)});
+ it("also completes when nothing past 3003 was recorded (the V3.3 retry state)",async()=>{const {db,a}=mk();v21(db);db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");applyAll(db,3004);for(const v of [3001,3002,3003])db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${v},'x')`);
+  expect(await runMigrations(a,save)).toEqual([3004,3005,3006,3007,3008,3009])});
+ it("a crash half-way through a migration is repaired on the next start",async()=>{const {db,a}=mk();v21(db);let n=0;const flaky:Db={...a,exec:async s=>{if(/CREATE TABLE IF NOT EXISTS employee_comp/.test(s)&&n++===0)throw new Error("disk full");return a.exec(s)}};
+  await expect(runMigrations(flaky,save)).rejects.toThrow(/disk full/);expect(cnt(db,"clients")).toBe(2);expect((await runMigrations(a,save)).includes(3004)).toBe(true);expect(cnt(db,"schema_migrations")).toBe(MIGRATIONS.length)});
+ it("the safety check still catches REAL data loss",async()=>{const {db,a}=mk();v21(db);const bad:Db={...a,exec:async s=>{await a.exec(s);if(/CREATE TABLE IF NOT EXISTS roles/.test(s))db.exec("DELETE FROM write_offs")}};
+  await expect(runMigrations(bad,save)).rejects.toThrow(/Upgrade check failed for write_offs/)});
+});
+const withLedger=(db:any)=>{db.exec("INSERT INTO exchange_rates(date,kes_per_usd) VALUES('2026-01-01',130)");db.exec("INSERT INTO journal_entries(number,date,memo,ccy,rate,source,source_id,status) VALUES('JE-1','2026-01-10','t','USD',130,'invoice','1','pending')");
+ db.exec("INSERT INTO journal_lines(entry_id,account_id,debit_kes,credit_kes,orig_debit,orig_credit,ccy) VALUES(1,(SELECT id FROM accounts WHERE code='1100'),13000,0,100,0,'USD'),(1,(SELECT id FROM accounts WHERE code='4000'),0,13000,0,100,'USD')");db.exec("UPDATE journal_entries SET status='posted'")};
+describe.skipIf(!DatabaseSync)("backup and restore",()=>{
+ it("round-trips a ledger with immutable entries and brings the triggers back",async()=>{const {db,a}=mk();v21(db);await runMigrations(a,save);withLedger(db);const dump=await dumpAll(a);
+  db.exec("DROP TRIGGER trg_jl_del");db.exec("DROP TRIGGER trg_je_del");db.exec("DELETE FROM journal_lines");db.exec("DELETE FROM journal_entries");db.exec("DELETE FROM clients WHERE id>0 AND 0");
+  await restoreAll(a,dump);expect(cnt(db,"journal_entries")).toBe(1);expect(cnt(db,"journal_lines")).toBe(2);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5);expect(()=>db.exec("DELETE FROM journal_lines")).toThrow()});
+ it("restoring an OLD backup keeps the chart of accounts and rates, and clears ledger data that no longer matches",async()=>{const {db,a}=mk();v21(db);const old=await dumpAll(a);await runMigrations(a,save);withLedger(db);const accounts=cnt(db,"accounts");
+  for(const t of TABLES.filter(t=>!["clients","client_billing_details","services","client_custom_rates","invoices","invoice_items","payments","receipts","write_offs","business_settings","invoice_sequences","audit_logs","application_preferences"].includes(t)))delete old[t];
+  await restoreAll(a,old);expect(cnt(db,"accounts")).toBe(accounts);expect(cnt(db,"approval_rules")).toBeGreaterThan(0);expect(cnt(db,"payroll_params")).toBeGreaterThan(0);expect(cnt(db,"journal_entries")).toBe(0);expect(cnt(db,"clients")).toBe(2);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5)});
+ it("a failing restore puts the existing data back",async()=>{const {db,a}=mk();v21(db);await runMigrations(a,save);const bad=await dumpAll(a);bad.payments=[{id:99,client_id:1,invoice_id:12345,amount:5,date:"2026-01-01"}];
+  await expect(restoreAll(a,bad)).rejects.toThrow(/existing data was put back/);expect(cnt(db,"clients")).toBe(2);expect(cnt(db,"invoices")).toBe(2);expect(cnt(db,"payments")).toBe(1);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5)});
+ it("rejects files that are not Elitext backups",async()=>{const {a}=mk();await expect(restoreAll(a,{app:"other"})).rejects.toThrow(/not an Elitext/);await expect(restoreAll(a,{app:"elitext",clients:[]})).rejects.toThrow(/incomplete/)});
+});

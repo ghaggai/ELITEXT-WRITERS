@@ -1,0 +1,15 @@
+[package]
+name = "elitext-writers-manager"
+version = "3.8.1"
+edition = "2021"
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-opener = "2"
+[profile.release]
+opt-level = "s"
+lto = true
