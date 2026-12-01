@@ -35,8 +35,42 @@ export async function webSignIn(email:string,password:string):Promise<WebSession
  if(!["owner","admin"].includes(membership.role))throw new Error("Web access is not enabled for staff accounts yet. The first web release is restricted to organisation owners and administrators.");
  const session:WebSession={accessToken:data.access_token,refreshToken:data.refresh_token,expiresAt:Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600)),user:data.user,organizationId:membership.organization_id,role:membership.role};
  saveWebSession(session);
+ // Registry migration is deployed separately; missing registry must not block login.
+ try{await webTouchDevice(session)}catch{/* Browser can still use existing cloud tables while V14.0 migration is pending. */}
  return session;
 }
+let volatileWebDeviceId:string|null=null;
+function webDeviceId():string{
+ try{
+  const existing=localStorage.getItem("elitext.web.device-id.v1");
+  if(existing&&/^[0-9a-f-]{36}$/i.test(existing))return existing;
+  const created=crypto.randomUUID();
+  localStorage.setItem("elitext.web.device-id.v1",created);
+  return created;
+ }catch{
+  if(!volatileWebDeviceId)volatileWebDeviceId=crypto.randomUUID();
+  return volatileWebDeviceId;
+ }
+}
+/** Heartbeat for this browser installation in the same organisation device registry used by desktop. */
+export async function webTouchDevice(session:WebSession):Promise<void>{
+ const token=await webToken(session);
+ await request("/rest/v1/elitext_devices?on_conflict=organization_id,device_id",{
+  method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},
+  body:JSON.stringify({organization_id:session.organizationId,device_id:webDeviceId(),user_id:session.user.id,platform:"web",device_name:"Elitext Web",last_seen_at:new Date().toISOString()})
+ },token);
+}
+export async function webOrganizationSummary(session:WebSession):Promise<{id:string;name:string}>{
+ const rows=await request("/rest/v1/elitext_organizations?select=id,name&id=eq."+encodeURIComponent(session.organizationId),{method:"GET"},await webToken(session));
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The paired Elitext organisation could not be loaded.");
+ return rows[0];
+}
+export async function webDeviceRows(session:WebSession):Promise<{device_id:string;platform:"desktop"|"web";device_name:string;user_id:string;last_seen_at:string;created_at:string}[]>{
+ const rows=await request("/rest/v1/elitext_devices?select=device_id,platform,device_name,user_id,last_seen_at,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=last_seen_at.desc",{method:"GET"},await webToken(session));
+ if(!Array.isArray(rows))throw new Error("The cloud returned an invalid device list.");
+ return rows;
+}
+
 export async function webRows(session:WebSession,table:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders"){
  const token=await webToken(session);
  const fields:Record<typeof table,string>={
