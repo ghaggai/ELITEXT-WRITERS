@@ -135,7 +135,7 @@ export async function saveLocalCloudRecordMap(input:{entityType:CloudEntityType;
 
 
 type OperationalEntity="client"|"service";
-type OperationalSyncResult={clientsUploaded:number;servicesUploaded:number;clientsUpdated:number;servicesUpdated:number;skipped:number;errors:{entity:string;localId:number;message:string}[]};
+type OperationalSyncResult={clientsUploaded:number;servicesUploaded:number;clientsUpdated:number;servicesUpdated:number;clientsDownloaded:number;servicesDownloaded:number;skipped:number;errors:{entity:string;localId:number;message:string}[]};
 
 async function operationalFingerprint(payload:Record<string,unknown>):Promise<string>{
  const stable=Object.fromEntries(Object.entries(payload).filter(([key])=>key!=="organization_id"&&key!=="updated_by").sort(([a],[b])=>a.localeCompare(b)));
@@ -228,13 +228,61 @@ async function pushChangedOperationalRecord(entityType:OperationalEntity,row:any
  return true;
 }
 
+
+async function markOperationalConflict(mapping:LocalCloudRecordMap){
+ await xs("UPDATE sync_record_map SET sync_state='conflict',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND sync_state='synced'",[mapping.organization_id,mapping.device_id,mapping.entity_type,mapping.local_id]);
+}
+async function pullChangedOperationalRecord(entityType:OperationalEntity,row:any,token:string):Promise<boolean>{
+ if(!membership||!session)throw new Error("Cloud account is not connected.");
+ const localId=Number(row.id);
+ const mapping=await localCloudRecordMap(entityType,localId);
+ if(!mapping||mapping.sync_state!=="synced")return false;
+ const table=entityType==="client"?"elitext_clients":"elitext_services";
+ const remoteRows=await api("/rest/v1/"+table+"?select=*&id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteRows)||remoteRows.length!==1)throw new Error("The mapped cloud record could not be found.");
+ const remote=remoteRows[0];
+ const localPayload=cloudRecordPayload(entityType,row,membership.organization_id,session.user.id);
+ const localFingerprint=await operationalFingerprint(localPayload);
+ const remoteLocal=entityType==="client"?{
+  id:localId,name:remote.name,email:remote.email,phone:remote.phone,whatsapp:remote.whatsapp,country:remote.country,city:remote.city,
+  type:remote.client_type,status:remote.status,onboarded:remote.onboarded_on,notes:remote.notes,archived:remote.deleted_at?1:0,
+  archived_at:remote.deleted_at,created_at:remote.created_at
+ }:{
+  id:localId,name:remote.name,description:remote.description,category:remote.category,unit:remote.unit,active:remote.active?1:0
+ };
+ const remotePayload=cloudRecordPayload(entityType,remoteLocal,membership.organization_id,remote.updated_by||session.user.id);
+ const remoteFingerprint=await operationalFingerprint(remotePayload);
+ const remoteVersion=Number(remote.version);
+ if(!Number.isSafeInteger(remoteVersion)||remoteVersion<1)throw new Error("The cloud record returned an invalid version.");
+ const localChanged=localFingerprint!==mapping.last_synced_fingerprint;
+ const remoteChanged=remoteVersion!==mapping.base_remote_version;
+ if(localChanged&&remoteChanged){await markOperationalConflict(mapping);throw new Error("Both this device and the cloud copy changed. Neither version was overwritten; resolve this conflict before continuing.");}
+ if(!remoteChanged)return false;
+ if(localChanged){throw new Error("The local record changed and the cloud version is newer. The local edit was not overwritten.");}
+ await xs("BEGIN IMMEDIATE");
+ try{
+  if(entityType==="client"){
+   await xs("UPDATE clients SET name=?,email=?,phone=?,whatsapp=?,country=?,city=?,type=?,status=?,onboarded=?,notes=?,archived=?,archived_at=? WHERE id=?",
+    [remoteLocal.name,remoteLocal.email,remoteLocal.phone,remoteLocal.whatsapp,remoteLocal.country,remoteLocal.city,remoteLocal.type,remoteLocal.status,remoteLocal.onboarded,remoteLocal.notes,remoteLocal.archived,remoteLocal.archived_at,localId]);
+  }else{
+   await xs("UPDATE services SET name=?,description=?,category=?,unit=?,active=? WHERE id=?",
+    [remoteLocal.name,remoteLocal.description,remoteLocal.category,remoteLocal.unit,remoteLocal.active,localId]);
+  }
+  await xs("UPDATE sync_record_map SET base_remote_version=?,last_synced_fingerprint=?,local_version=local_version+1,sync_state='synced',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND base_remote_version=? AND sync_state='synced'",
+   [remoteVersion,remoteFingerprint,mapping.organization_id,mapping.device_id,entityType,localId,mapping.cloud_id,mapping.base_remote_version]);
+  const verify=await q("SELECT base_remote_version,last_synced_fingerprint,sync_state FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=?",[mapping.organization_id,mapping.device_id,entityType,localId]);
+  if(!verify[0]||Number(verify[0].base_remote_version)!==remoteVersion||verify[0].last_synced_fingerprint!==remoteFingerprint||verify[0].sync_state!=="synced")throw new Error("The local sync mapping changed during the cloud download.");
+  await xs("COMMIT");
+ }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
+ return true;
+}
+
 /**
- * First-tranche, create-only upload for client and service master records.
- * Each create has a durable UUID before the network request, so retries cannot
- * create duplicate cloud records. Existing mapped records are never overwritten.
+ * Bidirectional sync for mapped client and service master records. Creates use durable UUIDs;
+ * updates use optimistic versions. Pulls only apply when the local copy is unchanged.
  */
 export async function syncOperationalRecords(limit=50):Promise<OperationalSyncResult>{
- const result:OperationalSyncResult={clientsUploaded:0,servicesUploaded:0,clientsUpdated:0,servicesUpdated:0,skipped:0,errors:[]};
+ const result:OperationalSyncResult={clientsUploaded:0,servicesUploaded:0,clientsUpdated:0,servicesUpdated:0,clientsDownloaded:0,servicesDownloaded:0,skipped:0,errors:[]};
  if(!cloudConnected()||!session||!membership)return result;
  if(!Number.isSafeInteger(limit)||limit<1||limit>250)throw new Error("Operational sync batch size must be between 1 and 250.");
  if(!["owner","admin"].includes(membership.role))throw new Error("Only organisation owners and administrators can sync operational records.");
@@ -259,9 +307,13 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
   const mapped=await q("SELECT t.* FROM "+table+" t JOIN sync_record_map m ON m.local_id=t.id AND m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.sync_state='synced' ORDER BY t.id",[membership.organization_id,device,entityType]);
   for(const row of mapped){
    try{
-    const updated=await pushChangedOperationalRecord(entityType,row,token);
-    if(updated){if(entityType==="client")result.clientsUpdated++;else result.servicesUpdated++}
-    else result.skipped++;
+    const pulled=await pullChangedOperationalRecord(entityType,row,token);
+    if(pulled){if(entityType==="client")result.clientsDownloaded++;else result.servicesDownloaded++}
+    else {
+     const updated=await pushChangedOperationalRecord(entityType,row,token);
+     if(updated){if(entityType==="client")result.clientsUpdated++;else result.servicesUpdated++}
+     else result.skipped++;
+    }
    }catch(error){result.errors.push({entity:entityType,localId:Number(row.id),message:String((error as Error)?.message||error).slice(0,500)})}
   }
  }
