@@ -28,6 +28,7 @@ import wiseL from "./assets/pay/wise.png";
 import remL from "./assets/pay/remitly.png";
 import mpeL from "./assets/pay/mpesa.png";
 import {openUrl} from "@tauri-apps/plugin-opener";
+import {Journey} from "./Journey";
 const {q,x,note,confirmBox}=L;
 
 function useQ(sql:string,a:any[]=[]){const {tick}=useC();const [r,setR]=useState<any[]>([]);useEffect(()=>{let ok=true;q(sql,a).then(x=>{if(ok)setR(x)}).catch(console.error);return()=>{ok=false}},[sql,JSON.stringify(a),tick]);return r}
@@ -651,7 +652,7 @@ export default function App(){
  if(user.must)return <ChangePw forced onDone={()=>setUser({...L.me()})}/>;
  const go=(p:string,t?:string)=>{setModal(null);setSq("");setPage(p);setTab(t||"")};
  const ctx={S,tick,bump,open:setModal,close:()=>setModal(null),go,tab,setTab,crumb:sq?"":groupOf(page)?.label};
- const Page:any=!canSee(page,A)?Denied:({orders:Orders,writers:Writers,earnings:Earnings,dashboard:A("dashboard.finance")?Dashboard:Welcome,clients:Clients,invoices:Invoices,payments:Payments,services:Services,reports:Reports,settings:Settings,users:Users,accounting:Accounting,suppliers:SuppliersPage,hr:HR,attendance:TimeLeave,payroll:Payroll,analytics:Analytics,my:MyHR,expenses:Expenses,tasks:Tasks,sales:Sales}[page]);
+ const Page:any=!canSee(page,A)?Denied:({orders:Orders,writers:Writers,earnings:Earnings,dashboard:A("dashboard.finance")?Dashboard:Welcome,clients:Clients,invoices:Invoices,payments:Payments,services:Services,reports:Reports,settings:Settings,users:Users,accounting:Accounting,suppliers:SuppliersPage,hr:HR,attendance:TimeLeave,payroll:Payroll,analytics:Analytics,my:MyHR,expenses:Expenses,tasks:Tasks,sales:Sales,journey:Journey}[page]);
  const initials=String(user.name||"?").split(/\s+/).map((w:string)=>w[0]).slice(0,2).join("").toUpperCase();
  return <Ctx.Provider value={ctx}><div className={"app"+(rail?" rail":"")}><Sidebar page={page} rail={rail} go={k=>go(k)}/>
  <div className="main"><div className="top"><button type="button" className="iconbtn" aria-label={rail?"Widen menu":"Narrow menu"} title={rail?"Widen menu":"Narrow menu"} onClick={()=>{store.set("elx.rail",rail?"0":"1");setRail(!rail)}}><Icon n="menu" size={19}/></button>
