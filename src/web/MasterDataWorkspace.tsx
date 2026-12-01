@@ -10,6 +10,12 @@ export default function MasterDataWorkspace({session,section}:{session:WebSessio
  const [showForm,setShowForm]=useState(false),[loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[invitingId,setInvitingId]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const load=async()=>{setLoading(true);setError("");try{const [records,access]=await Promise.all([webRows(session,section==="clients"?"elitext_clients":"elitext_services"),section==="clients"?webPortalMemberships(session):Promise.resolve([])]);setRows(records);setPortalAccess(access)}catch(e){setError((e as Error).message)}finally{setLoading(false)}};
  useEffect(()=>{void load()},[session,section]);
+ // Poll the canonical cloud rows so edits made in the paired desktop appear here.
+ useEffect(()=>{
+  if(showForm)return;
+  const timer=window.setInterval(()=>{void load()},15000);
+  return()=>window.clearInterval(timer);
+ },[session,section,showForm]);
  const set=(key:string,value:any)=>setForm((old:any)=>({...old,[key]:value}));
  const startNew=()=>{setEditing(null);setForm(section==="clients"?clientBlank():serviceBlank());setShowForm(true);setError("");setNotice("");};
  const startEdit=(row:any)=>{setEditing(row);setForm(section==="clients"?{
