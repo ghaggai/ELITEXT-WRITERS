@@ -39,7 +39,7 @@ describe("V3.11 browser sales workspace",()=>{
  it("connects the browser editor and desktop cloud conflict resolution",()=>{
   expect(app).toContain("<SalesWorkspace session={session} section={active}/>");
   expect(desktop).toContain("syncSalesEntity");
-  expect(desktop).toContain("resolveSalesConflict");
+  expect(desktop).toContain("resolveCloudSyncConflict");
   expect(conflictUi).toContain("CloudSyncConflicts");
   expect(conflictUi).toContain('resolve(row,"local")');
   expect(conflictUi).toContain('resolve(row,"cloud")');
