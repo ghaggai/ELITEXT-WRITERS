@@ -27,7 +27,7 @@ describe("V3.11 browser client and service master data",()=>{
   expect(workspace).not.toContain("billing_address");
   expect(workspace).not.toContain("tax_id");
   expect(workspace).not.toContain("rate_usd");
-  expect(workspace).toContain("service/custom rates remain desktop-only");
+  expect(workspace).toContain("service/custom rates are intentionally excluded from browser editing");
  });
  it("connects master data editor to the browser app",()=>{
   expect(app).toContain("<MasterDataWorkspace session={session} section={active}/>");
