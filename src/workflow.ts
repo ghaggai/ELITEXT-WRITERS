@@ -28,7 +28,7 @@ async function transition(kind:Kind,id:number,clientId:number|null,stage:Stage,d
  await x("INSERT INTO workflow_events(entity_type,entity_id,client_id,stage,previous_stage,detail,by_user) VALUES(?,?,?,?,?,?,?)",[kind,id,clientId,stage,old||null,detail,me()?.username||"system"]);
  await audit("stage","workflow",kind+":"+id,(old||"New")+" → "+stage+": "+detail);
  const task=TASK[stage];
- if(task){const assignee=owner===me()?.username?owner:me().username;await x("INSERT INTO tasks(title,description,assignee,created_by,priority,due_date,link_type,link_ref) VALUES(?,?,?,?,?,?,?,?)",[task.title,detail+"\n\n"+task.description,assignee,me().username,task.priority,due||addDays(today(),task.days),linkType,linkRef])}
+ if(task){const pending=(await q("SELECT id FROM tasks WHERE title=? AND link_type=? AND link_ref=? AND status IN ('Open','In progress')",[task.title,linkType,linkRef]))[0];if(!pending){const assignee=owner===me()?.username?owner:me().username;await x("INSERT INTO tasks(title,description,assignee,created_by,priority,due_date,link_type,link_ref) VALUES(?,?,?,?,?,?,?,?)",[task.title,detail+"\\n\\n"+task.description,assignee,me().username,task.priority,due||addDays(today(),task.days),linkType,linkRef])}}
 }
 export async function reconcileJourneys(){
  if(!me())return;
