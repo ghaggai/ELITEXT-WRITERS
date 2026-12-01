@@ -284,8 +284,9 @@ const GROUPS:[string,[string,string,string?][]][]=[["Business",[["business_name"
 const PAYOPTS=[["both","Both: Wise and Remitly / M-Pesa"],["wise","Wise only"],["remitly","Remitly / M-Pesa only"],["none","Hide payment details"]];
 
 function CloudSyncConflicts(){
- const {tick,bump}=useC();const [rows,setRows]=useState<any[]>([]);const [loading,setLoading]=useState(true);const [busy,setBusy]=useState("");const [error,setError]=useState("");
- const load=async()=>{setLoading(true);setError("");try{setRows(await Cloud.listCloudSyncConflicts())}catch(e){setError(String((e as Error)?.message||e))}finally{setLoading(false)}};
+ const {tick,bump}=useC();const [rows,setRows]=useState<any[]>([]);const [devices,setDevices]=useState<any[]>([]);const [loading,setLoading]=useState(true);const [busy,setBusy]=useState("");const [error,setError]=useState("");const [deviceError,setDeviceError]=useState("");
+ const load=async()=>{setLoading(true);setError("");try{setRows(await Cloud.listCloudSyncConflicts())}catch(e){setError(String((e as Error)?.message||e))}finally{setLoading(false)}
+  try{setDevices(await Cloud.listCloudDevices());setDeviceError("")}catch(e){setDeviceError("Shared device registry is not available yet. Apply the V14.0 migration to enable cross-channel presence.")}};
  useEffect(()=>{load()},[tick]);
  const resolve=async(row:any,choice:"local"|"cloud")=>{
   const action=choice==="local"?"Keep this device's version and update the cloud copy":"Replace this device's version with the cloud copy";
@@ -297,7 +298,7 @@ function CloudSyncConflicts(){
  };
  if(!Cloud.cloudConfigured())return <div className="card"><h2>Cloud sync</h2><p className="mut">Cloud sync is not configured on this installation.</p></div>;
  if(!Cloud.cloudConnected())return <div className="card"><h2>Cloud sync conflicts</h2><p className="mut">Connect the Supabase account during sign-in to review and resolve conflicts.</p></div>;
- return <div className="stack"><div className="card"><h2>Sync conflicts</h2><p className="mut">Choose which version to keep. Only owner and administrator cloud accounts can resolve conflicts. First-upload collisions and deleted cloud records are intentionally excluded from automatic resolution.</p>
+ return <div className="stack"><div className="card"><h2>Connected Elitext devices</h2><p className="mut">These are browser and desktop installations connected to the same organisation and Supabase identity system.</p>{deviceError?<p className="mut">{deviceError}</p>:!devices.length?<p className="empty">No device check-ins have been recorded yet.</p>:<table><thead><tr><th>Channel</th><th>Installation</th><th>Last active</th></tr></thead><tbody>{devices.map(d=><tr key={d.device_id}><td>{d.platform==="desktop"?"Desktop app":"Web app"}</td><td>{d.device_name}</td><td>{new Date(d.last_seen_at).toLocaleString()}</td></tr>)}</tbody></table>}</div><div className="card"><h2>Sync conflicts</h2><p className="mut">Choose which version to keep. Only owner and administrator cloud accounts can resolve conflicts. First-upload collisions and deleted cloud records are intentionally excluded from automatic resolution.</p>
  {loading?<p className="mut">Checking for conflicts…</p>:error?<p style={{color:"var(--red)"}}>{error}</p>:!rows.length?<p className="empty">No sync conflicts need attention.</p>:<table><thead><tr><th>Record</th><th>Type</th><th>Local ID</th><th>Detected</th><th>Resolution</th></tr></thead><tbody>{rows.map(row=>{const key=row.entityType+":"+row.localId;return <tr key={key}><td><b>{row.label}</b></td><td>{row.entityType}</td><td>{row.localId}</td><td className="mut">{row.updatedAt||"—"}</td><td className="acts"><button className="btn s sm" disabled={!!busy} onClick={()=>resolve(row,"local")}>Keep local</button> <button className="btn s sm" disabled={!!busy} onClick={()=>resolve(row,"cloud")}>Use cloud</button></td></tr>})}</tbody></table>}
  <div className="row" style={{marginTop:12}}><button className="btn s" disabled={loading||!!busy} onClick={load}>Refresh conflicts</button></div></div></div>;
 }
