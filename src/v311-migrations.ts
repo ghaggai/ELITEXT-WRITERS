@@ -36,4 +36,9 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   "INSERT OR IGNORE INTO sync_metadata(key,value) VALUES('sync_record_map_protocol','1')"
  ]
 }
+,{
+ version:3017,
+ name:"V3.11 client archive timestamp for bidirectional sync",
+ sql:["ALTER TABLE clients ADD COLUMN archived_at TEXT"]
+}
 ];
