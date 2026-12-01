@@ -14,7 +14,7 @@ export default function Campaigns({session}:{session:WebSession}){
  const count=(status:string)=>messages.filter(m=>m.status===status).length;
  const delivered=messages.filter(m=>["delivered","opened","clicked","read"].includes(String(m.provider_status||"").toLowerCase())).length;
  const opened=messages.filter(m=>["opened","clicked","read"].includes(String(m.provider_status||"").toLowerCase())).length;
- const providerFailed=messages.filter(m=>["failed","hard_bounce","soft_bounce","blocked","spam"].includes(String(m.provider_status||"").toLowerCase())).length;
+ const providerFailed=messages.filter(m=>["failed","hard_bounce","soft_bounce","blocked","spam","invalid_email","error"].includes(String(m.provider_status||"").toLowerCase())).length;
  const create=async(e:React.FormEvent)=>{
   e.preventDefault();setSaving(true);setError("");setNotice("");
   try{

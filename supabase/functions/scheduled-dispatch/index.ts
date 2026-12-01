@@ -19,8 +19,13 @@ Deno.serve(async (request) => {
   if (error) return respond({ error: "Could not load scheduled messages." }, 500);
   const results = [];
   for (const item of due || []) {
-    const result = await dispatchQueuedMessage(admin, item.id);
-    results.push({ id: item.id, status: result.body.status || result.body.error || "unknown" });
+    // One broken record must not stop the rest of the batch.
+    try {
+      const result = await dispatchQueuedMessage(admin, item.id);
+      results.push({ id: item.id, status: result.body.status || result.body.error || "unknown" });
+    } catch (dispatchError) {
+      results.push({ id: item.id, status: String((dispatchError as Error)?.message || dispatchError) });
+    }
   }
   return respond({ processed: results.length, results });
 });

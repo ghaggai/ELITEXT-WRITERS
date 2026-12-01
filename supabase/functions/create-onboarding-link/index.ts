@@ -25,7 +25,7 @@ Deno.serve(async(request)=>{
  const token=randomToken(),tokenHash=await digest(token),expiresAt=new Date(Date.now()+days*86400000).toISOString();
  let selectedOrg="";
  for(const membership of memberships||[]){
-  const {data:client}=await admin.from("elitext_clients").select("id").eq("id",body.client_id).eq("organization_id",membership.organization_id).maybeSingle();
+  const {data:client}=await admin.from("elitext_clients").select("id").eq("id",body.client_id).eq("organization_id",membership.organization_id).is("deleted_at",null).maybeSingle();
   if(client){selectedOrg=membership.organization_id;break;}
  }
  if(!selectedOrg)return respond({error:"Client not found in an organisation you administer."},404);

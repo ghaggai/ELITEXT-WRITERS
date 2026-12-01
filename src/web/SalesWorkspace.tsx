@@ -30,7 +30,8 @@ export default function SalesWorkspace({session,section}:{session:WebSession;sec
   }else{
    if(!form.client_id||!form.title.trim()||!(Number(form.pages)>0)||!form.deadline)throw new Error("Select a client, enter a title, positive page count and deadline.");
    const service=services.find(s=>s.id===form.service_id);
-   const payload={client_id:form.client_id,title:form.title.trim(),service_id:form.service_id||null,service_name_snapshot:service?.name||null,pages:Number(form.pages),deadline:new Date(form.deadline+"T12:00:00").toISOString(),priority:form.priority,status:form.status};
+   const payload={client_id:form.client_id,title:form.title.trim(),service_id:form.service_id||null,service_name_snapshot:service?.name||null,pages:Number(form.pages),// Keep the original time of day unless the date was actually changed.
+    deadline:editing?.deadline&&String(editing.deadline).slice(0,10)===form.deadline?editing.deadline:new Date(form.deadline+"T12:00:00").toISOString(),priority:form.priority,status:form.status};
    if(editing)await webUpdateOrder(session,editing.id,Number(editing.version),payload);else await webCreateOrder(session,payload);
   }
   setShowForm(false);setEditing(null);setNotice((editing?"Changes saved.":"Record created.")+" Desktop sync will import the cloud record when the paired Mac app next synchronises.");await load();

@@ -11,7 +11,15 @@ function constantEqual(a: string, b: string) {
 const statusMap: Record<string, string> = {
   delivered: "delivered", opened: "opened", click: "clicked", hardbounce: "hard_bounce",
   softbounce: "soft_bounce", blocked: "blocked", spam: "spam", unsubscribed: "unsubscribed",
+  uniqueopened: "opened", invalidemail: "invalid_email", error: "error",
 };
+// ts_event is UTC epoch seconds. The "date" string has no timezone, so it is only a fallback.
+function eventTime(event: any): string {
+  const fromEpoch = new Date(Number(event.ts_event) * 1000);
+  if (Number(event.ts_event) > 0 && !Number.isNaN(fromEpoch.getTime())) return fromEpoch.toISOString();
+  const fromDate = new Date(event.date || Date.now());
+  return Number.isNaN(fromDate.getTime()) ? new Date().toISOString() : fromDate.toISOString();
+}
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -29,16 +37,17 @@ Deno.serve(async (request) => {
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
   let updated = 0, optOuts = 0;
   for (const event of events) {
-    const kind = String(event.event || "").toLowerCase();
+    // Transactional webhooks send "hard_bounce"; marketing webhooks send "hardBounce".
+    const kind = String(event.event || "").toLowerCase().replace(/_/g, "");
     const providerStatus = statusMap[kind];
-    const tags = Array.isArray(event.tags) ? event.tags : typeof event.tag === "string" ? [event.tag] : [];
-    const tag = tags.find((value: unknown) => typeof value === "string" && value.startsWith("elitext:"));
-    const messageId = tag ? String(tag).slice("elitext:".length) : "";
-    const at = event.date ? new Date(event.date).toISOString() : new Date().toISOString();
+    // Some events carry a "tags" array, others a "tag" string that may itself be JSON.
+    const tagText = JSON.stringify([event.tags ?? null, event.tag ?? null]);
+    const messageId = tagText.match(/elitext:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)?.[1] || "";
+    const at = eventTime(event);
     if (providerStatus && messageId) {
       const { error } = await admin.from("elitext_message_queue").update({
         provider_status: providerStatus, provider_status_at: at,
-        ...(kind === "hardbounce" || kind === "blocked" || kind === "spam" ? { last_error: String(event.reason || kind).slice(0, 500) } : {}),
+        ...(kind === "hardbounce" || kind === "blocked" || kind === "spam" || kind === "invalidemail" || kind === "error" ? { last_error: String(event.reason || kind).slice(0, 500) } : {}),
       }).eq("id", messageId);
       if (error) return json({ error: "Could not save Brevo delivery status." }, 500);
       updated++;
@@ -48,7 +57,7 @@ Deno.serve(async (request) => {
       if (!email) continue;
       const { data: consents, error } = await admin.from("elitext_contact_consents")
         .select("id,organization_id,client_id,contact_value")
-        .eq("channel", "email").eq("contact_value", email).eq("consent_status", "opted_in");
+        .eq("channel", "email").ilike("contact_value", email.replace(/[\\%_]/g, "\\$&")).eq("consent_status", "opted_in");
       if (error) return json({ error: "Could not load email consent records." }, 500);
       for (const consent of consents || []) {
         const { error: updateError } = await admin.from("elitext_contact_consents").update({

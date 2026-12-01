@@ -23,11 +23,7 @@ export async function webSignIn(email:string,password:string):Promise<WebSession
  return {accessToken:data.access_token,refreshToken:data.refresh_token,expiresAt:Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600)),user:data.user,organizationId:membership.organization_id,role:membership.role};
 }
 export async function webRows(session:WebSession,table:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders"){
- let token=session.accessToken;
- if(session.expiresAt<=Date.now()/1000+60){
-  const refreshed=await request("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session.refreshToken})});
-  session.accessToken=refreshed.access_token;session.refreshToken=refreshed.refresh_token;session.expiresAt=Number(refreshed.expires_at||Math.floor(Date.now()/1000)+Number(refreshed.expires_in||3600));token=session.accessToken;
- }
+ const token=await webToken(session);
  const fields:Record<typeof table,string>={
   elitext_clients:"id,name,email,phone,whatsapp,country,city,client_type,status,onboarded_on,notes,version,updated_at",
   elitext_services:"id,name,description,category,unit,active,version,updated_at",
@@ -40,8 +36,14 @@ export async function webSignOut(session:WebSession){
  try{await request("/auth/v1/logout?scope=local",{method:"POST"},session.accessToken)}catch{/* Clear browser state even when offline. */}
 }
 
+const refreshing=new WeakMap<WebSession,Promise<string>>();
 async function webToken(session:WebSession):Promise<string>{
  if(session.expiresAt>Date.now()/1000+60)return session.accessToken;
+ let pending=refreshing.get(session);
+ if(!pending){pending=refreshToken(session).finally(()=>refreshing.delete(session));refreshing.set(session,pending);}
+ return pending;
+}
+async function refreshToken(session:WebSession):Promise<string>{
  const refreshed=await request("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session.refreshToken})});
  if(!refreshed?.access_token||!refreshed?.refresh_token)throw new Error("Your web session expired. Sign in again.");
  session.accessToken=refreshed.access_token;session.refreshToken=refreshed.refresh_token;
@@ -111,6 +113,7 @@ export async function webRevokeOnboardingForm(session:WebSession,formId:string){
  return rows[0];
 }
 
+const likeLiteral=(value:string)=>value.replace(/[\\%_]/g,"\\$&");
 function generatedNumber(prefix:string){const d=new Date(),date=d.getFullYear().toString()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");return prefix+"-"+date+"-"+crypto.randomUUID().slice(0,8).toUpperCase();}
 export async function webCreateLead(session:WebSession,input:any){
  const token=await webToken(session),payload={...input,lead_number:generatedNumber("LD"),organization_id:session.organizationId,updated_by:session.user.id};
@@ -142,14 +145,14 @@ export async function webUpdateOrder(session:WebSession,id:string,version:number
 async function assertClientEmailAvailable(session:WebSession,email:string,excludeId?:string){
  if(!email)return;
  const token=await webToken(session);
- let path="/rest/v1/elitext_clients?select=id&organization_id=eq."+encodeURIComponent(session.organizationId)+"&email=ilike."+encodeURIComponent(email)+"&deleted_at=is.null";
+ let path="/rest/v1/elitext_clients?select=id&organization_id=eq."+encodeURIComponent(session.organizationId)+"&email=ilike."+encodeURIComponent(likeLiteral(email))+"&deleted_at=is.null";
  if(excludeId)path+="&id=neq."+encodeURIComponent(excludeId);
  const matches=await request(path,{method:"GET"},token);
  if(Array.isArray(matches)&&matches.length)throw new Error("Another client in this organisation already uses that email address.");
 }
 async function assertServiceNameAvailable(session:WebSession,name:string,excludeId?:string){
  const token=await webToken(session);
- let path="/rest/v1/elitext_services?select=id&organization_id=eq."+encodeURIComponent(session.organizationId)+"&name=ilike."+encodeURIComponent(name)+"&deleted_at=is.null";
+ let path="/rest/v1/elitext_services?select=id&organization_id=eq."+encodeURIComponent(session.organizationId)+"&name=ilike."+encodeURIComponent(likeLiteral(name))+"&deleted_at=is.null";
  if(excludeId)path+="&id=neq."+encodeURIComponent(excludeId);
  const matches=await request(path,{method:"GET"},token);
  if(Array.isArray(matches)&&matches.length)throw new Error("A service with that name already exists in this organisation.");
