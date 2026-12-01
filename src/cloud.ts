@@ -615,6 +615,58 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
  return result;
 }
 
+
+export async function listCloudSyncConflicts():Promise<{entityType:CloudEntityType;localId:number;cloudId:string;label:string;updatedAt:string|null}[]>{
+ if(!cloudConnected()||!membership)return [];
+ if(!["owner","admin"].includes(membership.role))throw new Error("Only organisation owners and administrators can review sync conflicts.");
+ const device=await cloudDeviceId();
+ const rows=await q("SELECT entity_type,local_id,cloud_id,updated_at FROM sync_record_map WHERE organization_id=? AND device_id=? AND sync_state='conflict' ORDER BY updated_at DESC,entity_type,local_id",[membership.organization_id,device]);
+ const output:any[]=[];
+ for(const row of rows){
+  const entityType=row.entity_type as CloudEntityType,table=entityType==="client"?"clients":entityType==="service"?"services":entityType==="lead"?"leads":"orders";
+  const records=await q("SELECT * FROM "+table+" WHERE id=?",[Number(row.local_id)]);
+  const record=records[0]||{};
+  output.push({entityType,localId:Number(row.local_id),cloudId:String(row.cloud_id),label:String(record.name||record.title||record.number||("Record "+row.local_id)),updatedAt:row.updated_at?String(row.updated_at):null});
+ }
+ return output;
+}
+export async function resolveCloudSyncConflict(entityType:CloudEntityType,localId:number,choice:"local"|"cloud"):Promise<void>{
+ if(!membership||!session)throw new Error("Connect the cloud account before resolving conflicts.");
+ if(!["owner","admin"].includes(membership.role))throw new Error("Only organisation owners and administrators can resolve sync conflicts.");
+ const mapping=await localCloudRecordMap(entityType,localId);
+ if(!mapping||mapping.sync_state!=="conflict")throw new Error("This record is no longer marked as a sync conflict.");
+ const table=entityType==="client"?"elitext_clients":entityType==="service"?"elitext_services":entityType==="lead"?"elitext_leads":"elitext_orders";
+ const remoteRows=await api("/rest/v1/"+table+"?select=*&id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"GET"},await accessToken()) as any[];
+ if(!Array.isArray(remoteRows)||remoteRows.length!==1)throw new Error("The cloud copy could not be found. Manual review is required.");
+ const remote=remoteRows[0],remoteVersion=Number(remote.version);
+ if(remote.deleted_at)throw new Error("The cloud copy is deleted. Automatic conflict resolution is disabled; archive review is required.");
+ if(!Number.isSafeInteger(remoteVersion)||remoteVersion<=mapping.base_remote_version)throw new Error("The cloud version has not advanced beyond the saved base version. This may be a first-upload collision; automatic resolution is disabled.");
+ const localTable=entityType==="client"?"clients":entityType==="service"?"services":entityType==="lead"?"leads":"orders";
+ const localRows=await q("SELECT * FROM "+localTable+" WHERE id=?",[localId]);
+ if(!localRows.length)throw new Error("The local record no longer exists. Manual review is required.");
+ const fingerprint=await operationalFingerprint(entityType==="client"||entityType==="service"
+  ?cloudRecordPayload(entityType,localRows[0],membership.organization_id,session.user.id)
+  :await buildSalesRecordPayload(entityType,localRows[0]));
+ if(choice==="cloud"){
+  await xs("UPDATE sync_record_map SET last_synced_fingerprint=?,sync_state='synced',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='conflict'",
+   [fingerprint,mapping.organization_id,mapping.device_id,entityType,localId,mapping.cloud_id]);
+  const pulled=entityType==="client"||entityType==="service"
+   ?await pullChangedOperationalRecord(entityType,localRows[0],await accessToken())
+   :await pullChangedSalesRecord(entityType,localRows[0],await accessToken());
+  if(!pulled)throw new Error("The cloud version could not be applied. The record requires another review.");
+ }else{
+  await xs("UPDATE sync_record_map SET base_remote_version=?,sync_state='synced',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='conflict'",
+   [remoteVersion,mapping.organization_id,mapping.device_id,entityType,localId,mapping.cloud_id]);
+  const pushed=entityType==="client"||entityType==="service"
+   ?await pushChangedOperationalRecord(entityType,localRows[0],await accessToken())
+   :await pushChangedSalesRecord(entityType,localRows[0],await accessToken());
+  if(!pushed){
+   const current=await localCloudRecordMap(entityType,localId);
+   if(current?.sync_state!=="synced")throw new Error("The local version could not be applied. The record requires another review.");
+  }
+ }
+}
+
 export async function syncPendingCloudEvents(){
  if(!cloudConnected()||!session||!membership)return {uploaded:0,skipped:true};
  const local=me();const bindings=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
