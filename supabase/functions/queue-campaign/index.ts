@@ -60,29 +60,50 @@ Deno.serve(async (request) => {
   for (const key of Object.keys(rules)) {
     if (!allowed.includes(key) && key !== "client_ids") return respond({ error: "Unsupported segment filter: " + key }, 400);
   }
-  let clientsQuery = admin.from("elitext_clients")
-    .select("id,name,company,email,whatsapp,country,city,client_type,status")
-    .eq("organization_id", campaign.organization_id).is("deleted_at", null).limit(500);
-  for (const key of allowed) {
-    if (typeof rules[key] === "string" && rules[key].trim()) clientsQuery = clientsQuery.eq(key, rules[key].trim());
-  }
   if (rules.client_ids !== undefined) {
     if (!Array.isArray(rules.client_ids) || rules.client_ids.length > 500 || rules.client_ids.some((id: unknown) => typeof id !== "string")) {
       return respond({ error: "client_ids must be an array of at most 500 cloud client IDs." }, 400);
     }
-    clientsQuery = clientsQuery.in("id", rules.client_ids);
   }
-  const { data: clients, error: clientsError } = await clientsQuery;
-  if (clientsError) return respond({ error: "Could not load campaign recipients." }, 500);
-  if (!clients?.length) return respond({ eligible: 0, queued: 0, dry_run: !!body.dry_run });
+
+  // PostgREST applies a row cap to each response. Page through every matching
+  // client so campaigns do not silently omit recipients beyond the first page.
+  const pageSize = 500;
+  const clients: any[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    let clientsQuery = admin.from("elitext_clients")
+      .select("id,name,company,email,whatsapp,country,city,client_type,status")
+      .eq("organization_id", campaign.organization_id).is("deleted_at", null);
+    for (const key of allowed) {
+      if (typeof rules[key] === "string" && rules[key].trim()) clientsQuery = clientsQuery.eq(key, rules[key].trim());
+    }
+    if (rules.client_ids !== undefined) clientsQuery = clientsQuery.in("id", rules.client_ids);
+    const { data: page, error: clientsError } = await clientsQuery
+      .order("id", { ascending: true }).range(offset, offset + pageSize - 1);
+    if (clientsError) return respond({ error: "Could not load campaign recipients." }, 500);
+    clients.push(...(page || []));
+    if (!page || page.length < pageSize) break;
+  }
+  if (!clients.length) return respond({ eligible: 0, queued: 0, dry_run: !!body.dry_run });
 
   const channel = campaign.channel as "email" | "whatsapp";
-  const optedIn = await admin.from("elitext_contact_consents").select("client_id,contact_value")
-    .eq("organization_id", campaign.organization_id).eq("channel", channel)
-    .eq("consent_status", "opted_in").is("opted_out_at", null)
-    .in("client_id", clients.map((client) => client.id));
-  if (optedIn.error) return respond({ error: "Could not verify campaign consent." }, 500);
-  const consentSet = new Set((optedIn.data || []).map((c) => c.client_id + "|" + c.contact_value));
+  const consentSet = new Set<string>();
+  // Keep each IN filter small and page consent rows as well. A client may have
+  // more than one historical contact value, so do not assume one row per client.
+  for (let start = 0; start < clients.length; start += pageSize) {
+    const clientIds = clients.slice(start, start + pageSize).map((client) => client.id);
+    for (let offset = 0; ; offset += pageSize) {
+      const { data: consentPage, error: consentError } = await admin.from("elitext_contact_consents")
+        .select("client_id,contact_value")
+        .eq("organization_id", campaign.organization_id).eq("channel", channel)
+        .eq("consent_status", "opted_in").is("opted_out_at", null)
+        .in("client_id", clientIds).order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (consentError) return respond({ error: "Could not verify campaign consent." }, 500);
+      for (const consent of consentPage || []) consentSet.add(consent.client_id + "|" + consent.contact_value);
+      if (!consentPage || consentPage.length < pageSize) break;
+    }
+  }
   const scheduledAt = campaign.scheduled_at || new Date().toISOString();
   const rows = [];
   for (const client of clients) {
@@ -104,11 +125,19 @@ Deno.serve(async (request) => {
   }
   if (body.dry_run) return respond({ eligible: rows.length, queued: 0, dry_run: true });
   if (!rows.length) return respond({ eligible: 0, queued: 0, message: "No recipients have matching active consent." });
-  const { data: queued, error: queueError } = await admin.from("elitext_message_queue")
-    .upsert(rows, { onConflict: "organization_id,idempotency_key", ignoreDuplicates: true })
-    .select("id");
-  if (queueError) return respond({ error: "Could not queue campaign messages." }, 500);
-  await admin.from("elitext_campaigns").update({ status: "scheduled", updated_at: new Date().toISOString() })
+  // Insert in bounded batches to avoid request-size limits on large campaigns.
+  let queuedCount = 0;
+  for (let start = 0; start < rows.length; start += pageSize) {
+    const batch = rows.slice(start, start + pageSize);
+    const { data: queued, error: queueError } = await admin.from("elitext_message_queue")
+      .upsert(batch, { onConflict: "organization_id,idempotency_key", ignoreDuplicates: true })
+      .select("id");
+    if (queueError) return respond({ error: "Could not queue campaign messages." }, 500);
+    queuedCount += queued?.length || 0;
+  }
+  const { error: campaignUpdateError } = await admin.from("elitext_campaigns")
+    .update({ status: "scheduled", updated_at: new Date().toISOString() })
     .eq("id", campaign.id).eq("organization_id", campaign.organization_id);
-  return respond({ eligible: rows.length, queued: queued?.length || 0, dry_run: false });
+  if (campaignUpdateError) return respond({ error: "Messages were queued, but the campaign status could not be updated. Review the queue before retrying." }, 500);
+  return respond({ eligible: rows.length, queued: queuedCount, dry_run: false });
 });
