@@ -31,8 +31,8 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
  const fields:Record<typeof table,string>={
   elitext_clients:"id,name,email,phone,whatsapp,country,city,client_type,status,updated_at",
   elitext_services:"id,name,description,category,unit,active,updated_at",
-  elitext_leads:"id,lead_number,name,company,email,phone,source,stage,next_follow_up,updated_at",
-  elitext_orders:"id,order_number,title,pages,deadline,priority,status,updated_at"
+  elitext_leads:"id,lead_number,name,company,email,phone,whatsapp,country,source,service_id,estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version,updated_at",
+  elitext_orders:"id,order_number,client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version,updated_at"
  };
  return request("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc&limit=200",{method:"GET"},token) as Promise<any[]>;
 }
@@ -108,5 +108,33 @@ export async function webRevokeOnboardingForm(session:WebSession,formId:string){
  const rows=await request("/rest/v1/elitext_onboarding_forms?id=eq."+encodeURIComponent(formId)+"&status=eq.open",
   {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"revoked"})},token);
  if(!Array.isArray(rows)||!rows.length)throw new Error("The link is no longer open or could not be revoked.");
+ return rows[0];
+}
+
+function generatedNumber(prefix:string){const d=new Date(),date=d.getFullYear().toString()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");return prefix+"-"+date+"-"+crypto.randomUUID().slice(0,8).toUpperCase();}
+export async function webCreateLead(session:WebSession,input:any){
+ const token=await webToken(session),payload={...input,lead_number:generatedNumber("LD"),organization_id:session.organizationId,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_leads",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The lead was not saved.");
+ return rows[0];
+}
+export async function webUpdateLead(session:WebSession,id:string,version:number,input:any){
+ const token=await webToken(session),payload={...input,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_leads?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].version)!==version+1)throw new Error("This lead changed on another device. Refresh the list and review the newer version before saving.");
+ return rows[0];
+}
+export async function webCreateOrder(session:WebSession,input:any){
+ const token=await webToken(session),payload={...input,order_number:generatedNumber("ORD"),organization_id:session.organizationId,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_orders",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The order was not saved.");
+ return rows[0];
+}
+export async function webUpdateOrder(session:WebSession,id:string,version:number,input:any){
+ const token=await webToken(session),payload={...input,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_orders?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].version)!==version+1)throw new Error("This order changed on another device. Refresh the list and review the newer version before saving.");
  return rows[0];
 }
