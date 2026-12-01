@@ -52,6 +52,14 @@ async function accessToken(){
  return refreshInFlight;
 }
 
+/** Provision or synchronise a member's Supabase credentials through the server-side admin function. */
+export async function provisionCloudMemberAccount(email:string,password:string,fullName:string,role:"admin"|"staff"="staff"){
+ if(!session||!membership)throw new Error("Sign in as an organisation owner or administrator before provisioning member accounts.");
+ if(!["owner","admin"].includes(membership.role))throw new Error("Only organisation owners and administrators can provision member accounts.");
+ if(!email.trim()||!password||password.length<8)throw new Error("A valid email and password of at least 8 characters are required.");
+ return api("/functions/v1/provision-member-account",{method:"POST",body:JSON.stringify({email:email.trim().toLowerCase(),password,full_name:fullName,role})},await accessToken());
+}
+
 export async function connectCloudAccount(email:string,password:string){
  requireConfig();
  const data=await api("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:email.trim(),password})});

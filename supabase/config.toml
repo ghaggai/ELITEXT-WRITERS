@@ -35,3 +35,6 @@ verify_jwt = true
 
 [functions.retry-failed-message]
 verify_jwt = true
+
+[functions.provision-member-account]
+verify_jwt = true

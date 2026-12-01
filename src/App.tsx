@@ -332,15 +332,16 @@ const Denied=()=><div className="card"><h2>Access denied</h2><p className="mut">
 const Welcome=()=>A("sales.view")&&!A("orders.view")?<SalesDash/>:A("orders.view")?<OpsDashboard/>:A("portal.writer")?<><PageHeader title="My work"/><Orders embedded/></>:<><PageHeader title="Dashboard"/><div className="card"><h2>Welcome, {L.me().name}</h2><p className="mut">Signed in as {L.me().role}. Use the menu to open the sections available to you.</p></div></>;
 const Box=({children}:any)=><div className="lock"><div className="lockbox"><img className="logo" src={elx} alt="Elitext Writers"/><h2>Elitext Writers Manager</h2>{children}</div></div>;
 function Login({onDone}:{onDone:(u:any)=>void}){
- const [f,setF]=useState<any>({u:"",p:""});const [localUser,setLocalUser]=useState<any>(null);const [err,setErr]=useState("");
- const go=async()=>{try{
-  const u=await L.login(f.u,f.p);setF({...f,p:""});
-  if(!Cloud.cloudConfigured()||!u.email){onDone(u);return}
-  try{await Cloud.connectCloudAccount(u.email,f.p);await Cloud.bindCloudIdentity(u.id);onDone(u)}
-  catch(e:any){await Cloud.disconnectCloudAccount();setLocalUser({...u,cloudError:e?.message||"Cloud sign-in unavailable."})}
- }catch(e:any){setErr(e.message);setF({...f,p:""})}};
- if(localUser)return <Box><p className="mut" style={{maxWidth:320,textAlign:"center"}}>{localUser.email?"Your local account is signed in. Cloud authentication was not completed, so this session is offline.":"Your local account is signed in. Add this employee's Supabase email in Users & Roles to enable cloud sign-in."}</p>{localUser.cloudError&&<span style={{color:"var(--red)",maxWidth:320,textAlign:"center"}}>{localUser.cloudError}</span>}<button className="btn" onClick={()=>onDone(localUser)}>Continue to Elitext</button></Box>;
- return <Box><input autoFocus placeholder="Username" value={f.u} onChange={e=>setF({...f,u:e.target.value})}/><input type="password" placeholder="Password" value={f.p} onChange={e=>setF({...f,p:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")go()}}/><button className="btn" onClick={go}>Sign in</button>{err&&<span style={{color:"var(--red)",maxWidth:300,textAlign:"center"}}>{err}</span>}</Box>
+ const [f,setF]=useState<any>({u:"",p:""});const [err,setErr]=useState("");const [busy,setBusy]=useState(false);
+ const go=async()=>{if(busy)return;setBusy(true);setErr("");try{
+  const password=f.p;const u=await L.login(f.u,password);setF({...f,p:""});
+  if(Cloud.cloudConfigured()&&u.email&&typeof navigator!=="undefined"&&navigator.onLine){
+   try{await Cloud.connectCloudAccount(u.email,password);await Cloud.bindCloudIdentity(u.id)}
+   catch(e:any){await Cloud.disconnectCloudAccount();note("Signed in locally. Cloud sign-in was unavailable: "+String(e?.message||e))}
+  }else if(Cloud.cloudConfigured()&&!u.email){note("Signed in locally. Add this user's Supabase email in Users & Roles to enable cloud sign-in.")}
+  onDone(u);
+ }catch(e:any){setErr(e?.message||"Sign-in failed.");setF({...f,p:""})}finally{setBusy(false)}};
+ return <Box><input autoFocus placeholder="Username" value={f.u} disabled={busy} onChange={e=>setF({...f,u:e.target.value})}/><input type="password" placeholder="Password" value={f.p} disabled={busy} onChange={e=>setF({...f,p:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")go()}}/><button className="btn" disabled={busy||!f.u||!f.p} onClick={go}>{busy?"Signing in…":"Sign in"}</button>{err&&<span style={{color:"var(--red)",maxWidth:300,textAlign:"center"}}>{err}</span>}</Box>
 }
 function FirstRun({onDone}:{onDone:(u:any)=>void}){const [f,setF]=useState<any>({name:"",u:"",email:"",p:"",p2:""});const [err,setErr]=useState("");
  const go=async()=>{try{if(f.p!==f.p2)throw new Error("Passwords do not match.");onDone(await L.createFirstAdmin(f.name,f.u,f.p,f.email))}catch(e:any){setErr(e.message)}};
@@ -351,10 +352,23 @@ function ChangePw({forced,onDone}:{forced?:boolean;onDone:()=>void}){const [f,se
  return forced?<Box>{body}</Box>:<div className="pwform">{body}</div>}
 function UserForm({id}:{id?:number}){const {close,bump}=useC();const roles=useQ("SELECT * FROM roles ORDER BY is_admin DESC,name");const [f,setF]=useState<any>({full_name:"",username:"",email:"",role_id:"",password:"",active:1});
  useEffect(()=>{if(id)q("SELECT * FROM users WHERE id=?",[id]).then(r=>setF({...r[0],password:""}))},[id]);
- const go=async()=>{try{await L.saveUser(f,id);bump();close()}catch(e){note(e)}};
+ const go=async()=>{try{
+  await L.saveUser(f,id);
+  if(!id&&Cloud.cloudConnected()&&f.email&&f.password){
+   const selected=roles.find((r:any)=>String(r.id)===String(f.role_id));
+   try{await Cloud.provisionCloudMemberAccount(f.email,f.password,f.full_name,selected?.is_admin?"admin":"staff")}
+   catch(e:any){note("Local user was created, but Supabase account provisioning failed: "+String(e?.message||e)+". Reset this user's password while online to retry provisioning.");}
+  }
+  bump();close()
+ }catch(e){note(e)}};
  return <><h2>{id?"Edit user":"Add user"}</h2><div className="f2"><I l="Full name" o={f} k="full_name" set={setF}/><I l="Username" o={f} k="username" set={setF} disabled={!!id}/><I l="Supabase email" o={f} k="email" set={setF}/><Sel l="Role" o={f} k="role_id" set={setF} opts={[["","Select…"],...roles.map((r:any)=>[r.id,r.name])]}/>{id?<Sel l="Status" o={f} k="active" set={setF} opts={[[1,"Active"],[0,"Deactivated"]]}/>:<I l="Temporary password" t="password" o={f} k="password" set={setF}/>}</div><p className="mut">{id?"Use Reset password on the Users list to change a password.":"The user must choose their own password at first sign-in."}</p><button className="btn" onClick={go}>Save user</button></>}
-function ResetPw({id}:{id:number}){const {close}=useC();const [p,setP]=useState("");
- return <><h2>Reset password</h2><label className="f">New temporary password<input type="password" value={p} onChange={e=>setP(e.target.value)}/></label><button className="btn" onClick={async()=>{try{await L.resetPassword(id,p);close();note("Password reset. The user must choose a new one at next sign-in.")}catch(e){note(e)}}}>Reset</button></>}
+function ResetPw({id}:{id:number}){const {close}=useC();const [p,setP]=useState("");const [target,setTarget]=useState<any>(null);
+ useEffect(()=>{q("SELECT email,full_name FROM users WHERE id=?",[id]).then(r=>setTarget(r[0]||null))},[id]);
+ return <><h2>Reset password</h2><label className="f">New temporary password<input type="password" value={p} onChange={e=>setP(e.target.value)}/></label><button className="btn" onClick={async()=>{try{
+  await L.resetPassword(id,p);
+  if(Cloud.cloudConnected()&&target?.email){try{await Cloud.provisionCloudMemberAccount(target.email,p,target.full_name,"staff")}catch(e:any){note("Local password was reset, but the Supabase password could not be updated: "+String(e?.message||e))}}
+  close();note("Password reset. The user must choose a new one at next sign-in.")
+ }catch(e){note(e)}}}>Reset</button></>}
 function Roles(){const {bump}=useC();const roles=useQ("SELECT r.*,(SELECT COUNT(*) FROM users WHERE role_id=r.id) n FROM roles r ORDER BY is_admin DESC,name");const [rid,setRid]=useState<number>(0);const [sel,setSel]=useState<string[]>([]);const [nn,setNn]=useState("");
  const role=roles.find((r:any)=>r.id===rid);useEffect(()=>{if(rid)q("SELECT perm FROM role_permissions WHERE role_id=?",[rid]).then(r=>setSel(r.map((a:any)=>a.perm)))},[rid]);
  return <div className="card" style={{marginTop:14}}><h2>Roles &amp; permissions</h2><div className="row"><select value={rid} onChange={e=>setRid(+e.target.value)}><option value={0}>Select a role…</option>{roles.map((r:any)=><option key={r.id} value={r.id}>{r.name} ({r.n} users)</option>)}</select><input style={{width:180}} placeholder="New custom role" value={nn} onChange={e=>setNn(e.target.value)}/><button className="btn s" onClick={async()=>{try{const id=await L.addRole(nn);setNn("");bump();setRid(id)}catch(e){note(e)}}}>Create role</button></div>
