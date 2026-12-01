@@ -5,7 +5,8 @@ const desktop=fs.readFileSync(new URL("./cloud.ts",import.meta.url),"utf8");
 const desktopApp=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
 const web=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
 const webApp=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
-const migration=fs.readFileSync(new URL("../supabase/migrations/20261201000800_shared_device_registry.sql",import.meta.url),"utf8");\nconst orderAudit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
+const migration=fs.readFileSync(new URL("../supabase/migrations/20261201000800_shared_device_registry.sql",import.meta.url),"utf8");
+const orderAudit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
 const desktopAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 const webAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 
