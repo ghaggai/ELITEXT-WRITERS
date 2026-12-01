@@ -56,11 +56,11 @@ grant execute on function public.elitext_has_permission(uuid,text) to authentica
 create or replace function public.elitext_is_org_admin(p_org uuid)
 returns boolean language sql stable security definer
 set search_path=public,pg_temp
-as $
+as $$
  select exists(select 1 from public.elitext_memberships m
   where m.organization_id=p_org and m.user_id=auth.uid()
    and m.active and m.role in ('owner','admin'));
-$;
+$$;
 revoke all on function public.elitext_is_org_admin(uuid) from public,anon;
 grant execute on function public.elitext_is_org_admin(uuid) to authenticated;
 
