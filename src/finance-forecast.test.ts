@@ -15,7 +15,7 @@ describe("V3.11 cash-flow forecast and acquisition attribution",()=>{
   expect(source).toContain("writer_earnings WHERE status='Approved'");
   expect(source).toContain("expenses WHERE status='Approved'");
   expect(source).toContain("recurring_expenses WHERE active=1");
-  expect(source).toContain("if(!fxReady)");
+  expect(source).toContain("!fxReady&&");
   expect(source).toContain("90-day cash-flow forecast");
  });
  it("does not treat incomplete FX as zero-value USD cash receipts without warning",()=>{
