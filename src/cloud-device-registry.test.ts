@@ -79,7 +79,8 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(audit).toContain("m.role in ('owner','admin')");
  });
  it("grants staff read-only access to operational tables without write or audit access",()=>{
-  for(const table of ["elitext_clients","elitext_services","elitext_leads","elitext_orders"])expect(staffAccess).toContain(table+"_staff_select");
+  expect(staffAccess).toContain("v_table || '_staff_select'");
+  for(const table of ["elitext_clients","elitext_services","elitext_leads","elitext_orders"])expect(staffAccess).toContain("'"+table+"'");
   expect(staffAccess).toContain("m.role = ''staff''");
   expect(staffAccess).toContain("m.active = true");
   expect(staffAccess).toContain("grant select on public.elitext_clients");
