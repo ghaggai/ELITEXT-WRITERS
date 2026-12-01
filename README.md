@@ -15,6 +15,7 @@
 
 ### Client relationships
 - Client interaction history for calls, meetings, email, WhatsApp, complaints, referrals and other contact, embedded in Sales.
+- Repeat-client rate and manual client acquisition cost records support retention and CAC reporting.
 - Manual follow-up reminders with due dates, completion status and overdue tracking.
 - Client 360 view with interaction timeline, assignments, authorised invoice/payment history, complaints, revision requests and referrals.
 - Follow-up records with due dates, completion status and an overdue view.
@@ -33,7 +34,7 @@
 - Additional direct costs can be allocated to an assignment for editing, proofreading, payment fees, platform fees and other costs.
 - Missing FX is flagged as incomplete rather than silently treated as zero.
 - Direct-cost allocations are management analytics only and do not post to the general ledger. Record the underlying expense through the normal Finance workflow.
-- Weighted sales-pipeline estimates, issued-invoice collection outlook by due date, and upcoming recurring expense schedules are displayed alongside profitability.
+- Weighted sales-pipeline estimates, issued-invoice collection outlook by due date, upcoming recurring expense schedules, and manually recorded client acquisition cost (CAC) are displayed alongside profitability.
 
 ## V3.10 permissions and navigation
 The **Production & Intelligence** section appears only for roles with relevant V3.10 permissions. The Admin / Super User retains full access. Separate permissions cover production, talent, CRM relationships, profitability and direct-cost entry. The client relationship workspace sits inside the existing Sales page. Sales Representatives see only their own clients and interactions; Sales Managers see the full team view.
@@ -46,7 +47,7 @@ The **Production & Intelligence** section appears only for roles with relevant V
 - Create a fresh backup before upgrading a production database.
 
 ## V3.10 limitations and next steps
-The V3.10 CRM currently records interactions and manual follow-up reminders; it does not send email or WhatsApp messages or execute automated multi-step follow-up sequences. Proposal/agreement PDF generation and signatures, segmented campaign execution, automated follow-up sequences, external email/WhatsApp delivery, referral commission settlement and sales commission payment processing are not yet end-to-end workflows. Pipeline-weighted revenue is estimated from lead stages; scheduled invoice receivables and recurring expenses are shown as an outlook, not a full cash-flow forecast. Acquisition-cost attribution is not yet implemented.
+The V3.10 CRM currently records interactions and manual follow-up reminders; it does not send email or WhatsApp messages or execute automated multi-step follow-up sequences. Proposal/agreement PDF generation and signatures, segmented campaign execution, automated follow-up sequences, external email/WhatsApp delivery, referral commission settlement and sales commission payment processing are not yet end-to-end workflows. Pipeline-weighted revenue is estimated from lead stages; scheduled invoice receivables and recurring expenses are shown as an outlook, not a full cash-flow forecast. Customer acquisition cost (CAC) is calculated from manually recorded acquisition spend per distinct acquired client; channel-level attribution is only as complete as the entries staff record.
 
 Assignment contribution uses issued invoice revenue, approved/paid writer earnings converted using the stored KES/USD rate on the earnings date, and explicitly recorded USD editing, proofreading, payment and platform costs. It is a contribution measure, not full net profit; overhead, tax, all payment costs and unallocated direct expenses may remain outside it.
 
