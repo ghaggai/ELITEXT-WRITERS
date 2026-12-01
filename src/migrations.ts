@@ -1,4 +1,4 @@
-import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009,P3010} from "./security";
+import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009,P3010,P3011} from "./security";
 import {WHT_DEFAULT,whtRows} from "./wht";
 import {DEFAULT_PARAMS,paramsToRows} from "./payroll";
 const q=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
