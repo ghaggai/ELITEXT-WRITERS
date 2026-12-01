@@ -144,7 +144,7 @@ async function operationalFingerprint(payload:Record<string,unknown>):Promise<st
  return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,"0")).join("");
 }
 
-async function prepareOperationalMap(entityType:OperationalEntity,localId:number,fingerprint:string):Promise<LocalCloudRecordMap>{
+async function prepareOperationalMap(entityType:CloudEntityType,localId:number,fingerprint:string):Promise<LocalCloudRecordMap>{
  if(!membership)throw new Error("Cloud organisation is not connected.");
  const existing=await localCloudRecordMap(entityType,localId);
  if(existing){
