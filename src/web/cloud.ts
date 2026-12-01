@@ -29,8 +29,8 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
   session.accessToken=refreshed.access_token;session.refreshToken=refreshed.refresh_token;session.expiresAt=Number(refreshed.expires_at||Math.floor(Date.now()/1000)+Number(refreshed.expires_in||3600));token=session.accessToken;
  }
  const fields:Record<typeof table,string>={
-  elitext_clients:"id,name,email,phone,whatsapp,country,city,client_type,status,updated_at",
-  elitext_services:"id,name,description,category,unit,active,updated_at",
+  elitext_clients:"id,name,email,phone,whatsapp,country,city,client_type,status,onboarded_on,notes,version,updated_at",
+  elitext_services:"id,name,description,category,unit,active,version,updated_at",
   elitext_leads:"id,lead_number,name,company,email,phone,whatsapp,country,source,service_id,estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version,updated_at",
   elitext_orders:"id,order_number,client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version,updated_at"
  };
@@ -136,5 +136,51 @@ export async function webUpdateOrder(session:WebSession,id:string,version:number
  const rows=await request("/rest/v1/elitext_orders?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,
   {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
  if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].version)!==version+1)throw new Error("This order changed on another device. Refresh the list and review the newer version before saving.");
+ return rows[0];
+}
+
+async function assertClientEmailAvailable(session:WebSession,email:string,excludeId?:string){
+ if(!email)return;
+ const token=await webToken(session);
+ let path="/rest/v1/elitext_clients?select=id&organization_id=eq."+encodeURIComponent(session.organizationId)+"&email=ilike."+encodeURIComponent(email)+"&deleted_at=is.null";
+ if(excludeId)path+="&id=neq."+encodeURIComponent(excludeId);
+ const matches=await request(path,{method:"GET"},token);
+ if(Array.isArray(matches)&&matches.length)throw new Error("Another client in this organisation already uses that email address.");
+}
+async function assertServiceNameAvailable(session:WebSession,name:string,excludeId?:string){
+ const token=await webToken(session);
+ let path="/rest/v1/elitext_services?select=id&organization_id=eq."+encodeURIComponent(session.organizationId)+"&name=ilike."+encodeURIComponent(name)+"&deleted_at=is.null";
+ if(excludeId)path+="&id=neq."+encodeURIComponent(excludeId);
+ const matches=await request(path,{method:"GET"},token);
+ if(Array.isArray(matches)&&matches.length)throw new Error("A service with that name already exists in this organisation.");
+}
+export async function webCreateClient(session:WebSession,input:any){
+ await assertClientEmailAvailable(session,String(input.email||"").trim());
+ const token=await webToken(session),payload={...input,organization_id:session.organizationId,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_clients",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The client was not saved.");
+ return rows[0];
+}
+export async function webUpdateClient(session:WebSession,id:string,version:number,input:any){
+ await assertClientEmailAvailable(session,String(input.email||"").trim(),id);
+ const token=await webToken(session),payload={...input,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_clients?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].version)!==version+1)throw new Error("This client changed on another device. Refresh and review the latest record before saving.");
+ return rows[0];
+}
+export async function webCreateService(session:WebSession,input:any){
+ await assertServiceNameAvailable(session,String(input.name||"").trim());
+ const token=await webToken(session),payload={...input,organization_id:session.organizationId,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_services",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The service was not saved.");
+ return rows[0];
+}
+export async function webUpdateService(session:WebSession,id:string,version:number,input:any){
+ await assertServiceNameAvailable(session,String(input.name||"").trim(),id);
+ const token=await webToken(session),payload={...input,updated_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_services?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].version)!==version+1)throw new Error("This service changed on another device. Refresh and review the latest record before saving.");
  return rows[0];
 }
