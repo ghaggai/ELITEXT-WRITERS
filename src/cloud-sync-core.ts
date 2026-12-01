@@ -22,7 +22,7 @@ export function validateCloudId(value:unknown):value is string{return typeof val
 export function cloudRecordPayload(entity:"client"|"service"|"order",row:Record<string,unknown>,organizationId:string,updatedBy:string):Record<string,unknown>{
  const output:Record<string,unknown>={organization_id:organizationId,updated_by:updatedBy};
  const fields={client:["name","email","phone","whatsapp","country","city","type","status","onboarded","notes","created_at"],service:["name","description","category","unit","active"],order:["number","title","pages","deadline","priority","status","created_at"]} as const;
- for(const field of fields[entity])if(Object.prototype.hasOwnProperty.call(row,field)){const target=field==="type"?"client_type":field==="onboarded"?"onboarded_on":field==="number"?"order_number":field;output[target]=row[field]}
+ for(const field of fields[entity])if(Object.prototype.hasOwnProperty.call(row,field)){const target=field==="type"?"client_type":field==="onboarded"?"onboarded_on":field==="number"?"order_number":field;output[target]=entity==="service"&&field==="active"?Boolean(Number(row[field])):row[field]}
  if(entity==="order"){if(row.client_cloud_id)output.client_id=row.client_cloud_id;if(row.service_cloud_id)output.service_id=row.service_cloud_id;if(row.service_name)output.service_name_snapshot=row.service_name}
  if(entity==="client"&&Number(row.archived)===1)output.deleted_at=row.archived_at||new Date().toISOString();
  return output;
