@@ -83,6 +83,9 @@ export async function bindCloudIdentity(localUserId:number){
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[session.user.id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_organization_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[membership.organization_id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_local_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(localUserId)]);
+ // Device registration is additive and must not prevent offline desktop login if
+ // the V14.0 device-registry migration has not yet been applied.
+ try{await touchCloudDevice()}catch{/* Core record sync remains independently available. */}
 }
 
 export async function disconnectCloudAccount(){
@@ -114,6 +117,22 @@ export async function cloudDeviceId():Promise<string>{
 }
 
 /** Read a local-to-cloud mapping without creating or changing it. */
+/** Register this installation as one of the organisation's shared Elitext clients. */
+export async function touchCloudDevice():Promise<void>{
+ if(!session||!membership)return;
+ const device=await cloudDeviceId(),token=await accessToken();
+ await api("/rest/v1/elitext_devices?on_conflict=organization_id,device_id",{
+  method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},
+  body:JSON.stringify({organization_id:membership.organization_id,device_id:device,user_id:session.user.id,platform:"desktop",device_name:"Elitext Desktop",last_seen_at:new Date().toISOString()})
+ },token);
+}
+export async function listCloudDevices():Promise<{device_id:string;platform:"desktop"|"web";device_name:string;user_id:string;last_seen_at:string;created_at:string}[]>{
+ if(!session||!membership)return [];
+ const rows=await api("/rest/v1/elitext_devices?select=device_id,platform,device_name,user_id,last_seen_at,created_at&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&order=last_seen_at.desc",{method:"GET"},await accessToken());
+ if(!Array.isArray(rows))throw new Error("The cloud returned an invalid device list.");
+ return rows;
+}
+
 export async function localCloudRecordMap(entityType:CloudEntityType,localId:number):Promise<LocalCloudRecordMap|null>{
  if(!Number.isSafeInteger(localId)||localId<1)throw new Error("A valid local record ID is required.");
  const org=await q("SELECT value FROM sync_metadata WHERE key='cloud_organization_id'");
@@ -593,6 +612,7 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
  const paired=Object.fromEntries(bindings.map((r:any)=>[r.key,String(r.value)]));
  if(!local||paired.cloud_local_user_id!==String(local.id)||paired.cloud_user_id!==session.user.id||paired.cloud_organization_id!==membership.organization_id)throw new Error("The connected cloud identity is not paired with the currently signed-in local Elitext user and organisation.");
  const token=await accessToken();
+ try{await touchCloudDevice()}catch{/* Device presence is informational; do not block business record sync. */}
  const device=await cloudDeviceId();
  for(const entityType of ["client","service"] as const){
   const imported=await importUnmappedOperationalRecords(entityType,token);
