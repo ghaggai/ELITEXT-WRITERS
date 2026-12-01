@@ -85,6 +85,11 @@ export async function disconnectCloudAccount(){
  }
 }
 
+export async function updateCloudPassword(password:string){
+ if(!session||!membership)throw new Error("Connect the cloud account before changing its password.");
+ await api("/auth/v1/user",{method:"PUT",body:JSON.stringify({password})},await accessToken());
+}
+
 
 export type CloudEntityType="client"|"service"|"lead"|"order";
 export type LocalCloudRecordMap={organization_id:string;device_id:string;entity_type:CloudEntityType;local_id:number;cloud_id:string;base_remote_version:number;last_synced_fingerprint:string;local_version:number;sync_state:"synced"|"pending"|"conflict"};
