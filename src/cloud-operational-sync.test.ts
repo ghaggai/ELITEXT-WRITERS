@@ -1,0 +1,42 @@
+import {describe,it,expect} from "vitest";
+import fs from "node:fs";
+
+const cloud=fs.readFileSync(new URL("./cloud.ts",import.meta.url),"utf8");
+const core=fs.readFileSync(new URL("./cloud-sync-core.ts",import.meta.url),"utf8");
+const app=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
+
+describe("V3.11 operational cloud upload",()=>{
+ it("supports only clients and services in the first automatic upload tranche",()=>{
+  expect(cloud).toContain('type OperationalEntity="client"|"service"');
+  expect(cloud).toContain('entityType==="client"?"elitext_clients":"elitext_services"');
+  expect(cloud).not.toContain('rest/v1/elitext_payments');
+  expect(cloud).not.toContain('rest/v1/elitext_payroll');
+ });
+ it("persists a pending cloud UUID before attempting the network create",()=>{
+  const prepare=cloud.indexOf("async function prepareOperationalMap");
+  const push=cloud.indexOf("async function pushNewOperationalRecord");
+  expect(prepare).toBeGreaterThan(-1);
+  expect(push).toBeGreaterThan(prepare);
+  const prepareBody=cloud.slice(prepare,push);
+  expect(prepareBody).toContain("crypto.randomUUID()");
+  expect(prepareBody).toContain("sync_state) VALUES(?,?,?,?,?,1,?,1,'pending')");
+  expect(cloud).toContain('"?on_conflict=id"');
+  expect(cloud).toContain("resolution=ignore-duplicates");
+ });
+ it("confirms the remote row before saving the mapping and never overwrites an existing mapping",()=>{
+  expect(cloud).toContain("const remote=await api");
+  expect(cloud).toContain("await saveLocalCloudRecordMap");
+  expect(cloud).toContain("sync_state='conflict'");
+  expect(cloud).toContain("No overwrite was attempted.");
+ });
+ it("keeps the payload allowlist free of service rates and finance or writer fields",()=>{
+  const service=core.match(/service:\[([^\]]+)\]/)?.[1]||"";
+  expect(service).not.toContain("rate");
+  expect(core).toContain('entity==="service"&&field==="active"?Boolean(Number(row[field]))');
+  expect(core).not.toContain('"writer_id"');
+ });
+ it("starts operational sync after cloud pairing and after local changes",()=>{
+  expect(app).toContain("Cloud.syncOperationalRecords(50)");
+  expect(app).toContain("syncCloudRecords()},700)");
+ });
+});
