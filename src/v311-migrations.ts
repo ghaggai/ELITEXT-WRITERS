@@ -41,4 +41,29 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  name:"V3.11 client archive timestamp for bidirectional sync",
  sql:["ALTER TABLE clients ADD COLUMN archived_at TEXT"]
 }
+,{
+ version:3018,
+ name:"V3.11 proposal and agreement content with priced line items",
+ sql:[
+  "ALTER TABLE client_proposals ADD COLUMN overview TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN scope TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN deliverables TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN timeline TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN payment_terms TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN terms TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN effective_date TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN end_date TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN subtotal_usd REAL NOT NULL DEFAULT 0",
+  "ALTER TABLE client_proposals ADD COLUMN discount_usd REAL NOT NULL DEFAULT 0",
+  "ALTER TABLE client_proposals ADD COLUMN tax_rate REAL NOT NULL DEFAULT 0",
+  "ALTER TABLE client_proposals ADD COLUMN client_snap TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN updated_at TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN accepted_at TEXT",
+  "ALTER TABLE client_proposals ADD COLUMN signed_at TEXT",
+  "CREATE TABLE IF NOT EXISTS proposal_items(id INTEGER PRIMARY KEY,proposal_id INTEGER NOT NULL REFERENCES client_proposals(id) ON DELETE CASCADE,description TEXT NOT NULL,qty REAL NOT NULL CHECK(qty>0),unit TEXT NOT NULL DEFAULT 'unit',rate_usd REAL NOT NULL CHECK(rate_usd>=0),discount_pct REAL NOT NULL DEFAULT 0 CHECK(discount_pct BETWEEN 0 AND 100),total_usd REAL NOT NULL CHECK(total_usd>=0))",
+  "CREATE INDEX IF NOT EXISTS ix_proposal_items ON proposal_items(proposal_id,id)",
+  "CREATE INDEX IF NOT EXISTS ix_client_proposals_status ON client_proposals(kind,status,created_at DESC)"
+ ]
+}
+
 ];
