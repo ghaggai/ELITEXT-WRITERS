@@ -63,4 +63,23 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(desktopApp).toContain("Cloud.listCloudDevices()");
   expect(desktopApp).toContain("Connected Elitext devices");
  });
+
+ it("records order creation, status changes and edits in a server-generated append-only audit trail",()=>{
+  const audit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
+  expect(audit).toContain("create table if not exists public.elitext_order_events");
+  expect(audit).toContain("security definer");
+  expect(audit).toContain("after insert or update on public.elitext_orders");
+  expect(audit).toContain("auth.uid()");
+  expect(audit).toContain("grant select on public.elitext_order_events to authenticated");
+  expect(audit).not.toMatch(/grant .* (insert|update|delete).*elitext_order_events/i);
+  expect(audit).toContain("m.role in ('owner','admin')");
+ });
+ it("lets the browser inspect shared order history without exposing order instructions",()=>{
+  const webCloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
+  const sales=fs.readFileSync(new URL("./web/SalesWorkspace.tsx",import.meta.url),"utf8");
+  expect(webCloud).toContain("export async function webOrderEvents");
+  expect(webCloud).toContain("elitext_order_events");
+  expect(sales).toContain("Order history");
+  expect(sales).toContain("Append-only cloud audit trail");
+ });
 });
