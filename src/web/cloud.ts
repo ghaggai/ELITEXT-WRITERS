@@ -13,6 +13,18 @@ async function request(path:string,init:RequestInit={},token?:string){
  if(!res.ok)throw new Error(String(body?.msg||body?.message||body?.error_description||body?.error||`Cloud request failed (${res.status}).`));
  return body;
 }
+/** Read every page from PostgREST instead of silently truncating larger workspaces. */
+async function allRows(path:string,token:string,pageSize=500):Promise<any[]>{
+ const rows:any[]=[];
+ for(let offset=0;;offset+=pageSize){
+  const separator=path.includes("?")?"&":"?";
+  const page=await request(path+separator+"limit="+pageSize+"&offset="+offset,{method:"GET"},token);
+  if(!Array.isArray(page))throw new Error("The cloud service returned an invalid list response.");
+  rows.push(...page);
+  if(page.length<pageSize)break;
+ }
+ return rows;
+}
 export async function webSignIn(email:string,password:string):Promise<WebSession>{
  const data=await request("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:email.trim(),password})});
  if(!data?.access_token||!data?.refresh_token||!data?.user?.id)throw new Error("The cloud sign-in response was incomplete.");
@@ -30,7 +42,7 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
   elitext_leads:"id,lead_number,name,company,email,phone,whatsapp,country,source,service_id,estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version,updated_at",
   elitext_orders:"id,order_number,client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version,updated_at"
  };
- return request("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc&limit=200",{method:"GET"},token) as Promise<any[]>;
+ return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc",token);
 }
 export async function webSignOut(session:WebSession){
  try{await request("/auth/v1/logout?scope=local",{method:"POST"},session.accessToken)}catch{/* Clear browser state even when offline. */}
@@ -52,7 +64,7 @@ async function refreshToken(session:WebSession):Promise<string>{
 }
 export async function webCampaignRows(session:WebSession){
  const token=await webToken(session);
- return request("/rest/v1/elitext_campaigns?select=id,name,channel,status,subject,whatsapp_template_name,whatsapp_template_language,segment_rules,scheduled_at,created_at&order=created_at.desc&limit=100",{method:"GET"},token) as Promise<any[]>;
+ return allRows("/rest/v1/elitext_campaigns?select=id,name,channel,status,subject,whatsapp_template_name,whatsapp_template_language,segment_rules,scheduled_at,created_at&order=created_at.desc",token) as Promise<any[]>;
 }
 export async function webCreateCampaign(session:WebSession,input:any){
  const token=await webToken(session);
@@ -67,7 +79,7 @@ export async function webQueueCampaign(session:WebSession,campaignId:string,dryR
 }
 export async function webConsentRows(session:WebSession){
  const token=await webToken(session);
- return request("/rest/v1/elitext_contact_consents?select=id,client_id,channel,contact_value,consent_status,consent_source,evidence_reference,consented_at,opted_out_at,updated_at&order=updated_at.desc&limit=500",{method:"GET"},token) as Promise<any[]>;
+ return allRows("/rest/v1/elitext_contact_consents?select=id,client_id,channel,contact_value,consent_status,consent_source,evidence_reference,consented_at,opted_out_at,updated_at&order=updated_at.desc",token) as Promise<any[]>;
 }
 export async function webSaveConsent(session:WebSession,input:{clientId:string;channel:"email"|"whatsapp";contactValue:string;status:"opted_in"|"opted_out";source:string;evidenceReference?:string}){
  const token=await webToken(session),now=new Date().toISOString();
@@ -83,9 +95,9 @@ export async function webSaveConsent(session:WebSession,input:{clientId:string;c
 export async function webOnboardingRows(session:WebSession){
  const token=await webToken(session);
  const [forms,submissions,documents]=await Promise.all([
-  request("/rest/v1/elitext_onboarding_forms?select=id,client_id,status,expires_at,used_at,created_at&order=created_at.desc&limit=100",{method:"GET"},token),
-  request("/rest/v1/elitext_onboarding_submissions?select=id,form_id,client_id,payload,status,submitted_at,reviewed_at,review_notes&order=submitted_at.desc&limit=100",{method:"GET"},token),
-  request("/rest/v1/elitext_onboarding_documents?select=id,submission_id,client_id,original_name,content_type,size_bytes,created_at&order=created_at.desc&limit=200",{method:"GET"},token)
+  allRows("/rest/v1/elitext_onboarding_forms?select=id,client_id,status,expires_at,used_at,created_at&order=created_at.desc",token),
+  allRows("/rest/v1/elitext_onboarding_submissions?select=id,form_id,client_id,payload,status,submitted_at,reviewed_at,review_notes&order=submitted_at.desc",token),
+  allRows("/rest/v1/elitext_onboarding_documents?select=id,submission_id,client_id,original_name,content_type,size_bytes,created_at&order=created_at.desc",token)
  ]);
  return {forms:forms||[],submissions:submissions||[],documents:documents||[]};
 }
@@ -195,7 +207,7 @@ export async function webCreatePortalInvite(session:WebSession,clientId:string){
 
 export async function webPortalMemberships(session:WebSession){
  const token=await webToken(session);
- return request("/rest/v1/elitext_client_portal_memberships?select=id,client_id,user_id,active,invited_at,last_seen_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=invited_at.desc",{method:"GET"},token);
+ return allRows("/rest/v1/elitext_client_portal_memberships?select=id,client_id,user_id,active,invited_at,last_seen_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=invited_at.desc",token);
 }
 export async function webSetPortalAccess(session:WebSession,membershipId:string,active:boolean){
  const token=await webToken(session);
