@@ -68,7 +68,7 @@ function CRM(){const {bump}=useC();const all=L.allowed("sales.all")?1:0;const us
  const selected=clients.find(c=>c.id===+cid);
  const assignments=useRows("SELECT number,title,status,deadline FROM orders WHERE client_id=? ORDER BY id DESC",[+cid||0]);
  const invoices=useRows("SELECT number,issue_date,total,status FROM invoices WHERE client_id=? AND ?=1 ORDER BY id DESC",[+cid||0,L.allowed("invoices.view")?1:0]);
- const payments=useRows("SELECT date,amount,reference FROM payments WHERE client_id=? AND ?=1 ORDER BY date DESC",[+cid||0,L.allowed("payments.view")?1:0]);
+ const payments=useRows("SELECT p.date,p.amount,p.reference FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE i.client_id=? AND ?=1 ORDER BY p.date DESC",[+cid||0,L.allowed("payments.view")?1:0]);
  const revisions=useRows("SELECT r.*,o.number FROM client_revision_requests r JOIN orders o ON o.id=r.order_id WHERE o.client_id=? ORDER BY r.id DESC",[+cid||0]);
  const referralsForClient=useRows("SELECT r.*,a.client_code referrer,b.client_code referred FROM client_referrals r LEFT JOIN clients a ON a.id=r.referrer_client_id LEFT JOIN clients b ON b.id=r.referred_client_id WHERE r.referrer_client_id=? OR r.referred_client_id=? ORDER BY r.id DESC",[+cid||0,+cid||0]);
  const proposals=useRows("SELECT p.*,CASE WHEN ?=1 THEN c.name ELSE c.client_code END client FROM client_proposals p JOIN clients c ON c.id=p.client_id WHERE (?=1 OR c.owner=?) ORDER BY p.id DESC",[canNames,all,user]);
