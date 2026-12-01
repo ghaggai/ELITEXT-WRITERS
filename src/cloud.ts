@@ -68,11 +68,8 @@ export async function connectCloudAccount(email:string,password:string){
 /** Bind the authenticated cloud identity to the current local Elitext account. The mapping is local metadata, not a credential. */
 export async function bindCloudIdentity(localUserId:number){
  if(!session||!membership)throw new Error("Connect the cloud account first.");
- const existing=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
- const values=Object.fromEntries(existing.map((r:any)=>[r.key,String(r.value)]));
- if(values.cloud_user_id&&values.cloud_user_id!==session.user.id)throw new Error("This installation is already paired with a different Supabase account. Contact the administrator before changing the pairing.");
- if(values.cloud_organization_id&&values.cloud_organization_id!==membership.organization_id)throw new Error("This installation is already paired with a different organisation.");
- if(values.cloud_local_user_id&&values.cloud_local_user_id!==String(localUserId))throw new Error("This cloud identity is already paired with a different local Elitext user.");
+ // A device has one active local session. Rebind its active identity only after
+ // the employee has successfully authenticated with Supabase.
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[session.user.id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_organization_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[membership.organization_id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_local_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(localUserId)]);
