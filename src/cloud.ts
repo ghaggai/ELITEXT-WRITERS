@@ -1,4 +1,4 @@
-import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure} from "./lib";
+import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure,q,xs,me} from "./lib";
 
 type CloudUser={id:string;email?:string};
 type CloudSession={access_token:string;refresh_token:string;expires_at:number;user:CloudUser};
@@ -63,6 +63,20 @@ export async function connectCloudAccount(email:string,password:string){
  }catch(e){session=null;membership=null;throw e}
 }
 
+
+/** Bind the authenticated cloud identity to the current local Elitext account. The mapping is local metadata, not a credential. */
+export async function bindCloudIdentity(localUserId:number){
+ if(!session||!membership)throw new Error("Connect the cloud account first.");
+ const existing=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
+ const values=Object.fromEntries(existing.map((r:any)=>[r.key,String(r.value)]));
+ if(values.cloud_user_id&&values.cloud_user_id!==session.user.id)throw new Error("This installation is already paired with a different Supabase account. Contact the administrator before changing the pairing.");
+ if(values.cloud_organization_id&&values.cloud_organization_id!==membership.organization_id)throw new Error("This installation is already paired with a different organisation.");
+ if(values.cloud_local_user_id&&values.cloud_local_user_id!==String(localUserId))throw new Error("This cloud identity is already paired with a different local Elitext user.");
+ await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[session.user.id]);
+ await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_organization_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[membership.organization_id]);
+ await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_local_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(localUserId)]);
+}
+
 export async function disconnectCloudAccount(){
  const current=session;
  session=null;membership=null;
@@ -73,6 +87,8 @@ export async function disconnectCloudAccount(){
 
 export async function syncPendingCloudEvents(){
  if(!cloudConnected()||!session||!membership)return {uploaded:0,skipped:true};
+ const local=me();const binding=await q("SELECT value FROM sync_metadata WHERE key='cloud_local_user_id'");
+ if(!local||!binding[0]||String(local.id)!==String(binding[0].value))throw new Error("The connected cloud identity is not paired with the currently signed-in local Elitext user.");
  const rows=await pendingSyncEvents();
  if(!rows.length)return {uploaded:0,skipped:false};
  const token=await accessToken();
