@@ -29,7 +29,15 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("sync_state='conflict'");
   expect(cloud).toContain("no overwrite was attempted.");
  });
- it("uses optimistic cloud versions when pushing local edits",()=>{expect(cloud).toContain('method:"PATCH"');expect(cloud).toContain('"&version=eq."+mapping.base_remote_version');expect(cloud).toContain("clientsUpdated:number;servicesUpdated:number")});
+ it("downloads cloud changes only when the local fingerprint is unchanged",()=>{
+  expect(cloud).toContain("async function pullChangedOperationalRecord");
+  expect(cloud).toContain("Both this device and the cloud copy changed");
+  expect(cloud).toContain('await xs("BEGIN IMMEDIATE")');
+  expect(cloud).toContain("clientsDownloaded:number;servicesDownloaded:number");
+  expect(cloud).toContain("SET name=?,email=?,phone=?,whatsapp=?,country=?,city=?,type=?,status=?,onboarded=?,notes=?,archived=?,archived_at=? WHERE id=?");
+  expect(cloud).toContain("SET name=?,description=?,category=?,unit=?,active=? WHERE id=?");
+ });
+ it("uses optimistic cloud versions when pushing local edits",()=>{expect(cloud).toContain('method:"PATCH"');expect(cloud).toContain('"&version=eq."+mapping.base_remote_version')});
  it("keeps the payload allowlist free of service rates and finance or writer fields",()=>{
   const service=core.match(/service:\[([^\]]+)\]/)?.[1]||"";
   expect(service).not.toContain("rate");
