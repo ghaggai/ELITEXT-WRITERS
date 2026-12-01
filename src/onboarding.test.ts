@@ -28,6 +28,9 @@ describe("V3.11 secure client onboarding",()=>{
   expect(submit).toContain('status:"processing"');
   expect(submit).toContain('status:"used"');
   expect(submit).toContain("15*60*1000");
+  expect(submit).toContain("Cache-Control");
+  expect(submit).toContain("preferred_contact===\"email\"");
+  expect(submit).toContain("Number.isNaN(Date.parse");
  });
  it("validates uploads and stores documents in private organisation storage",()=>{
   expect(submit).toContain("files.length>5");
@@ -47,6 +50,7 @@ describe("V3.11 secure client onboarding",()=>{
  it("builds a standalone public onboarding page and owner/admin review workspace",()=>{
   expect(page).toContain("/functions/v1/onboarding-form");
   expect(page).toContain("/functions/v1/submit-onboarding");
+  expect(page).toContain("no-referrer");
   expect(page).toContain('data.append("documents"');
   expect(manager).toContain("Create secure link");
   expect(manager).toContain("Approve");
