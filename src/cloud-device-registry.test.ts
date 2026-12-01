@@ -101,6 +101,10 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(teamWorkflow).toContain("orders.update_stage");
   expect(teamWorkflow).toContain("public.elitext_has_permission");
   expect(teamWorkflow).toContain("admins and order assigners read organisation memberships");
+  expect(teamWorkflow).toContain("public.elitext_is_org_admin(organization_id)");
+  expect(teamWorkflow).toContain("p_expected_version is null");
+  expect(teamWorkflow).toContain("The order is already at this production stage");
+  expect(teamWorkflow).not.toContain("as $\\n select exists");
   expect(teamWorkflow).toContain("granted_by=auth.uid()");
   expect(teamWorkflow).toContain("revoke all on public.elitext_member_permissions from anon,authenticated");
  });
