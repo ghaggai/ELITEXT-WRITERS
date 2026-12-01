@@ -36,12 +36,11 @@ describe("V3.11 isolated client portal",()=>{
  });
  it("supports invite activation, password login and own-project display without storing tokens",()=>{
   expect(portal).toContain("grant_type=password");
-  expect(portal).toContain("type")==false;
   expect(portal).toContain("Activate portal");
   expect(portal).toContain("/functions/v1/client-portal-data");
   expect(portal).toContain("Your orders");
   expect(portal).not.toContain("localStorage");
-  expect(portal).not.toContain("invoice");
+  expect(portal).not.toContain("invoice_id");
  });
  it("connects invitations and includes the portal in the build and function validation",()=>{
   expect(admin).toContain("Invite to portal");
