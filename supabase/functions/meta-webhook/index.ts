@@ -71,7 +71,8 @@ Deno.serve(async (request) => {
         for (const consent of consents || []) {
           const now = new Date().toISOString();
           const { error: updateError } = await admin.from("elitext_contact_consents").update({
-            consent_status: "opted_out", opted_out_at: now, updated_by: null, updated_at: now,\n            consent_source: "meta_whatsapp_stop", evidence_reference: message.id || null,
+            consent_status: "opted_out", opted_out_at: now, updated_by: null, updated_at: now,
+            consent_source: "meta_whatsapp_stop", evidence_reference: message.id || null,
           }).eq("id", consent.id);
           if (updateError) return json({ error: "Could not apply WhatsApp opt-out." }, 500);
           optOuts++;
