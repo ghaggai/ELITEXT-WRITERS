@@ -29,7 +29,7 @@ async function allRows(path:string,token:string,pageSize=500):Promise<any[]>{
 }
 export async function webSignIn(email:string,password:string):Promise<WebSession>{
  const identity=await authenticateSupabase(email,password,{url:base,publishableKey:key});
- if(!["owner","admin"].includes(identity.membership.role))throw new Error("Web access is not enabled for staff accounts yet. The first web release is restricted to organisation owners and administrators.");
+ if(!["owner","admin","staff"].includes(identity.membership.role))throw new Error("This account role is not enabled for web access.");
  const session:WebSession={accessToken:identity.session.accessToken,refreshToken:identity.session.refreshToken,expiresAt:identity.session.expiresAt,user:identity.session.user,organizationId:identity.membership.organizationId,role:identity.membership.role};
  saveWebSession(session);
  // Registry migration is deployed separately; missing registry must not block login.
