@@ -24,10 +24,11 @@ const TASK:Partial<Record<Stage,{title:string;description:string;priority:string
 async function transition(kind:Kind,id:number,clientId:number|null,stage:Stage,detail:string,linkType:string,linkRef:string,owner?:string|null,due?:string){
  const old=(await q("SELECT stage FROM workflow_state WHERE entity_type=? AND entity_id=?",[kind,id]))[0]?.stage;
  if(old===stage)return;
+ if(old&&TASK[old])await x("UPDATE tasks SET status='Done',done_at=? WHERE title=? AND link_type=? AND link_ref=? AND status IN ('Open','In progress')",[new Date().toISOString(),TASK[old]!.title,linkType,linkRef]);
  const task=TASK[stage];
  if(task){
   const pending=(await q("SELECT id FROM tasks WHERE title=? AND link_type=? AND link_ref=? AND status IN ('Open','In progress')",[task.title,linkType,linkRef]))[0];
-  if(!pending){const assignee=owner===me()?.username?owner:me().username;await x("INSERT INTO tasks(title,description,assignee,created_by,priority,due_date,link_type,link_ref) VALUES(?,?,?,?,?,?,?,?)",[task.title,detail+"\\n\\n"+task.description,assignee,me().username,task.priority,due||addDays(today(),task.days),linkType,linkRef])}
+  const assignee=(owner&&(await q("SELECT 1 FROM users WHERE username=? AND active=1",[owner])).length)?owner:me().username;await x("INSERT INTO tasks(title,description,assignee,created_by,priority,due_date,link_type,link_ref) VALUES(?,?,?,?,?,?,?,?)",[task.title,detail+"\\n\\n"+task.description,assignee,me().username,task.priority,due||addDays(today(),task.days),linkType,linkRef])}
  }
  await x("INSERT INTO workflow_state(entity_type,entity_id,client_id,stage,owner,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(entity_type,entity_id) DO UPDATE SET client_id=excluded.client_id,stage=excluded.stage,owner=excluded.owner,updated_at=excluded.updated_at",[kind,id,clientId,stage,owner||null,new Date().toISOString()]);
  await x("INSERT INTO workflow_events(entity_type,entity_id,client_id,stage,previous_stage,detail,by_user) VALUES(?,?,?,?,?,?,?)",[kind,id,clientId,stage,old||null,detail,me()?.username||"system"]);
