@@ -177,6 +177,8 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "CREATE INDEX IF NOT EXISTS ix_oev_order ON order_events(order_id,kind)",
  ...seed(p=>P3009.includes(p),true)]},
 {version:3010,name:"V3.9 connected client journey",sql:[
+ "ALTER TABLE invoices ADD COLUMN order_id INTEGER REFERENCES orders(id)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS ux_invoice_order ON invoices(order_id) WHERE order_id IS NOT NULL",
  "CREATE TABLE IF NOT EXISTS workflow_state(entity_type TEXT NOT NULL CHECK(entity_type IN ('lead','client')),entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,owner TEXT,updated_at TEXT NOT NULL,PRIMARY KEY(entity_type,entity_id))",
  "CREATE TABLE IF NOT EXISTS workflow_events(id INTEGER PRIMARY KEY,entity_type TEXT NOT NULL,entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,previous_stage TEXT,detail TEXT,by_user TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS ix_workflow_stage ON workflow_state(stage,updated_at)",
