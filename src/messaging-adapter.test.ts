@@ -88,7 +88,7 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(brevoWebhook).toContain("unsubscribed");
   expect(brevoWebhook).toContain("hardbounce");
   expect(brevoWebhook).toContain("provider_status: providerStatus");
-  expect(brevoWebhook).toContain("brevo_" + " + kind");
+  expect(brevoWebhook).toContain('consent_source: "brevo_" + kind');
   expect(dispatch).toContain('tags: ["elitext:" + message.id]');
   expect(config).toContain("[functions.meta-webhook]");
   expect(config).toContain("[functions.brevo-webhook]");
