@@ -125,3 +125,19 @@ describe.skipIf(!DatabaseSync)("employee self-service through the app",()=>{
   tab("Leave");await sleep(300);expect(document.body.textContent).toMatch(/Annual leave left/);expect(document.body.textContent).toMatch(/Request leave/);noErrors();
   tab("Attendance");await sleep(150);tab("Documents");await sleep(150);tab("Profile");await sleep(150);expect(document.body.textContent).toMatch(/E1/);noErrors()},180000);
 });
+
+describe("owner identity",()=>{
+ it("links the current super user to one employee and one employee-writer profile",async()=>{
+  (await import("./lib")).setActor(null);h.db=freshDb();await launchAndSetup();nav("Owner's Pay");await heading("Owner's Pay");
+  fireEvent.change(screen.getByLabelText("Full legal name"),{target:{value:"Owner Test"}});
+  fireEvent.change(screen.getByLabelText("Actual employment start date"),{target:{value:"2024-12-01"}});
+  fireEvent.change(screen.getByLabelText("Default writer rate (KES per page)"),{target:{value:"500"}});
+  click(/Create my owner, employee and writer profile/);
+  await waitFor(()=>expect(h.db.prepare("SELECT COUNT(*) n FROM owner_profiles").get().n).toBe(1),{timeout:15000});
+  const link=h.db.prepare("SELECT p.user_id,p.employee_id,p.writer_id,e.user_id employee_user,w.user_id writer_user,w.employee_id writer_employee FROM owner_profiles p JOIN employees e ON e.id=p.employee_id JOIN writers w ON w.id=p.writer_id").get();
+  expect(link.employee_user).toBe(link.user_id);expect(link.writer_user).toBe(link.user_id);expect(link.writer_employee).toBe(link.employee_id);
+  expect(h.db.prepare("SELECT classification FROM writers WHERE id=?").get(link.writer_id).classification).toBe("Employee paid per page");
+  expect(h.db.prepare("SELECT rate_cents FROM writer_rates WHERE writer_id=? AND service_id=0").get(link.writer_id).rate_cents).toBe(50000);
+  noErrors();
+ },120000);
+});
