@@ -213,7 +213,7 @@ Settings (confirm details, choose which payment options print) > Services (set y
 V3.9 adds a Client Journey workspace connecting the existing Sales CRM, client records, orders, invoices and payments.
 
 * CRM stages map to Lead, Quotation and Lost. Lead conversion retains lead history and creates the client record through the existing conversion flow.
-* Existing order statuses map to Order, Assignment, Production, Editing, Quality approval and Delivery.
+* Existing order statuses map to Order, Assignment, Production, Editing, Quality approval and Delivery. Delivered orders can be invoiced directly from the order record; the invoice inherits the client, order reference, brief and service/page details, and is linked back to the order.
 * Delivered orders move to Invoice when the linked invoice is missing or remains a draft. Issued invoices move to Payment while a balance remains and to Retention when settled.
 * Each actual stage transition is logged and creates a linked follow-up task. Refreshing an unchanged stage does not create duplicate tasks.
 * The board respects Sales ownership and client-detail visibility. Roles without client-detail access see client codes rather than names.
