@@ -8,12 +8,12 @@ const cors = {
 const respond = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const clean = (value: unknown, max = 500) => String(value ?? "").trim().slice(0, max);
-const escapeHtml = (value: unknown) => clean(value, 1000).replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
+const entities:Record<string,string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escapeHtml = (value: unknown) => clean(value, 1000).replace(/[&<>"']/g, (c) => entities[c] || c);
 const interpolate = (template: string, client: any) => template.replace(/{{\s*(name|company|email|city|country)\s*}}/g,
   (_match, key) => escapeHtml(client[key] || ""));
 const interpolateJson = (value: any, client: any): any => {
-  if (typeof value === "string") return value.replace(/{{\\s*(name|company|email|city|country)\\s*}}/g,
+  if (typeof value === "string") return value.replace(/{{\s*(name|company|email|city|country)\s*}}/g,
     (_match, key) => clean(client[key], 1000));
   if (Array.isArray(value)) return value.map((item) => interpolateJson(item, client));
   if (value && typeof value === "object") return Object.fromEntries(
@@ -22,6 +22,7 @@ const interpolateJson = (value: any, client: any): any => {
 };
 
 Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (request.method !== "POST") return respond({ error: "Method not allowed." }, 405);
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
