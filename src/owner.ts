@@ -24,17 +24,20 @@ export async function configureOwnerProfile(f:any){
  return {employeeId,writerId};
 }
 export async function recordDistribution(f:any){
- must("owner.manage");const u=me();if(!u?.admin)throw new Error("Only the super administrator can record an owner distribution.");
- const p=(await q("SELECT * FROM owner_profiles WHERE user_id=?",[u.id]))[0];if(!p)throw new Error("Set up the owner identity before recording an owner distribution.");
+ must("owner.manage");const u=me();if(!u?.admin)throw new Error("Only the super administrator can record an owner dividend.");
+ const p=(await q("SELECT * FROM owner_profiles WHERE user_id=?",[u.id]))[0];if(!p)throw new Error("Set up the owner identity before recording a dividend.");
  if(!validDate(f.date))throw new Error("Enter a valid payment date.");
  const ccy=f.ccy==="USD"?"USD":f.ccy==="KES"?"KES":"";if(!ccy)throw new Error("Choose KES or USD.");
- const amount=toMinor(f.amount);if(!(amount>0))throw new Error("Enter an amount greater than zero.");
+ const gross=toMinor(f.gross_amount),wht=toMinor(f.wht_amount||0),net=gross-wht;
+ if(!(gross>0))throw new Error("Enter a gross dividend amount greater than zero.");
+ if(wht<0||wht>gross)throw new Error("Withholding tax cannot be negative or greater than the gross dividend.");
+ if(!(net>0))throw new Error("The net dividend payment must be greater than zero.");
  const account=(await q("SELECT code,name,ccy,is_cash,active FROM accounts WHERE code=?",[String(f.paid_from||"")]))[0];
  if(!account||!account.active||!account.is_cash)throw new Error("Choose an active cash or bank account.");
  if(account.ccy&&account.ccy!==ccy)throw new Error(`Account ${account.code} accepts ${account.ccy} only.`);
- const available=await balanceOf(account.code,ccy);if(available<amount)throw new Error(`The ledger balance in ${account.name} is insufficient. Available: ${(available/100).toFixed(2)} ${ccy}.`);
+ const available=await balanceOf(account.code,ccy);if(available<net)throw new Error(`The ledger balance in ${account.name} is insufficient. Available: ${(available/100).toFixed(2)} ${ccy}.`);
  const ref=String(f.reference||"").trim();if(!ref)throw new Error("Enter the bank, M-Pesa or transfer reference.");
- const id=(await x("INSERT INTO owner_distributions(owner_user_id,date,amount_cents,ccy,paid_from,reference,note,recorded_by) VALUES(?,?,?,?,?,?,?,?)",[u.id,f.date,amount,ccy,account.code,ref,String(f.note||"").trim()||null,u.username])).lastInsertId;
- await audit("record","owner distribution",id,`${(amount/100).toFixed(2)} ${ccy} from ${account.code} · ${ref}`);
+ const id=(await x("INSERT INTO owner_distributions(owner_user_id,date,gross_cents,wht_cents,net_cents,ccy,paid_from,reference,note,recorded_by) VALUES(?,?,?,?,?,?,?,?,?,?)",[u.id,f.date,gross,wht,net,ccy,account.code,ref,String(f.note||"").trim()||null,u.username])).lastInsertId;
+ await audit("record","owner dividend",id,`Gross ${(gross/100).toFixed(2)} ${ccy}; withholding ${(wht/100).toFixed(2)}; net paid ${(net/100).toFixed(2)} from ${account.code} · ${ref}`);
  return id as number;
 }
