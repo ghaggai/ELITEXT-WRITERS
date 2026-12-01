@@ -14,6 +14,8 @@
 - Version metadata and approval history, plus service-specific instruction templates and reusable checklists. Files themselves continue to use the existing order document storage.
 
 ### Client relationships
+- Client interaction history for calls, meetings, email, WhatsApp, complaints, referrals and other contact, embedded in Sales.
+- Manual follow-up reminders with due dates, completion status and overdue tracking.
 - Client 360 view with interaction timeline, assignments, authorised invoice/payment history, complaints, revision requests and referrals.
 - Follow-up records with due dates, completion status and an overdue view.
 - Quotation, proposal and agreement metadata records, referral tracking and sales commission recording/approval.
@@ -31,9 +33,10 @@
 - Additional direct costs can be allocated to an assignment for editing, proofreading, payment fees, platform fees and other costs.
 - Missing FX is flagged as incomplete rather than silently treated as zero.
 - Direct-cost allocations are management analytics only and do not post to the general ledger. Record the underlying expense through the normal Finance workflow.
+- Weighted sales-pipeline estimates, issued-invoice collection outlook by due date, and upcoming recurring expense schedules are displayed alongside profitability.
 
 ## V3.10 permissions and navigation
-The **Production & Intelligence** section appears only for roles with relevant V3.10 permissions. The Admin / Super User retains full access. Separate permissions cover production, talent, CRM relationships, profitability and direct-cost entry. The Sales Manager role receives the client relationship workspace; Sales Representatives retain their existing restricted navigation.
+The **Production & Intelligence** section appears only for roles with relevant V3.10 permissions. The Admin / Super User retains full access. Separate permissions cover production, talent, CRM relationships, profitability and direct-cost entry. The client relationship workspace sits inside the existing Sales page. Sales Representatives see only their own clients and interactions; Sales Managers see the full team view.
 
 ## V3.10 upgrade and safety
 - App version: **3.10.0**.
