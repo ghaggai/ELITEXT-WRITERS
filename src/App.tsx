@@ -734,7 +734,18 @@ export default function App(){
  useEffect(()=>{if(ready)loadS()},[tick]);
  const signOut=async()=>{await Cloud.disconnectCloudAccount();await L.logout();setUser(null);setModal(null);setPage("dashboard");setTab("");setSq("")};
  useEffect(()=>{if(!user)return;let t:any;const r=()=>{clearTimeout(t);t=setTimeout(signOut,15*60*1000)};r();const ev=["mousemove","keydown","click"];ev.forEach(e=>window.addEventListener(e,r));return()=>{clearTimeout(t);ev.forEach(e=>window.removeEventListener(e,r))}},[user]);
- useEffect(()=>{if(user){cloudWarned.current=false;Cloud.syncPendingCloudEvents().catch(()=>{});syncCloudRecords();EX.generateRecurring().catch(()=>0).then(()=>AC.syncPosting()).then(()=>reconcileJourneys()).then(()=>setTick(t=>t+1)).catch(()=>{})}},[user]);
+ useEffect(()=>{
+  if(!user)return;
+  cloudWarned.current=false;
+  const sync=()=>{Cloud.syncPendingCloudEvents().catch(()=>{});syncCloudRecords()};
+  sync();
+  EX.generateRecurring().catch(()=>0).then(()=>AC.syncPosting()).then(()=>reconcileJourneys()).then(()=>setTick(t=>t+1)).catch(()=>{});
+  // Keep this desktop installation converged with browser edits while signed in.
+  const timer=window.setInterval(sync,30000);
+  const onOnline=()=>sync();
+  window.addEventListener("online",onOnline);
+  return()=>{window.clearInterval(timer);window.removeEventListener("online",onOnline)};
+ },[user]);
  if(err)return <div className="lock"><h2>Could not open the database</h2><p className="mut" style={{maxWidth:520,textAlign:"center"}}>{err}</p><p className="mut" style={{maxWidth:520,textAlign:"center"}}>Your data has not been deleted. Safety backups are kept in ~/Library/Application Support/com.dongamarketing.elitext/backups. Close the app and open it again; if this message returns, send it to support.</p></div>;
  if(!ready)return <div className="lock">Loading…</div>;
  if(!user)return setup?<FirstRun onDone={u=>{setSetup(false);setUser(u)}}/>:<Login onDone={setUser}/>;
