@@ -281,8 +281,27 @@ const GROUPS:[string,[string,string,string?][]][]=[["Business",[["business_name"
  ["Remitly to M-Pesa (mobile money)",[["remitly_name","Recipient name (as on Remitly)"],["remitly_phone","M-Pesa number"],["remitly_country","Country"]]],
  ["Invoices",[["prefix","Invoice number prefix"],["terms_days","Default payment terms (days)"],["tax_rate","Default tax rate (%)"],["pay_show","Payment details shown on invoices","pay"]]]];
 const PAYOPTS=[["both","Both: Wise and Remitly / M-Pesa"],["wise","Wise only"],["remitly","Remitly / M-Pesa only"],["none","Hide payment details"]];
+
+function CloudSyncConflicts(){
+ const {tick,bump}=useC();const [rows,setRows]=useState<any[]>([]);const [loading,setLoading]=useState(true);const [busy,setBusy]=useState("");const [error,setError]=useState("");
+ const load=async()=>{setLoading(true);setError("");try{setRows(await Cloud.listCloudSyncConflicts())}catch(e){setError(String((e as Error)?.message||e))}finally{setLoading(false)}};
+ useEffect(()=>{load()},[tick]);
+ const resolve=async(row:any,choice:"local"|"cloud")=>{
+  const action=choice==="local"?"Keep this device's version and update the cloud copy":"Replace this device's version with the cloud copy";
+  if(!await confirmBox(action+" for "+row.entityType+" "+row.label+"? This cannot be undone automatically."))return;
+  const key=row.entityType+":"+row.localId;setBusy(key);
+  try{await Cloud.resolveCloudSyncConflict(row.entityType,row.localId,choice);await load();bump();note(choice==="local"?"Local version applied to the cloud.":"Cloud version downloaded to this device.");}
+  catch(e){note(e)}
+  finally{setBusy("")}
+ };
+ if(!Cloud.cloudConfigured())return <div className="card"><h2>Cloud sync</h2><p className="mut">Cloud sync is not configured on this installation.</p></div>;
+ if(!Cloud.cloudConnected())return <div className="card"><h2>Cloud sync conflicts</h2><p className="mut">Connect the Supabase account during sign-in to review and resolve conflicts.</p></div>;
+ return <div className="stack"><div className="card"><h2>Sync conflicts</h2><p className="mut">Choose which version to keep. Only owner and administrator cloud accounts can resolve conflicts. First-upload collisions and deleted cloud records are intentionally excluded from automatic resolution.</p>
+ {loading?<p className="mut">Checking for conflicts…</p>:error?<p style={{color:"var(--red)"}}>{error}</p>:!rows.length?<p className="empty">No sync conflicts need attention.</p>:<table><thead><tr><th>Record</th><th>Type</th><th>Local ID</th><th>Detected</th><th>Resolution</th></tr></thead><tbody>{rows.map(row=>{const key=row.entityType+":"+row.localId;return <tr key={key}><td><b>{row.label}</b></td><td>{row.entityType}</td><td>{row.localId}</td><td className="mut">{row.updatedAt||"—"}</td><td className="acts"><button className="btn s sm" disabled={!!busy} onClick={()=>resolve(row,"local")}>Keep local</button> <button className="btn s sm" disabled={!!busy} onClick={()=>resolve(row,"cloud")}>Use cloud</button></td></tr>})}</tbody></table>}
+ <div className="row" style={{marginTop:12}}><button className="btn s" disabled={loading||!!busy} onClick={load}>Refresh conflicts</button></div></div></div>;
+}
 function Settings(){const {S,bump}=useC();const [v,setV]=useState<any>(S);const [rev,setRev]=useState(false);
- const tabs=["Business","Payment details","Order approvals","Appearance & data",...(A("audit.view")?["Audit trail"]:[])];const [tab,setTab]=useTab(tabs);
+ const tabs=["Business","Payment details","Order approvals","Appearance & data",...(Cloud.cloudConfigured()?["Cloud sync"]:[]),...(A("audit.view")?["Audit trail"]:[])];const [tab,setTab]=useTab(tabs);
  const saveAll=async()=>{try{for(const [,fs] of GROUPS)for(const [k] of fs)if(k!=="bank_currency")await L.setSetting(k,String(v[k]??""));await L.setSetting("theme",v.theme||"light");await L.audit("update","settings","all");bump();note("Settings saved.")}catch(e){note(e)}};
  const group=([g,fs]:(typeof GROUPS)[number])=><div className="card" key={g}><h2>{g}</h2><div className="f2">{fs.map(([k,l,t])=>t==="ta"?<Ta key={k} l={l} o={v} k={k} set={setV}/>:t==="pay"?<Sel key={k} l={l} o={v} k={k} set={setV} opts={PAYOPTS}/>:<I key={k} l={l} o={t==="ro"?{...v,[k]:"USD"}:v} k={k} set={setV} disabled={t==="ro"} t={t==="sec"&&!rev?"password":"text"}/>)}</div>{g.startsWith("Wise")&&<button className="btn s sm" onClick={()=>setRev(!rev)}>{rev?"Hide":"Reveal"} account numbers</button>}</div>;
  const pay=(g:string)=>/^(Wise|Remitly)/.test(g);
@@ -290,6 +309,7 @@ function Settings(){const {S,bump}=useC();const [v,setV]=useState<any>(S);const 
  {tab==="Business"?<div className="stack">{GROUPS.filter(([g])=>!pay(g)).map(group)}</div>
  :tab==="Payment details"?<div className="stack">{GROUPS.filter(([g])=>pay(g)).map(group)}</div>
  :tab==="Order approvals"?<div className="stack">{A("settings.view")&&<OrderRulesCard/>}</div>
+ :tab==="Cloud sync"?<CloudSyncConflicts/>
  :tab==="Audit trail"?<AuditLog/>
  :<div className="stack"><div className="card"><h2>Appearance</h2><div className="f2"><Sel l="Theme" o={v} k="theme" set={setV} opts={[["light","Light"],["dark","Dark"]]}/></div><p className="mut">Choose a theme, then press Save settings. Sign-in, roles and permissions are managed under Users &amp; Roles.</p></div>
  <div className="card"><h2>Backup &amp; data</h2><p className="mut">Backups are complete JSON snapshots of every table. Keep them somewhere safe: they contain client and banking data.</p><div className="row"><button className="btn" onClick={async()=>{try{if(await L.backup())note("Backup saved.")}catch(e){note(e)}}}>Create backup</button><button className="btn s" onClick={async()=>{try{if(await confirmBox("Restoring REPLACES all current data with the backup. Create a backup first if unsure. Continue?")&&await L.restore()){bump();note("Backup restored.")}}catch(e){note(e)}}}>Restore backup</button><button className="btn s" onClick={async()=>{if(!A("backup.manage"))return note("Permission denied (backup.manage).");for(const t of ["clients","invoices","payments"])await L.saveText(`${t}.csv`,L.csv(await q(`SELECT * FROM ${t}`)))}}>Export clients / invoices / payments CSV</button></div></div></div>}</>}
