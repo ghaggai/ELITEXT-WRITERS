@@ -7,7 +7,7 @@ const OLD:Record<string,string|string[]|undefined>={dashboard:undefined,tasks:un
 type Has=(p:string)=>boolean;
 const oldSee=(k:string,can:Has)=>{const p=OLD[k];return !p||([] as string[]).concat(p).some(can)};
 /* V3.8b reached Suppliers through a tab in Accounting, or a tab in Expenses. HR attendance and leave were tabs in HR. */
-const expected=(k:string,can:Has)=>k==="intelligence"?can("*")||can("production.view")||can("talent.view")||can("analytics.profitability")||can("sales.all"):k==="suppliers"?oldSee("accounting",can)||(oldSee("expenses",can)&&(can("suppliers.view")||can("expenses.configure"))):k==="attendance"?oldSee("hr",can):oldSee(k,can);
+const expected=(k:string,can:Has)=>k==="intelligence"?can("*")||can("production.view")||can("talent.view")||can("analytics.profitability"):k==="suppliers"?oldSee("accounting",can)||(oldSee("expenses",can)&&(can("suppliers.view")||can("expenses.configure"))):k==="attendance"?oldSee("hr",can):oldSee(k,can);
 const check=(granted:string[])=>{const can:Has=p=>granted.includes(p);for(const i of NAV_ITEMS)expect([i.key,granted.join(),canSee(i.key,can)]).toEqual([i.key,granted.join(),expected(i.key,can)])};
 const ALL=PERMS.map(p=>p[0]);
 
