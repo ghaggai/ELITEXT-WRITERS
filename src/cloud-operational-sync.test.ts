@@ -82,7 +82,7 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("export async function listCloudSyncConflicts");
   expect(cloud).toContain("export async function resolveCloudSyncConflict");
   expect(cloud).toContain("Only organisation owners and administrators can resolve sync conflicts");
-  expect(cloud).toContain("First-upload collision");
+  expect(cloud).toContain("first-upload collision");
   expect(cloud).toContain('choice==="cloud"');
   expect(cloud).toContain('choice==="local"');
  });
