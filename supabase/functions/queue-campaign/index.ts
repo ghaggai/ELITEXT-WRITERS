@@ -91,7 +91,7 @@ Deno.serve(async (request) => {
       whatsapp_template_name: channel === "whatsapp" ? campaign.whatsapp_template_name : null,
       whatsapp_template_language: campaign.whatsapp_template_language || "en",
       whatsapp_template_components: channel === "whatsapp" ? interpolateJson(campaign.whatsapp_template_components || [], client) : [],
-      status: "queued", scheduled_at: scheduledAt, idempotency_key: campaign.id + ":" + client.id + ":" + channel + ":" + recipient,
+      status: "queued", scheduled_at: scheduledAt, idempotency_key: campaign.id + ":" + client.id + ":" + channel,
       created_by: authData.user.id,
     });
   }
