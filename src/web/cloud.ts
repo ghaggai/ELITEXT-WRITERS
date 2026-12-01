@@ -299,7 +299,7 @@ export async function webMyPermissions(session:WebSession):Promise<TeamPermissio
 }
 export async function webOrderWorkflows(session:WebSession){
  const token=await webToken(session);
- return allRows("/rest/v1/elitext_order_workflows?select=organization_id,order_id,assigned_to,assigned_by,production_stage,version,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=updated_at.desc",token);
+ return allRows("/rest/v1/elitext_order_workflows?select=organization_id,order_id,assigned_to,assigned_by,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=updated_at.desc",token);
 }
 export async function webOrderWorkflowEvents(session:WebSession,orderId:string){
  const token=await webToken(session);
