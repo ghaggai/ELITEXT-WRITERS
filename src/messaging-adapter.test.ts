@@ -34,7 +34,7 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(dispatch).toContain('.eq("status", "queued").select("*").maybeSingle()');
   expect(dispatch).toContain('status: "sending"');
   expect(dispatch).toContain('status: "unknown"');
-  expect(dispatch).toContain("avoid accidental duplicate delivery");
+  expect(dispatch).toContain("will not be retried automatically");
   expect(dispatch).toContain("api-key");
   expect(dispatch).toContain("graph.facebook.com/");
  });
