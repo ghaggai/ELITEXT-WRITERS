@@ -66,4 +66,9 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  ]
 }
 
+,{
+ version:3019,
+ name:"V3.11 individual Supabase identity for local users",
+ sql:["ALTER TABLE users ADD COLUMN email TEXT"]
+}
 ];
