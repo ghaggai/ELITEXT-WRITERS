@@ -17,14 +17,15 @@ describe("V3.11 core cloud data migration",()=>{
   it("enforces organisation membership through row-level security",()=>{
     for(const table of ["elitext_local_id_map","elitext_clients","elitext_services","elitext_leads","elitext_orders"])
       expect(migration).toContain(`alter table public.${table} enable row level security`);
-    expect(migration).toContain("m.user_id = auth.uid() and m.active");
+    expect(migration).toContain("elitext_clients_owner_admin_select");
+    expect(migration).toContain("elitext_orders_owner_admin_update");
     expect(migration).toContain("organization_id <> old.organization_id");
   });
 
   it("uses stable cloud IDs and device-scoped local ID mappings",()=>{
     expect(migration).toContain("device_id uuid not null");
     expect(migration).toContain("local_id bigint not null check (local_id > 0)");
-    expect(migration).toContain("unique (organization_id, entity_type, cloud_id)");
+    expect(migration).toContain("unique (organization_id, device_id, entity_type, cloud_id)");
     expect(migration).toContain("id uuid primary key default gen_random_uuid()");
   });
 
