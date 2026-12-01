@@ -92,7 +92,7 @@ export const needsSetup=async()=>!(await q("SELECT 1 FROM users LIMIT 1")).lengt
 const mkActor=async(u:any)=>({id:u.id,username:u.username,email:u.email||"",name:u.full_name,role:u.role,admin:!!u.is_admin,must:!!u.must_change,perms:new Set<string>(u.is_admin?["*"]:(await q("SELECT perm FROM role_permissions WHERE role_id=?",[u.role_id])).map(r=>r.perm))});
 export async function createFirstAdmin(name:string,un:string,pw:string,email:string=""){
  if(!(await needsSetup()))throw new Error("Setup already completed.");if(!name.trim()||!/^[a-z0-9._-]{3,30}$/i.test(un))throw new Error("Enter your name and a username (3-30 letters, numbers, . _ -).");
- const pp=passwordProblem(pw);if(pp)throw new Error(pp);const h=await hashPw(pw),r=(await q("SELECT id FROM roles WHERE is_admin=1"))[0];
+ const pp=passwordProblem(pw);if(pp)throw new Error(pp);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("Enter a valid email address.");const h=await hashPw(pw),r=(await q("SELECT id FROM roles WHERE is_admin=1"))[0];
  await xs("INSERT INTO users(username,full_name,email,role_id,pw_hash,pw_salt,pw_iter) VALUES(?,?,?,?,?,?,?)",[un.trim(),name.trim(),email.trim().toLowerCase()||null,r.id,h.hash,h.salt,h.iter]);return login(un,pw)}
 export async function login(un:string,pw:string){
  const u=(await q("SELECT u.*,r.name role,r.is_admin FROM users u JOIN roles r ON r.id=u.role_id WHERE lower(u.username)=lower(?)",[(un||"").trim()]))[0];
