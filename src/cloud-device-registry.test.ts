@@ -7,6 +7,7 @@ const web=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
 const webApp=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
 const migration=fs.readFileSync(new URL("../supabase/migrations/20261201000800_shared_device_registry.sql",import.meta.url),"utf8");
 const orderAudit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
+const staffAccess=fs.readFileSync(new URL("../supabase/migrations/20261201001000_staff_read_only_web_access.sql",import.meta.url),"utf8");
 const desktopAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 const webAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 
@@ -75,6 +76,22 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(audit).toContain("grant select on public.elitext_order_events to authenticated");
   expect(audit).not.toMatch(/grant .* (insert|update|delete).*elitext_order_events/i);
   expect(audit).toContain("m.role in ('owner','admin')");
+ });
+ it("grants staff read-only access to operational tables without write or audit access",()=>{
+  for(const table of ["elitext_clients","elitext_services","elitext_leads","elitext_orders"])expect(staffAccess).toContain(table+"_staff_select");
+  expect(staffAccess).toContain("m.role = ''staff''");
+  expect(staffAccess).toContain("m.active = true");
+  expect(staffAccess).toContain("grant select on public.elitext_clients");
+  expect(staffAccess).not.toMatch(/grant .* (insert|update|delete).*elitext_(clients|services|leads|orders)/i);
+  expect(staffAccess).not.toContain("elitext_order_events");
+ });
+ it("enables staff sign-in but keeps browser management controls hidden",()=>{
+  const master=fs.readFileSync(new URL("./web/MasterDataWorkspace.tsx",import.meta.url),"utf8");
+  const sales=fs.readFileSync(new URL("./web/SalesWorkspace.tsx",import.meta.url),"utf8");
+  expect(web).toContain('["owner","admin","staff"]');
+  expect(webApp).toContain('session.role==="staff"?sections.filter');
+  expect(master).toContain('const canManage=["owner","admin"].includes(session.role)');
+  expect(sales).toContain('const canManage=["owner","admin"].includes(session.role)');
  });
  it("lets the browser inspect shared order history without exposing order instructions",()=>{
   const webCloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
