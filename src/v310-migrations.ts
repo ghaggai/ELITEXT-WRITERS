@@ -26,6 +26,7 @@ export const V310_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{versi
 "CREATE INDEX IF NOT EXISTS ix_assignment_costs ON assignment_direct_costs(order_id,cost_type)",
 "CREATE TABLE IF NOT EXISTS payment_reminder_log(id INTEGER PRIMARY KEY,invoice_id INTEGER NOT NULL REFERENCES invoices(id),channel TEXT NOT NULL,sent_to TEXT,message TEXT,sent_by TEXT,sent_at TEXT DEFAULT CURRENT_TIMESTAMP)",
 "CREATE TABLE IF NOT EXISTS talent_performance_events(id INTEGER PRIMARY KEY,writer_id INTEGER NOT NULL REFERENCES writers(id),order_id INTEGER REFERENCES orders(id),quality_score REAL,deadline_met INTEGER,notes TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS talent_performance_plans(id INTEGER PRIMARY KEY,writer_id INTEGER NOT NULL REFERENCES writers(id),issue TEXT NOT NULL,target TEXT NOT NULL,start_date TEXT NOT NULL,review_date TEXT,status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN('Active','Completed','Cancelled')),notes TEXT,created_by TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
 "CREATE TABLE IF NOT EXISTS order_service_templates(id INTEGER PRIMARY KEY,service_id INTEGER REFERENCES services(id),name TEXT NOT NULL,instructions TEXT NOT NULL,checklist_json TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
 "CREATE INDEX IF NOT EXISTS ix_talent_availability ON talent_profiles(availability,capacity)",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'production.view' FROM roles WHERE name IN ('Operations Manager','Supervisor','Editor')",
