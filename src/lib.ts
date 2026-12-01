@@ -35,7 +35,7 @@ export async function queueSyncEvent(entityType:"client_interaction",entityId:st
   [eventId,entityType,String(entityId),JSON.stringify(payload)]);
  return eventId;
 }
-export const pendingSyncEvents=()=>q("SELECT event_id,entity_type,entity_id,payload_json,attempt_count,created_at FROM sync_outbox WHERE status='pending' ORDER BY id LIMIT 100");
+export const pendingSyncEvents=()=>q("SELECT event_id,entity_type,entity_id,payload_json,attempt_count,created_at FROM sync_outbox WHERE status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) ORDER BY id LIMIT 100");
 /** Save a client interaction. SQLite migration 3014's AFTER INSERT trigger creates its outbox event in the same database statement. */
 export async function createClientInteraction(input:{clientId:number;kind:string;channel:string;subject:string;detail:string;nextFollowUp?:string}){
  if(!actor)throw new Error("Not signed in.");
@@ -49,10 +49,10 @@ export async function createClientInteraction(input:{clientId:number;kind:string
 }
 
 export async function markSyncEventSynced(eventId:string){
- await xs("UPDATE sync_outbox SET status='synced',synced_at=?,last_error=NULL WHERE event_id=? AND status='pending'",[new Date().toISOString(),eventId]);
+ await xs("UPDATE sync_outbox SET status='synced',synced_at=?,last_error=NULL,next_attempt_at=NULL WHERE event_id=? AND status='pending'",[new Date().toISOString(),eventId]);
 }
 export async function recordSyncEventFailure(eventId:string,error:string){
- await xs("UPDATE sync_outbox SET attempt_count=attempt_count+1,last_error=? WHERE event_id=? AND status='pending'",[String(error).slice(0,1000),eventId]);
+ await xs("UPDATE sync_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+' || min(3600,30 * (1 << min(attempt_count,7))) || ' seconds') WHERE event_id=? AND status='pending'",[String(error).slice(0,1000),eventId]);
 }
 
 export const note=(m:any)=>message(String(m?.message||m),{title:"Elitext Writers Manager"});
