@@ -25,7 +25,7 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   "ALTER TABLE sync_outbox ADD COLUMN next_attempt_at TEXT",
   "CREATE INDEX IF NOT EXISTS ix_sync_outbox_retry ON sync_outbox(status,next_attempt_at,created_at,id)"
  ]
-}];,
+},
 {
  version:3016,
  name:"V3.11 durable device identity and local cloud record mappings",
