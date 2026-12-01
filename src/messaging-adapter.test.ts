@@ -11,6 +11,9 @@ const webCampaigns=read("./web/Campaigns.tsx");
 const webConsent=read("./web/Consent.tsx");
 const webCloud=read("./web/cloud.ts");
 const config=read("../supabase/config.toml");
+const webhookMigration=read("../supabase/migrations/20261201000400_messaging_webhooks.sql");
+const metaWebhook=read("../supabase/functions/meta-webhook/index.ts");
+const brevoWebhook=read("../supabase/functions/brevo-webhook/index.ts");
 
 describe("V3.11 server-side messaging safety",()=>{
  it("creates tenant-scoped campaigns, exact-recipient consent and a durable queue",()=>{
@@ -66,6 +69,27 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(config).toContain("verify_jwt = true");
   expect(config).toContain("[functions.scheduled-dispatch]");
   expect(config).toContain("verify_jwt = false");
+ });
+ it("verifies Meta webhook signatures and processes WhatsApp STOP and delivery statuses",()=>{
+  expect(metaWebhook).toContain("META_APP_SECRET");
+  expect(metaWebhook).toContain("x-hub-signature-256");
+  expect(metaWebhook).toContain("META_WHATSAPP_WEBHOOK_VERIFY_TOKEN");
+  expect(metaWebhook).toContain("stopWords");
+  expect(metaWebhook).toContain('consent_status: "opted_out"');
+  expect(metaWebhook).toContain("provider_status: providerStatus");
+  expect(webhookMigration).toContain("provider_status_at");
+  expect(webhookMigration).toContain("elitext_consent_events");
+  expect(webhookMigration).toContain("alter column updated_by drop not null");
+ });
+ it("authenticates Brevo callbacks with a secret and records unsubscribes and delivery states",()=>{
+  expect(brevoWebhook).toContain("BREVO_WEBHOOK_SECRET");
+  expect(brevoWebhook).toContain("unsubscribed");
+  expect(brevoWebhook).toContain("hardbounce");
+  expect(brevoWebhook).toContain("provider_status: providerStatus");
+  expect(brevoWebhook).toContain("elitext_consent_events");
+  expect(dispatch).toContain('tags: ["elitext:" + message.id]');
+  expect(config).toContain("[functions.meta-webhook]");
+  expect(config).toContain("[functions.brevo-webhook]");
  });
  it("protects scheduled dispatch with a server-only cron secret and bounded batches",()=>{
   expect(scheduled).toContain("ELITEXT_CRON_SECRET");
