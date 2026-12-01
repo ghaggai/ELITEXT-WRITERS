@@ -37,6 +37,7 @@ describe("V3.11 operational cloud upload",()=>{
  });
  it("downloads cloud changes only when the local fingerprint is unchanged",()=>{
   expect(cloud).toContain("async function pullChangedOperationalRecord");
+  expect(cloud).toContain("archived_at:remote.deleted_at,created_at:row.created_at");
   expect(cloud).toContain("Both this device and the cloud copy changed");
   expect(cloud).toContain('await xs("BEGIN IMMEDIATE")');
   expect(cloud).toContain("clientsDownloaded:number;servicesDownloaded:number");
