@@ -47,7 +47,8 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2300','Client credits and overpayments','Liability','USD',0,1)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2400','Sales tax payable','Liability','USD',0,1)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('3000','Owner''s capital','Equity',NULL,0,0)",
- "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('3100','Owner''s drawings','Equity',NULL,0,0)",
+ "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('3210','Dividends distributed','Equity',NULL,0,1)",
+ "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2280','Dividend withholding tax payable','Liability',NULL,0,1)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('4000','Writing services revenue','Revenue','USD',0,1)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('4900','Other income','Revenue',NULL,0,0)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('5000','Writer costs','Cost of Sales','KES',0,1)",
@@ -189,7 +190,7 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  ...seed(p=>P3010.includes(p),false)
 ]},{version:3011,name:"V3.9b super user, super employee, owner-writer identity and owner distributions",sql:[
  "CREATE TABLE IF NOT EXISTS owner_profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id),employee_id INTEGER NOT NULL UNIQUE REFERENCES employees(id),writer_id INTEGER NOT NULL UNIQUE REFERENCES writers(id),created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)",
- "CREATE TABLE IF NOT EXISTS owner_distributions(id INTEGER PRIMARY KEY,owner_user_id INTEGER NOT NULL REFERENCES owner_profiles(user_id),date TEXT NOT NULL,amount_cents INTEGER NOT NULL CHECK(amount_cents>0),ccy TEXT NOT NULL CHECK(ccy IN('KES','USD')),paid_from TEXT NOT NULL REFERENCES accounts(code),reference TEXT NOT NULL,note TEXT,recorded_by TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS owner_distributions(id INTEGER PRIMARY KEY,owner_user_id INTEGER NOT NULL REFERENCES owner_profiles(user_id),date TEXT NOT NULL,gross_cents INTEGER NOT NULL CHECK(gross_cents>0),wht_cents INTEGER NOT NULL DEFAULT 0 CHECK(wht_cents>=0 AND wht_cents<=gross_cents),net_cents INTEGER NOT NULL CHECK(net_cents>0 AND net_cents=gross_cents-wht_cents),ccy TEXT NOT NULL CHECK(ccy IN('KES','USD')),paid_from TEXT NOT NULL REFERENCES accounts(code),reference TEXT NOT NULL,note TEXT,recorded_by TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS ix_owner_dist_date ON owner_distributions(date,id)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('3100','Owner''s drawings','Equity',NULL,0,0)",
  ...seed(p=>P3011.includes(p),false)
