@@ -7,4 +7,11 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   "CREATE TABLE IF NOT EXISTS sync_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
   "INSERT OR IGNORE INTO sync_metadata(key,value) VALUES('sync_protocol_version','1')"
  ]
+},
+{
+ version:3014,
+ name:"V3.11 atomic client interaction outbox trigger",
+ sql:[
+  "CREATE TRIGGER IF NOT EXISTS trg_client_interaction_sync_outbox AFTER INSERT ON client_interactions BEGIN INSERT INTO sync_outbox(event_id,entity_type,entity_id,payload_json) SELECT lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))),'client_interaction',CAST(NEW.id AS TEXT),json_object('client_code',c.client_code,'kind',NEW.kind,'channel',NEW.channel,'subject',NEW.subject,'detail',NEW.detail,'by_user',NEW.by_user,'created_at',NEW.created_at) FROM clients c WHERE c.id=NEW.client_id; END"
+ ]
 }];
