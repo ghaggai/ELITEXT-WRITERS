@@ -85,6 +85,48 @@ export async function disconnectCloudAccount(){
  }
 }
 
+
+export type CloudEntityType="client"|"service"|"lead"|"order";
+export type LocalCloudRecordMap={organization_id:string;device_id:string;entity_type:CloudEntityType;local_id:number;cloud_id:string;base_remote_version:number;last_synced_fingerprint:string;local_version:number;sync_state:"synced"|"pending"|"conflict"};
+
+/** Stable installation identity. Created once in SQLite and retained across app restarts. */
+export async function cloudDeviceId():Promise<string>{
+ const found=await q("SELECT value FROM sync_metadata WHERE key='cloud_device_id'");
+ if(found[0]?.value)return String(found[0].value);
+ const generated=crypto.randomUUID();
+ await xs("INSERT OR IGNORE INTO sync_metadata(key,value) VALUES('cloud_device_id',?)",[generated]);
+ const saved=await q("SELECT value FROM sync_metadata WHERE key='cloud_device_id'");
+ if(!saved[0]?.value)throw new Error("Could not persist this installation's cloud device identity.");
+ return String(saved[0].value);
+}
+
+/** Read a local-to-cloud mapping without creating or changing it. */
+export async function localCloudRecordMap(entityType:CloudEntityType,localId:number):Promise<LocalCloudRecordMap|null>{
+ if(!Number.isSafeInteger(localId)||localId<1)throw new Error("A valid local record ID is required.");
+ const org=await q("SELECT value FROM sync_metadata WHERE key='cloud_organization_id'");
+ if(!org[0]?.value)return null;
+ const device=await cloudDeviceId();
+ const rows=await q("SELECT organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=?",[String(org[0].value),device,entityType,localId]);
+ return (rows[0] as LocalCloudRecordMap)||null;
+}
+
+/**
+ * Persist the mapping after the cloud create has been confirmed. Repeated calls
+ * are idempotent; an existing mapping is never silently redirected to another
+ * cloud record or organisation.
+ */
+export async function saveLocalCloudRecordMap(input:{entityType:CloudEntityType;localId:number;cloudId:string;remoteVersion:number;fingerprint:string}):Promise<LocalCloudRecordMap>{
+ if(!membership||!session)throw new Error("Connect the cloud account before saving a record mapping.");
+ if(!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(input.cloudId))throw new Error("Supabase returned an invalid cloud record ID.");
+ if(!Number.isSafeInteger(input.localId)||input.localId<1||!Number.isSafeInteger(input.remoteVersion)||input.remoteVersion<1)throw new Error("Invalid local ID or cloud version.");
+ if(!input.fingerprint||input.fingerprint.length>128)throw new Error("A valid local record fingerprint is required.");
+ const device=await cloudDeviceId();
+ await xs("INSERT OR IGNORE INTO sync_record_map(organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state) VALUES(?,?,?,?,?,?,?,1,'synced')",[membership.organization_id,device,input.entityType,input.localId,input.cloudId,input.remoteVersion,input.fingerprint]);
+ const saved=await localCloudRecordMap(input.entityType,input.localId);
+ if(!saved||saved.cloud_id!==input.cloudId||saved.base_remote_version!==input.remoteVersion||saved.last_synced_fingerprint!==input.fingerprint)throw new Error("A different cloud mapping already exists for this local record. No mapping was overwritten.");
+ return saved;
+}
+
 export async function syncPendingCloudEvents(){
  if(!cloudConnected()||!session||!membership)return {uploaded:0,skipped:true};
  const local=me();const bindings=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
