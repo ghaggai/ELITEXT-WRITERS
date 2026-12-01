@@ -189,3 +189,15 @@ export async function webCreatePortalInvite(session:WebSession,clientId:string){
  const token=await webToken(session);
  return request("/functions/v1/create-client-portal-invite",{method:"POST",body:JSON.stringify({client_id:clientId})},token);
 }
+
+export async function webPortalMemberships(session:WebSession){
+ const token=await webToken(session);
+ return request("/rest/v1/elitext_client_portal_memberships?select=id,client_id,user_id,active,invited_at,last_seen_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=invited_at.desc",{method:"GET"},token);
+}
+export async function webSetPortalAccess(session:WebSession,membershipId:string,active:boolean){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_client_portal_memberships?id=eq."+encodeURIComponent(membershipId)+"&organization_id=eq."+encodeURIComponent(session.organizationId),
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({active})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The client portal access could not be updated.");
+ return rows[0];
+}
