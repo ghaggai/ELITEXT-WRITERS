@@ -1,0 +1,39 @@
+name: Intel macOS DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-intel-dmg:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify Intel runner architecture
+        run: |
+          test "$(uname -m)" = "x86_64"
+          rustc -vV | grep -q 'host: x86_64-apple-darwin'
+      - name: Build Intel DMG
+        run: npm run tauri -- build --target x86_64-apple-darwin --bundles dmg
+      - name: Upload Intel DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: elitext-writers-manager-v3.10-intel-dmg
+          path: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
