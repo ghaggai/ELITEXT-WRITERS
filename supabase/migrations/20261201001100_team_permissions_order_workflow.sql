@@ -80,6 +80,7 @@ create table if not exists public.elitext_order_workflows (
  assigned_by uuid references auth.users(id),
  production_stage text not null default 'Not Started'
   check (production_stage in ('Not Started','Drafting','Editing','Quality Review','Revision','Ready for Delivery','Delivered','Paused')),
+ paused_from_stage text check (paused_from_stage in ('Not Started','Drafting','Editing','Quality Review','Revision','Ready for Delivery')),
  version bigint not null default 1 check(version>0),
  updated_at timestamptz not null default now(),
  primary key (organization_id,order_id),
@@ -88,6 +89,7 @@ create table if not exists public.elitext_order_workflows (
  foreign key (organization_id,assigned_to)
   references public.elitext_memberships(organization_id,user_id)
 );
+alter table public.elitext_order_workflows add column if not exists paused_from_stage text;
 create index if not exists ix_elitext_order_workflows_assignee
  on public.elitext_order_workflows(organization_id,assigned_to,updated_at desc);
 -- Staff see only orders assigned to them unless explicitly granted orders.view_all.
@@ -203,7 +205,13 @@ begin
   raise exception 'You may only update production stages for orders assigned to you' using errcode='42501';
  end if;
  if v_old.production_stage='Delivered' then raise exception 'Delivered orders cannot be moved back into production'; end if;
- if p_stage<>v_old.production_stage and p_stage<>'Paused' and v_old.production_stage<>'Paused' then
+ if v_old.production_stage='Paused' then
+  if p_stage is distinct from v_old.paused_from_stage then
+   raise exception 'Resume a paused order at its previous production stage';
+  end if;
+ elsif p_stage='Paused' then
+  if v_old.production_stage='Delivered' then raise exception 'Delivered orders cannot be paused'; end if;
+ elsif p_stage<>v_old.production_stage then
   if not (
    (v_old.production_stage='Not Started' and p_stage='Drafting') or
    (v_old.production_stage='Drafting' and p_stage='Editing') or
@@ -213,7 +221,9 @@ begin
    (v_old.production_stage='Ready for Delivery' and p_stage='Delivered')
   ) then raise exception 'Invalid production-stage transition'; end if;
  end if;
- update public.elitext_order_workflows set production_stage=p_stage,version=version+1,updated_at=now()
+ update public.elitext_order_workflows set
+  paused_from_stage=case when p_stage='Paused' then v_old.production_stage when v_old.production_stage='Paused' then null else paused_from_stage end,
+  production_stage=p_stage,version=version+1,updated_at=now()
   where organization_id=p_organization_id and order_id=p_order_id returning * into v_new;
  insert into public.elitext_order_workflow_events(organization_id,order_id,event_type,from_value,to_value,workflow_version,actor_user_id)
  values(p_organization_id,p_order_id,'stage_changed',v_old.production_stage,p_stage,v_new.version,auth.uid());
