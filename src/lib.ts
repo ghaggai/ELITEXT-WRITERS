@@ -104,8 +104,12 @@ export async function login(un:string,pw:string){
  await xs("UPDATE users SET failed=0,locked_until=NULL,last_login=CURRENT_TIMESTAMP WHERE id=?",[u.id]);await rec(1,"signed in",u.id);
  actor=await mkActor(u);await audit("login","user",u.id);return actor}
 export async function logout(){if(actor)await audit("logout","user",actor.id);actor=null}
-export async function changePassword(old:string,nw:string){if(!actor)throw new Error("Not signed in.");const u=(await q("SELECT * FROM users WHERE id=?",[actor.id]))[0];
+export async function validatePasswordChange(old:string,nw:string){
+ if(!actor)throw new Error("Not signed in.");const u=(await q("SELECT * FROM users WHERE id=?",[actor.id]))[0];
  if(!(await verifyPw(old,u.pw_salt,u.pw_iter,u.pw_hash)))throw new Error("Current password is incorrect.");const pp=passwordProblem(nw);if(pp)throw new Error(pp);if(old===nw)throw new Error("Choose a new password different from the current one.");
+}
+export async function changePassword(old:string,nw:string){
+ await validatePasswordChange(old,nw);const u=(await q("SELECT * FROM users WHERE id=?",[actor.id]))[0];
  const h=await hashPw(nw);await xs("UPDATE users SET pw_hash=?,pw_salt=?,pw_iter=?,must_change=0 WHERE id=?",[h.hash,h.salt,h.iter,u.id]);actor.must=false;await audit("change password","user",u.id)}
 export async function resetPassword(id:number,pw:string){const pp=passwordProblem(pw);if(pp)throw new Error(pp);const h=await hashPw(pw);await x("UPDATE users SET pw_hash=?,pw_salt=?,pw_iter=?,must_change=1,failed=0,locked_until=NULL WHERE id=?",[h.hash,h.salt,h.iter,id]);await audit("reset password","user",id)}
 export async function saveUser(f:any,id?:number){
