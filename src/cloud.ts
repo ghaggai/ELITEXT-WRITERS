@@ -135,7 +135,8 @@ export async function saveLocalCloudRecordMap(input:{entityType:CloudEntityType;
 
 
 type OperationalEntity="client"|"service";
-type OperationalSyncResult={clientsUploaded:number;servicesUploaded:number;clientsUpdated:number;servicesUpdated:number;clientsDownloaded:number;servicesDownloaded:number;skipped:number;errors:{entity:string;localId:number;message:string}[]};
+type SalesEntity="lead"|"order";
+type OperationalSyncResult={clientsUploaded:number;servicesUploaded:number;clientsUpdated:number;servicesUpdated:number;clientsDownloaded:number;servicesDownloaded:number;leadsUploaded:number;ordersUploaded:number;leadsUpdated:number;ordersUpdated:number;skipped:number;errors:{entity:string;localId:number;message:string}[]};
 
 async function operationalFingerprint(payload:Record<string,unknown>):Promise<string>{
  const stable=Object.fromEntries(Object.entries(payload).filter(([key])=>key!=="organization_id"&&key!=="updated_by").sort(([a],[b])=>a.localeCompare(b)));
@@ -165,7 +166,7 @@ async function prepareOperationalMap(entityType:OperationalEntity,localId:number
 
 function comparableCloudValue(key:string,value:any):unknown{
  if(value===undefined||value===null)return null;
- if(["created_at","deleted_at","onboarded_on"].includes(key))return String(value).slice(0,10);
+ if(["created_at","deleted_at","onboarded_on","next_follow_up","deadline"].includes(key))return String(value).slice(0,10);
  if(key==="active")return Boolean(value);
  return value;
 }
@@ -342,12 +343,99 @@ async function importUnmappedOperationalRecords(entityType:OperationalEntity,tok
  return result;
 }
 
+
+async function buildSalesRecordPayload(entityType:SalesEntity,row:any):Promise<Record<string,unknown>>{
+ if(!membership||!session)throw new Error("Cloud account is not connected.");
+ const enriched={...row};
+ if(entityType==="order"){
+  const clientMap=await localCloudRecordMap("client",Number(row.client_id));
+  if(!clientMap||clientMap.sync_state!=="synced")throw new Error("This order is waiting for its client to synchronise first.");
+  enriched.client_cloud_id=clientMap.cloud_id;
+ }else if(row.client_id){
+  const clientMap=await localCloudRecordMap("client",Number(row.client_id));
+  if(!clientMap||clientMap.sync_state!=="synced")throw new Error("This converted lead is waiting for its client to synchronise first.");
+  enriched.client_cloud_id=clientMap.cloud_id;
+ }
+ if(row.service_id){
+  const serviceMap=await localCloudRecordMap("service",Number(row.service_id));
+  if(!serviceMap||serviceMap.sync_state!=="synced")throw new Error("This record is waiting for its service to synchronise first.");
+  enriched.service_cloud_id=serviceMap.cloud_id;
+ }
+ return cloudRecordPayload(entityType,enriched,membership.organization_id,session.user.id);
+}
+async function pushNewSalesRecord(entityType:SalesEntity,row:any,token:string):Promise<boolean>{
+ if(!membership)throw new Error("Cloud organisation is not connected.");
+ const localId=Number(row.id);
+ const payload=await buildSalesRecordPayload(entityType,row);
+ const fingerprint=await operationalFingerprint(payload);
+ const mapping=await prepareOperationalMap(entityType,localId,fingerprint);
+ if(mapping.sync_state==="synced")return false;
+ const table=entityType==="lead"?"elitext_leads":"elitext_orders";
+ const body={...payload,id:mapping.cloud_id};
+ await api("/rest/v1/"+table+"?on_conflict=id",{method:"POST",headers:{"Prefer":"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify(body)},token);
+ const remote=await api("/rest/v1/"+table+"?select=*&id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"GET"},token) as any[];
+ if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud "+entityType+" could not be confirmed after upload.");
+ for(const [key,value] of Object.entries(body)){
+  if(JSON.stringify(comparableCloudValue(key,remote[0][key]))!==JSON.stringify(comparableCloudValue(key,value))){
+   await xs("UPDATE sync_record_map SET sync_state='conflict',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=?",[mapping.organization_id,mapping.device_id,entityType,localId]);
+   throw new Error("The cloud "+entityType+" already exists with different data. No overwrite was attempted.");
+  }
+ }
+ const version=Number(remote[0].version);
+ if(!Number.isSafeInteger(version)||version<1)throw new Error("The cloud "+entityType+" returned an invalid version.");
+ await saveLocalCloudRecordMap({entityType,localId,cloudId:mapping.cloud_id,remoteVersion:version,fingerprint});
+ await xs("UPDATE sync_record_map SET sync_state='synced',base_remote_version=?,last_synced_fingerprint=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=?",[version,fingerprint,mapping.organization_id,mapping.device_id,entityType,localId,mapping.cloud_id]);
+ return true;
+}
+async function pushChangedSalesRecord(entityType:SalesEntity,row:any,token:string):Promise<boolean>{
+ if(!membership)throw new Error("Cloud organisation is not connected.");
+ const localId=Number(row.id),mapping=await localCloudRecordMap(entityType,localId);
+ if(!mapping||mapping.sync_state!=="synced")return false;
+ const payload=await buildSalesRecordPayload(entityType,row);
+ const fingerprint=await operationalFingerprint(payload);
+ if(fingerprint===mapping.last_synced_fingerprint)return false;
+ const table=entityType==="lead"?"elitext_leads":"elitext_orders";
+ const remote=await api("/rest/v1/"+table+"?select=*&id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"GET"},token) as any[];
+ if(!Array.isArray(remote)||remote.length!==1)throw new Error("The mapped cloud "+entityType+" could not be found.");
+ if(Number(remote[0].version)!==mapping.base_remote_version){
+  await xs("UPDATE sync_record_map SET sync_state='conflict',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=?",[mapping.organization_id,mapping.device_id,entityType,localId]);
+  throw new Error("The cloud "+entityType+" changed on another device. This local edit was not uploaded.");
+ }
+ await api("/rest/v1/"+table+"?id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&version=eq."+mapping.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify(payload)},token);
+ const confirmed=await api("/rest/v1/"+table+"?select=*&id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"GET"},token) as any[];
+ if(!Array.isArray(confirmed)||confirmed.length!==1||Number(confirmed[0].version)!==mapping.base_remote_version+1)throw new Error("The cloud "+entityType+" update could not be confirmed. Review is required.");
+ for(const [key,value] of Object.entries(payload)){
+  if(JSON.stringify(comparableCloudValue(key,confirmed[0][key]))!==JSON.stringify(comparableCloudValue(key,value))){
+   await xs("UPDATE sync_record_map SET sync_state='conflict',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=?",[mapping.organization_id,mapping.device_id,entityType,localId]);
+   throw new Error("The cloud "+entityType+" update returned different data. Review is required.");
+  }
+ }
+ await xs("UPDATE sync_record_map SET base_remote_version=?,last_synced_fingerprint=?,local_version=local_version+1,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=?",[mapping.base_remote_version+1,fingerprint,mapping.organization_id,mapping.device_id,entityType,localId,mapping.cloud_id]);
+ return true;
+}
+async function syncSalesEntity(entityType:SalesEntity,limit:number,token:string,result:OperationalSyncResult){
+ if(!membership)return;
+ const table=entityType==="lead"?"leads":"orders",device=await cloudDeviceId();
+ const newRows=await q("SELECT t.* FROM "+table+" t WHERE NOT EXISTS (SELECT 1 FROM sync_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.local_id=t.id) ORDER BY t.id LIMIT ?",[membership.organization_id,device,entityType,limit]);
+ for(const row of newRows){
+  try{const ok=await pushNewSalesRecord(entityType,row,token);if(ok){if(entityType==="lead")result.leadsUploaded++;else result.ordersUploaded++}}
+  catch(error){result.errors.push({entity:entityType,localId:Number(row.id),message:String((error as Error)?.message||error).slice(0,500)})}
+ }
+ const mapped=await q("SELECT t.* FROM "+table+" t JOIN sync_record_map m ON m.local_id=t.id AND m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.sync_state='synced' ORDER BY t.id",[membership.organization_id,device,entityType]);
+ for(const row of mapped){
+  try{const ok=await pushChangedSalesRecord(entityType,row,token);if(ok){if(entityType==="lead")result.leadsUpdated++;else result.ordersUpdated++}}
+  catch(error){result.errors.push({entity:entityType,localId:Number(row.id),message:String((error as Error)?.message||error).slice(0,500)})}
+ }
+ const conflicts=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND sync_state='conflict' ORDER BY local_id LIMIT ?",[membership.organization_id,device,entityType,limit]);
+ for(const conflict of conflicts)result.errors.push({entity:entityType,localId:Number(conflict.local_id),message:"This record is marked as a sync conflict and needs review."});
+}
+
 /**
  * Bidirectional sync for mapped client and service master records. Creates use durable UUIDs;
  * updates use optimistic versions. Pulls only apply when the local copy is unchanged.
  */
 export async function syncOperationalRecords(limit=50):Promise<OperationalSyncResult>{
- const result:OperationalSyncResult={clientsUploaded:0,servicesUploaded:0,clientsUpdated:0,servicesUpdated:0,clientsDownloaded:0,servicesDownloaded:0,skipped:0,errors:[]};
+ const result:OperationalSyncResult={clientsUploaded:0,servicesUploaded:0,clientsUpdated:0,servicesUpdated:0,clientsDownloaded:0,servicesDownloaded:0,leadsUploaded:0,ordersUploaded:0,leadsUpdated:0,ordersUpdated:0,skipped:0,errors:[]};
  if(!cloudConnected()||!session||!membership)return result;
  if(!Number.isSafeInteger(limit)||limit<1||limit>250)throw new Error("Operational sync batch size must be between 1 and 250.");
  if(!["owner","admin"].includes(membership.role))throw new Error("Only organisation owners and administrators can sync operational records.");
@@ -385,6 +473,8 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
    }catch(error){result.errors.push({entity:entityType,localId:Number(row.id),message:String((error as Error)?.message||error).slice(0,500)})}
   }
  }
+ await syncSalesEntity("lead",limit,token,result);
+ await syncSalesEntity("order",limit,token,result);
  return result;
 }
 
