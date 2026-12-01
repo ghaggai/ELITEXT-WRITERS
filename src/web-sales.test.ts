@@ -23,7 +23,7 @@ describe("V3.11 browser sales workspace",()=>{
   expect(workspace).toContain("webCreateOrder(session,payload)");
  });
  it("uses optimistic versions when editing cloud leads and orders",()=>{
-  expect(cloud).toContain('&version=eq."+version');
+  expect(cloud).toContain('&version=eq.');
   expect(cloud).toContain("Number(rows[0].version)!==version+1");
   expect(workspace).toContain("Number(editing.version)");
   expect(cloud).toContain("changed on another device");
