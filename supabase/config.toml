@@ -26,3 +26,9 @@ verify_jwt = false
 
 [functions.onboarding-document]
 verify_jwt = true
+
+[functions.create-client-portal-invite]
+verify_jwt = true
+
+[functions.client-portal-data]
+verify_jwt = true
