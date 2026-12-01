@@ -1,4 +1,43 @@
-# Elitext Writers Manager V3.8b: people and payroll completion
+# Elitext Writers Manager V3.8c: new interface and navigation
+
+**V3.8c** (app version 3.8.2) redesigns the interface and reorganises the menu. It changes how screens look and where things are found. It does not change the database, calculations, permissions or workflows, so upgrading from V3.8b keeps all data and needs no migration. Back up first anyway.
+
+**The menu**
+
+| Group | Sections |
+|---|---|
+| Workspace | Dashboard, Tasks, My HR |
+| Sales & Delivery | Sales, Clients, Orders, Services & Pricing |
+| Finance | Invoices, Payments, Expenses, Suppliers, Accounting |
+| HR & Payroll | Employees, Writers, Attendance & Leave, Writer Earnings, Payroll |
+| Reports | Billing Reports, Analytics |
+| Administration | Users & Roles, Settings |
+
+Each person sees only the sections their role allows, as before.
+
+**Where things moved**
+
+| V3.8b | V3.8c |
+|---|---|
+| HR | HR & Payroll > Employees (employees, contracts, documents, performance, HR reports) |
+| HR > Attendance, Leave, Holidays, Policies | HR & Payroll > Attendance & Leave |
+| Accounting > Suppliers, and Expenses > Suppliers | Finance > Suppliers |
+| Financial Reports | Reports > Billing Reports |
+
+**What is new on screen**
+
+* One design for every page: page titles, tabs, filter bars, tables, forms, buttons, status badges and dialogs, in light and dark themes.
+* A **New** button on every page for the common create actions your role allows.
+* Menu groups fold away, and the menu can be narrowed to icons.
+* Alerts open the exact tab that needs attention. Search results no longer move you off your page. Escape closes dialogs.
+* Rejecting an order approval, voiding a certificate and ending a contract now ask for the reason inside the app.
+* The Elitext and Donga Marketing logos in the app have transparent backgrounds. The artwork is unchanged; in dark mode a thin light edge keeps it readable. PDFs use the original files.
+
+See docs/V3.8c-REPORT.md for the audit, the full list of changes, the tests and the limits. Menu paths in the older notes below use the V3.8b names.
+
+---
+
+## Earlier release notes (V3.8b and before)
 **V3.8b:** the app (Dock, Finder, DMG) now uses the glossy blue quill icon. Its source is `src/assets/app-icon-1024.png` (transparent background, standard macOS icon grid); the build regenerates every icon size from it, and the ready-made set is in `src-tauri/icons`. The original icon is kept as `src/assets/app-icon-original-1024.png`, and the Elitext logo inside the app and on PDFs is unchanged.
 
 **What changed in V3.8**

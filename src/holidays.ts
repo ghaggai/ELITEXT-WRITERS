@@ -1,5 +1,5 @@
 /* Kenyan public holidays (V3.8). The standard list is generated for any year; add one-off or variable holidays
-   (Eid ul-Fitr, days declared by the President) and switch off any listed day under HR > Holidays.
+   (Eid ul-Fitr, days declared by the President) and switch off any listed day under HR & Payroll > Attendance & Leave > Holidays.
    VERIFY each year against the official gazette: dates can change by notice. Sunday rule: a holiday that falls on a Sunday is observed on the next Monday. */
 import {q,x,audit,allowed} from "./lib";
 const p2=(n:number)=>String(n).padStart(2,"0");
