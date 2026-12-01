@@ -6,7 +6,7 @@ Deno.serve(async(request)=>{
  if(request.method!=="POST")return respond({error:"Method not allowed."},405);
  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  if(!url||!anon||!service)return respond({error:"Member account provisioning is not configured."},500);
- const jwt=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+ const jwt=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
  if(!jwt)return respond({error:"Authentication is required."},401);
  const userClient=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+jwt}}});
  const {data:authData,error:authError}=await userClient.auth.getUser();
@@ -17,7 +17,7 @@ Deno.serve(async(request)=>{
  if(!memberships?.length)return respond({error:"Only organisation owners and administrators can provision accounts."},403);
  let body:any;try{body=await request.json()}catch{return respond({error:"A JSON body is required."},400)}
  const email=String(body.email||"").trim().toLowerCase(),password=String(body.password||""),fullName=String(body.full_name||"").trim(),role=body.role;
- if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<8||password.length>128||!fullName||fullName.length>160||!["admin","staff"].includes(role))return respond({error:"A valid email, name, password (8-128 characters), and admin/staff role are required."},400);
+ if(!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)||password.length<8||password.length>128||!fullName||fullName.length>160||!["admin","staff"].includes(role))return respond({error:"A valid email, name, password (8-128 characters), and admin/staff role are required."},400);
  if(email===String(authData.user.email||"").toLowerCase())return respond({error:"You cannot provision your own account through member management."},400);
  if(role==="admin"&&!memberships.some((m:any)=>m.role==="owner"))return respond({error:"Only an organisation owner can grant administrator access."},403);
  const chosenMembership=role==="admin"?(memberships.find((m:any)=>m.role==="owner")):memberships[0];
