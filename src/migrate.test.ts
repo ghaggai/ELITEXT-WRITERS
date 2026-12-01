@@ -49,14 +49,14 @@ describe.skipIf(!DatabaseSync)("backup and restore",()=>{
   db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,status) VALUES('ORD-V310',1,'Test order',2,'2026-03-15','New')").run();
   db.prepare("INSERT INTO editorial_workflows(order_id,current_stage,status) VALUES(1,'Proofreader','In review')").run();
   db.prepare("INSERT INTO editorial_staff_profiles(employee_id,specialisations,services) VALUES(1,'Editing','Proofreading')").run();
-  db.prepare("INSERT INTO client_interactions(client_id,kind,channel,detail) VALUES(1,'Call','Phone','Follow-up')").run();db.prepare("INSERT INTO client_acquisition_costs(client_id,amount_usd,channel,incurred_on) VALUES(1,100,'Paid advertising','2026-03-01')").run();
+  db.prepare("INSERT INTO client_interactions(client_id,kind,channel,detail) VALUES(1,'Call','Phone','Follow-up')").run();db.prepare("INSERT INTO client_acquisition_costs(client_id,amount_usd,channel,incurred_on) VALUES(1,100,'Paid advertising','2026-03-01')").run();db.prepare("INSERT INTO client_followup_sequences(name,channel) VALUES('Welcome','Email')").run();db.prepare("INSERT INTO client_followup_steps(sequence_id,step_no,delay_days,channel,detail) VALUES(1,1,2,'Email','Send welcome email')").run();db.prepare("INSERT INTO client_followup_enrollments(sequence_id,client_id,start_date) VALUES(1,1,'2026-03-01')").run();db.prepare("INSERT INTO client_followups(client_id,due_date,detail,sequence_id,enrollment_id) VALUES(1,'2026-03-03','[Welcome] Send welcome email',1,1)").run();
   db.prepare("INSERT INTO assignment_direct_costs(order_id,cost_type,amount_usd,description) VALUES(1,'Editing',5,'Proofreading')").run();
   const dump=await dumpAll(a);
-  db.exec("DELETE FROM assignment_direct_costs");db.exec("DELETE FROM client_acquisition_costs");db.exec("DELETE FROM client_interactions");db.exec("DELETE FROM editorial_workflows");db.exec("DELETE FROM editorial_staff_profiles");
+  db.exec("DELETE FROM assignment_direct_costs");db.exec("DELETE FROM client_followups");db.exec("DELETE FROM client_followup_enrollments");db.exec("DELETE FROM client_followup_steps");db.exec("DELETE FROM client_followup_sequences");db.exec("DELETE FROM client_acquisition_costs");db.exec("DELETE FROM client_interactions");db.exec("DELETE FROM editorial_workflows");db.exec("DELETE FROM editorial_staff_profiles");
   db.exec("DELETE FROM owner_distributions");db.exec("DELETE FROM owner_profiles");db.exec("DELETE FROM writers");db.exec("DELETE FROM employees");
   await restoreAll(a,dump);
   expect(cnt(db,"owner_profiles")).toBe(1);expect(cnt(db,"owner_distributions")).toBe(1);
-  expect(cnt(db,"editorial_workflows")).toBe(1);expect(cnt(db,"editorial_staff_profiles")).toBe(1);expect(cnt(db,"client_interactions")).toBe(1);expect(cnt(db,"client_acquisition_costs")).toBe(1);expect(cnt(db,"assignment_direct_costs")).toBe(1);
+  expect(cnt(db,"editorial_workflows")).toBe(1);expect(cnt(db,"editorial_staff_profiles")).toBe(1);expect(cnt(db,"client_interactions")).toBe(1);expect(cnt(db,"client_acquisition_costs")).toBe(1);expect(cnt(db,"client_followup_sequences")).toBe(1);expect(cnt(db,"client_followup_steps")).toBe(1);expect(cnt(db,"client_followup_enrollments")).toBe(1);expect(cnt(db,"client_followups")).toBe(1);expect(cnt(db,"assignment_direct_costs")).toBe(1);
   expect(db.prepare("SELECT net_cents FROM owner_distributions WHERE reference='DIV-1'").get().net_cents).toBe(9000);
  });
 
