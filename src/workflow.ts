@@ -57,7 +57,7 @@ export async function reconcileJourneys(){
     if(o.status==="Delivered"){
      const inv=o.invoice_id?(await q("SELECT i.id,i.number,i.status,i.total,COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id=i.id),0) paid,COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) written_off FROM invoices i WHERE i.id=?",[o.invoice_id]))[0]:null;
      if(!inv){stage="Invoice";detail="Order "+o.number+" delivered · invoice required";due=addDays(today(),1)}
-     else if(inv.status==="draft"){stage="Invoice";detail="Invoice "+inv.number+" is a draft and needs issuing";due=addDays(today(),1)}
+     else if(inv.status==="draft"||inv.status==="cancelled"){stage="Invoice";detail="Invoice "+inv.number+" is a draft and needs issuing";due=addDays(today(),1)}
      else{const bal=Math.max(0,Number(inv.total)-Number(inv.paid)-Number(inv.written_off));stage=bal<=0.005?"Retention":"Payment";detail=bal<=0.005?"Invoice "+inv.number+" settled":"Invoice "+inv.number+" outstanding balance "+bal.toFixed(2)+" USD";due=addDays(today(),bal<=0.005?7:3)}
     }
    }
