@@ -1,0 +1,56 @@
+import {describe,it,expect} from "vitest";
+import fs from "node:fs";
+
+const desktop=fs.readFileSync(new URL("./cloud.ts",import.meta.url),"utf8");
+const desktopApp=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
+const web=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
+const webApp=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
+const migration=fs.readFileSync(new URL("../supabase/migrations/20261201000800_shared_device_registry.sql",import.meta.url),"utf8");
+
+describe("V14.0 shared desktop and browser identity",()=>{
+ it("registers desktop and browser installations against the same organisation and authenticated user",()=>{
+  expect(desktop).toContain('platform:"desktop"');
+  expect(desktop).toContain('organization_id:membership.organization_id');
+  expect(desktop).toContain('user_id:session.user.id');
+  expect(web).toContain('platform:"web"');
+  expect(web).toContain('organization_id:session.organizationId');
+  expect(web).toContain('user_id:session.user.id');
+ });
+ it("uses a stable browser installation ID and the existing durable desktop device ID",()=>{
+  expect(web).toContain('localStorage.getItem("elitext.web.device-id.v1")');
+  expect(web).toContain('localStorage.setItem("elitext.web.device-id.v1",created)');
+  expect(desktop).toContain('export async function cloudDeviceId()');
+  expect(desktop).toContain("sync_metadata WHERE key='cloud_device_id'");
+ });
+ it("keeps desktop sync active while signed in and resumes after network recovery",()=>{
+  expect(desktopApp).toContain("window.setInterval(sync,30000)");
+  expect(desktopApp).toContain('window.addEventListener("online",onOnline)');
+  expect(desktopApp).toContain("Cloud.syncOperationalRecords(250)");
+ });
+ it("refreshes browser cloud data periodically without replacing an open edit form",()=>{
+  const master=fs.readFileSync(new URL("./web/MasterDataWorkspace.tsx",import.meta.url),"utf8");
+  const sales=fs.readFileSync(new URL("./web/SalesWorkspace.tsx",import.meta.url),"utf8");
+  expect(master).toContain("window.setInterval(()=>{void load()},15000)");
+  expect(sales).toContain("window.setInterval(()=>{void load()},15000)");
+  expect(master).toContain("if(showForm)return");
+  expect(sales).toContain("if(showForm)return");
+ });
+ it("shows organisation identity and the last desktop check-in in the browser",()=>{
+  expect(web).toContain("webOrganizationSummary");
+  expect(web).toContain("webDeviceRows");
+  expect(webApp).toContain("organizationName");
+  expect(webApp).toContain("Desktop last active");
+ });
+ it("restricts device visibility and writes to authenticated active organisation members",()=>{
+  expect(migration).toContain("alter table public.elitext_devices enable row level security");
+  expect(migration).toContain("user_id = auth.uid()");
+  expect(migration).toContain("m.active");
+  expect(migration).toContain("primary key (organization_id, device_id)");
+  expect(migration).not.toMatch(/grant .* to anon/i);
+ });
+ it("surfaces the same connected-device list in desktop cloud settings",()=>{
+  expect(desktop).toContain("export async function listCloudDevices()");
+  expect(desktopApp).toContain("Cloud.listCloudDevices()");
+  expect(desktopApp).toContain("Connected Elitext devices");
+ });
+});
