@@ -31,6 +31,6 @@ jobs:
       - name: Run test suite
         run: npm test
       - name: Type-check Supabase Edge Functions
-        run: deno check supabase/functions/provision-member-account/index.ts deno check supabase/functions/_shared/dispatch.ts supabase/functions/dispatch-message/index.ts supabase/functions/queue-campaign/index.ts supabase/functions/scheduled-dispatch/index.ts supabase/functions/meta-webhook/index.ts supabase/functions/brevo-webhook/index.ts supabase/functions/create-onboarding-link/index.ts supabase/functions/onboarding-form/index.ts supabase/functions/submit-onboarding/index.ts supabase/functions/onboarding-document/index.ts supabase/functions/create-client-portal-invite/index.ts supabase/functions/client-portal-data/index.ts supabase/functions/retry-failed-message/index.ts
+        run: deno check supabase/functions/provision-member-account/index.ts supabase/functions/_shared/dispatch.ts supabase/functions/dispatch-message/index.ts supabase/functions/queue-campaign/index.ts supabase/functions/scheduled-dispatch/index.ts supabase/functions/meta-webhook/index.ts supabase/functions/brevo-webhook/index.ts supabase/functions/create-onboarding-link/index.ts supabase/functions/onboarding-form/index.ts supabase/functions/submit-onboarding/index.ts supabase/functions/onboarding-document/index.ts supabase/functions/create-client-portal-invite/index.ts supabase/functions/client-portal-data/index.ts supabase/functions/retry-failed-message/index.ts
       - name: Type-check and build
         run: npm run build
