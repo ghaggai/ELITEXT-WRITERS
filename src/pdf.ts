@@ -183,14 +183,15 @@ function proposalSection(doc:jsPDF,title:string,value:string,y:number){
  return y+5+lines.length*4.2+4;
 }
 function proposalItems(doc:jsPDF,items:any[],y:number){
- const header=()=>{fc(doc,BL);doc.rect(12,y,186,8,"F");doc.setFont("helvetica","bold").setFontSize(8.5).setTextColor(255,255,255);doc.text("Description",15,y+5.5);doc.text("Qty",125,y+5.5,{align:"right"});doc.text("Rate (USD)",151,y+5.5,{align:"right"});doc.text("Total (USD)",195,y+5.5,{align:"right"});y+=8};
+ const header=()=>{fc(doc,BL);doc.rect(12,y,186,8,"F");doc.setFont("helvetica","bold").setFontSize(8.5).setTextColor(255,255,255);doc.text("Description",15,y+5.5);doc.text("Qty",125,y+5.5,{align:"right"});doc.text("Rate (USD)",148,y+5.5,{align:"right"});doc.text("Disc.",172,y+5.5,{align:"right"});doc.text("Total (USD)",195,y+5.5,{align:"right"});y+=8};
  header();
  for(const item of items){
   const lines=doc.splitTextToSize(String(item.description||""),98),h=Math.max(8,lines.length*4+4);
   if(y+h>255){doc.addPage();y=20;header()}
   doc.setFont("helvetica","normal").setFontSize(8.5).setTextColor(35,45,60).text(lines,15,y+5);
   doc.text(String(item.qty)+" "+String(item.unit||"unit"),125,y+5,{align:"right"});
-  doc.text(usd(item.rate_usd),151,y+5,{align:"right"});
+  doc.text(usd(item.rate_usd),148,y+5,{align:"right"});
+  doc.text(String(Number(item.discount_pct||0))+"%",172,y+5,{align:"right"});
   doc.text(usd(item.total_usd),195,y+5,{align:"right"});
   y+=h;doc.setDrawColor(235,235,235).setLineWidth(.2).line(12,y-1,198,y-1);
  }
