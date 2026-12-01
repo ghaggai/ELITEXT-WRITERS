@@ -432,8 +432,19 @@ async function importUnmappedSalesRecords(entityType:SalesEntity,token:string):P
   for(const remote of remoteRows){
    try{
     if(!validateCloudId(remote.id))throw new Error("The cloud record has an invalid UUID.");
-    const existing=await q("SELECT local_id,sync_state FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND cloud_id=?",[membership.organization_id,device,entityType,remote.id]);
-    if(existing.length)continue;
+    const existing=await q("SELECT local_id,sync_state,base_remote_version,last_synced_fingerprint FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND cloud_id=?",[membership.organization_id,device,entityType,remote.id]);
+    if(existing.length){
+     if(existing[0].sync_state==="pending"){
+      const existingLocal=await q("SELECT * FROM "+localTable+" WHERE id=?",[Number(existing[0].local_id)]);
+      if(existingLocal.length){
+       const fingerprint=await operationalFingerprint(await buildSalesRecordPayload(entityType,existingLocal[0]));
+       await xs("UPDATE sync_record_map SET last_synced_fingerprint=? WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND sync_state='pending'",[fingerprint,membership.organization_id,device,entityType,Number(existing[0].local_id)]);
+       await saveLocalCloudRecordMap({entityType,localId:Number(existing[0].local_id),cloudId:remote.id,remoteVersion:Number(remote.version),fingerprint});
+       await xs("UPDATE sync_record_map SET base_remote_version=?,sync_state='synced' WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='pending'",[Number(remote.version),membership.organization_id,device,entityType,Number(existing[0].local_id),remote.id]);
+      }
+     }
+     continue;
+    }
     const naturalKey=entityType==="lead"?remote.lead_number:remote.order_number;
     const duplicate=await q("SELECT id FROM "+localTable+" WHERE number=? LIMIT 1",[naturalKey]);
     if(duplicate.length)throw new Error("A local "+entityType+" already uses this number. Automatic linking was blocked; manual review is required.");
@@ -454,7 +465,7 @@ async function importUnmappedSalesRecords(entityType:SalesEntity,token:string):P
      local={number:remote.order_number,client_id:clientId,title:remote.title,service_id:serviceId,service_name:remote.service_name_snapshot,pages:remote.pages,deadline:String(remote.deadline).slice(0,10),priority:remote.priority,status:remote.status,created_at:remote.created_at,created_by:me()?.id||null};
     }
     await xs("BEGIN IMMEDIATE");
-    let localId=0;
+    let localId=0,importedFingerprint="";
     try{
      if(entityType==="lead"){
       const inserted=await xs("INSERT INTO leads(number,name,company,email,phone,whatsapp,country,source,service_id,est_value_cents,stage,owner,next_follow_up,notes,lost_reason,client_id,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -466,15 +477,14 @@ async function importUnmappedSalesRecords(entityType:SalesEntity,token:string):P
       localId=Number(inserted.lastInsertId);
      }
      if(!Number.isSafeInteger(localId)||localId<1)throw new Error("Could not allocate a local ID for the cloud record.");
-     await xs("INSERT INTO sync_record_map(organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state) VALUES(?,?,?,?,?,?,?,1,'synced')",
-      [membership.organization_id,device,entityType,localId,remote.id,remoteVersion,"pending-fingerprint"]);
+     const insertedRows=await q("SELECT * FROM "+localTable+" WHERE id=?",[localId]);
+     importedFingerprint=await operationalFingerprint(await buildSalesRecordPayload(entityType,insertedRows[0]));
+     await xs("INSERT INTO sync_record_map(organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state) VALUES(?,?,?,?,?,?,?,1,'pending')",
+      [membership.organization_id,device,entityType,localId,remote.id,remoteVersion,importedFingerprint]);
      await xs("COMMIT");
     }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
-    const insertedRows=await q("SELECT * FROM "+localTable+" WHERE id=?",[localId]);
-    const payload=await buildSalesRecordPayload(entityType,insertedRows[0]);
-    const fingerprint=await operationalFingerprint(payload);
-    await xs("UPDATE sync_record_map SET last_synced_fingerprint=? WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=?",[fingerprint,membership.organization_id,device,entityType,localId,remote.id]);
-    await saveLocalCloudRecordMap({entityType,localId,cloudId:remote.id,remoteVersion,fingerprint});
+    await saveLocalCloudRecordMap({entityType,localId,cloudId:remote.id,remoteVersion,fingerprint:importedFingerprint});
+    await xs("UPDATE sync_record_map SET sync_state='synced' WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='pending'",[membership.organization_id,device,entityType,localId,remote.id]);
     result.imported++;
    }catch(error){result.errors.push({entity:entityType,localId:0,message:String((error as Error)?.message||error).slice(0,500)})}
   }
