@@ -39,3 +39,30 @@ revoke all on public.elitext_consent_events from anon,authenticated;
 grant select,insert on public.elitext_consent_events to authenticated;
 
 grant all on public.elitext_campaigns,public.elitext_contact_consents,public.elitext_message_queue,public.elitext_consent_events to service_role;
+
+create or replace function public.elitext_log_consent_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' or new.consent_status is distinct from old.consent_status then
+    insert into public.elitext_consent_events (
+      organization_id,client_id,channel,contact_value,event_type,event_source,
+      evidence_reference,actor_id,event_at
+    ) values (
+      new.organization_id,new.client_id,new.channel,new.contact_value,new.consent_status,
+      new.consent_source,new.evidence_reference,new.updated_by,
+      case when new.consent_status='opted_out'
+        then coalesce(new.opted_out_at,new.updated_at,now())
+        else coalesce(new.consented_at,new.updated_at,now()) end
+    );
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_elitext_log_consent_event on public.elitext_contact_consents;
+create trigger trg_elitext_log_consent_event
+after insert or update of consent_status on public.elitext_contact_consents
+for each row execute function public.elitext_log_consent_event();
