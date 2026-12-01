@@ -1,7 +1,7 @@
 import type {WebSession} from "./cloud";
 
 const SESSION_KEY="elitext.web.session.v1";
-function config(){const env=(import.meta as any).env||{};return {base:String(env.VITE_SUPABASE_URL||"").replace(/\\/$/,""),key:String(env.VITE_SUPABASE_PUBLISHABLE_KEY||"")};}
+function config(){const env=(import.meta as any).env||{};return {base:String(env.VITE_SUPABASE_URL||"").replace(/\/$/,""),key:String(env.VITE_SUPABASE_PUBLISHABLE_KEY||"")};}
 
 export function saveWebSession(session:WebSession){
  try{sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));}catch{/* Storage may be disabled by browser policy. */}
