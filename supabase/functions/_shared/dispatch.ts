@@ -1,7 +1,7 @@
-import { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 type QueueMessage = {
-  id: string; organization_id: string; client_id: string;
+  id: string; organization_id: string; client_id: string; campaign_id: string | null;
   channel: "email" | "whatsapp"; purpose: "marketing" | "transactional";
   recipient: string; subject: string | null; html_content: string | null;
   whatsapp_template_name: string | null; whatsapp_template_language: string;
@@ -18,6 +18,21 @@ export async function dispatchQueuedMessage(admin: SupabaseClient, messageId: st
   const message = existing as QueueMessage;
   if (message.status !== "queued") return { status: 409, body: { error: "Message is not queued.", current_status: message.status } };
   if (new Date(message.scheduled_at).getTime() > Date.now()) return { status: 409, body: { error: "Message is not due yet." } };
+  if (message.campaign_id) {
+    const { data: campaign, error: campaignError } = await admin.from("elitext_campaigns")
+      .select("status").eq("id", message.campaign_id).eq("organization_id", message.organization_id).maybeSingle();
+    if (campaignError) throw new Error("Could not verify campaign status: " + campaignError.message);
+    if (!campaign || campaign.status === "paused" || campaign.status === "completed" || campaign.status === "draft") {
+      return { status: 409, body: { error: "The linked campaign is not active for dispatch." } };
+    }
+  }
+  if (message.channel === "email") {
+    if (!Deno.env.get("BREVO_API_KEY") || !Deno.env.get("BREVO_SENDER_EMAIL")) {
+      return { status: 503, body: { error: "Brevo server secrets are not configured." } };
+    }
+  } else if (!Deno.env.get("META_WHATSAPP_TOKEN") || !Deno.env.get("META_WHATSAPP_PHONE_NUMBER_ID")) {
+    return { status: 503, body: { error: "Meta WhatsApp server secrets are not configured." } };
+  }
 
   const { data: claimed, error: claimError } = await admin.from("elitext_message_queue")
     .update({ status: "sending", attempt_count: Number(message.attempt_count || 0) + 1, last_error: null })
@@ -26,11 +41,16 @@ export async function dispatchQueuedMessage(admin: SupabaseClient, messageId: st
   if (!claimed) return { status: 409, body: { error: "Another worker already claimed this message." } };
 
   const { data: consent, error: consentError } = await admin.from("elitext_contact_consents")
-    .select("consent_status").eq("organization_id", message.organization_id)
+    .select("consent_status,opted_out_at").eq("organization_id", message.organization_id)
     .eq("client_id", message.client_id).eq("channel", message.channel)
     .eq("contact_value", message.recipient).maybeSingle();
-  if (consentError) throw new Error("Could not verify contact consent: " + consentError.message);
-  if (!consent || consent.consent_status !== "opted_in") {
+
+  if (consentError) {
+    await admin.from("elitext_message_queue").update({ status: "failed", last_error: text(consentError.message) })
+      .eq("id", message.id).eq("status", "sending");
+    return { status: 500, body: { error: "Could not verify recipient consent." } };
+  }
+  if (!consent || consent.consent_status !== "opted_in" || consent.opted_out_at) {
     await admin.from("elitext_message_queue").update({
       status: "cancelled", last_error: "No active recorded opt-in for this exact recipient and channel.",
     }).eq("id", message.id).eq("status", "sending");
