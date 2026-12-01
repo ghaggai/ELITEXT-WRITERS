@@ -8,6 +8,7 @@ const webApp=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
 const migration=fs.readFileSync(new URL("../supabase/migrations/20261201000800_shared_device_registry.sql",import.meta.url),"utf8");
 const orderAudit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
 const staffAccess=fs.readFileSync(new URL("../supabase/migrations/20261201001000_staff_read_only_web_access.sql",import.meta.url),"utf8");
+const teamWorkflow=fs.readFileSync(new URL("../supabase/migrations/20261201001100_team_permissions_order_workflow.sql",import.meta.url),"utf8");
 const desktopAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 const webAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 
@@ -92,6 +93,44 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(webApp).toContain('session.role==="staff"?sections.filter');
   expect(master).toContain('const canManage=["owner","admin"].includes(session.role)');
   expect(sales).toContain('const canManage=["owner","admin"].includes(session.role)');
+ });
+ it("enforces per-member order capabilities in the database",()=>{
+  expect(teamWorkflow).toContain("create table if not exists public.elitext_member_permissions");
+  expect(teamWorkflow).toContain("orders.view_all");
+  expect(teamWorkflow).toContain("orders.assign");
+  expect(teamWorkflow).toContain("orders.update_stage");
+  expect(teamWorkflow).toContain("public.elitext_has_permission");
+  expect(teamWorkflow).toContain("admins and order assigners read organisation memberships");
+  expect(teamWorkflow).toContain("granted_by=auth.uid()");
+  expect(teamWorkflow).toContain("revoke all on public.elitext_member_permissions from anon,authenticated");
+ });
+ it("keeps production assignment tenant scoped and limits staff to their own assignments",()=>{
+  expect(teamWorkflow).toContain("foreign key (organization_id,assigned_to)");
+  expect(teamWorkflow).toContain("You may only assign orders already assigned to you");
+  expect(teamWorkflow).toContain("assigned_to=auth.uid()");
+  expect(teamWorkflow).toContain("orders.view_all");
+  expect(teamWorkflow).toContain("elitext_assign_order");
+  expect(teamWorkflow).toContain("elitext_update_order_stage");
+ });
+ it("enforces legal production transitions, pause/resume and optimistic workflow versions",()=>{
+  expect(teamWorkflow).toContain("Invalid production-stage transition");
+  expect(teamWorkflow).toContain("Resume a paused order at its previous production stage");
+  expect(teamWorkflow).toContain("v_old.version<>p_expected_version");
+  expect(teamWorkflow).toContain("Delivered orders cannot be moved back into production");
+  expect(teamWorkflow).toContain("elitext_order_workflow_events");
+ });
+ it("exposes team capability administration and workflow actions in the browser",()=>{
+  const team=fs.readFileSync(new URL("./web/TeamAccess.tsx",import.meta.url),"utf8");
+  const sales=fs.readFileSync(new URL("./web/SalesWorkspace.tsx",import.meta.url),"utf8");
+  const cloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
+  const app=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
+  expect(team).toContain("webSetMemberPermission");
+  expect(app).toContain("<TeamAccess session={session}/>");
+  expect(sales).toContain("webAssignOrder");
+  expect(sales).toContain("webUpdateOrderStage");
+  expect(sales).toContain("webOrderWorkflowEvents");
+  expect(cloud).toContain("/rpc/elitext_assign_order");
+  expect(cloud).toContain("/rpc/elitext_update_order_stage");
  });
  it("lets the browser inspect shared order history without exposing order instructions",()=>{
   const webCloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
