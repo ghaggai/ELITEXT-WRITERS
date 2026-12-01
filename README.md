@@ -231,7 +231,7 @@ V3.9b extends the connected V3.9 workflow so the business owner can operate as o
 * Employee-linked writer earnings cannot be paid through the contractor payment action, preventing a parallel payment route.
 * Payroll accounting excludes earnings already linked to a payslip, preventing the same piecework cost from being posted twice.
 * The Owner's Pay workspace records actual owner withdrawals in KES or USD, including date, cash/bank account, payment reference and notes.
-* Owner distributions post to account **3100 Owner's Drawings** (Equity) against the selected cash/bank account. They are not business expenses and do not reduce operating profit.
+* Owner dividends post to account **3210 Dividends distributed** (Equity), with the net payment credited to the selected cash/bank account and any withholding tax credited to **2280 Dividend withholding tax payable** (Liability). They are not business expenses and do not reduce operating profit.
 * Owner identity and distribution records are included in database backup and restore.
 * Migration 3011 adds the owner profile and distribution records; application version is 3.9.1.
 
