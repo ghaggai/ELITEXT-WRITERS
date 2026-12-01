@@ -17,7 +17,7 @@ Deno.serve(async(request)=>{
  if(!memberships?.length)return respond({error:"Only organisation owners and administrators can provision accounts."},403);
  let body:any;try{body=await request.json()}catch{return respond({error:"A JSON body is required."},400)}
  const email=String(body.email||"").trim().toLowerCase(),password=String(body.password||""),fullName=String(body.full_name||"").trim(),role=body.role;
- if(!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)||password.length<8||password.length>128||!fullName||fullName.length>160||!["admin","staff"].includes(role))return respond({error:"A valid email, name, password (8-128 characters), and admin/staff role are required."},400);
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<8||password.length>128||!fullName||fullName.length>160||!["admin","staff"].includes(role))return respond({error:"A valid email, name, password (8-128 characters), and admin/staff role are required."},400);
  if(email===String(authData.user.email||"").toLowerCase())return respond({error:"You cannot provision your own account through member management."},400);
  if(role==="admin"&&!memberships.some((m:any)=>m.role==="owner"))return respond({error:"Only an organisation owner can grant administrator access."},403);
  const chosenMembership=role==="admin"?(memberships.find((m:any)=>m.role==="owner")):memberships[0];
