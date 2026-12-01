@@ -10,5 +10,10 @@ describe("offline-first cloud sync conflict policy",()=>{
  it("validates cloud UUIDs",()=>{expect(validateCloudId("a4b3d2c1-1234-4234-8234-123456789abc")).toBe(true);expect(validateCloudId("bad")).toBe(false)});
  it("normalises SQLite service active flags to cloud booleans",()=>{expect(cloudRecordPayload("service",{name:"Editing",unit:"page",active:1},"org","user").active).toBe(true);expect(cloudRecordPayload("service",{name:"Editing",unit:"page",active:0},"org","user").active).toBe(false)});
  it("normalises blank onboarding dates and keeps archived client tombstones stable",()=>{expect(cloudRecordPayload("client",{name:"A",onboarded:"",archived:1,created_at:"2026-01-02 10:00:00"},"org","user")).toMatchObject({onboarded_on:null,deleted_at:"2026-01-02 10:00:00"})});
+ it("builds an allowlisted lead payload with mapped service and converted-client references",()=>{
+  const p=cloudRecordPayload("lead",{number:"LD-01",name:"Prospect",est_value_cents:25000,stage:"Qualified",owner:"Sales",service_cloud_id:"svc-uuid",client_cloud_id:"client-uuid",writer_id:8}, "org","user");
+  expect(p).toMatchObject({lead_number:"LD-01",estimated_value_cents:25000,owner_label:"Sales",service_id:"svc-uuid",converted_client_id:"client-uuid"});
+  expect(p).not.toHaveProperty("writer_id");
+ });
  it("excludes writer and financial fields from order payloads",()=>{const p=cloudRecordPayload("order",{number:"ELX-1",title:"Essay",pages:3,deadline:"2026-12-10",writer_id:9,rate_cents:5000,invoice_id:12},"org","user");expect(p).toMatchObject({organization_id:"org",updated_by:"user",order_number:"ELX-1"});expect(p).not.toHaveProperty("writer_id");expect(p).not.toHaveProperty("rate_cents");expect(p).not.toHaveProperty("invoice_id")});
 });
