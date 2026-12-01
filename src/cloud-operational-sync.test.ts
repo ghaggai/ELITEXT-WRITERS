@@ -62,7 +62,8 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("version=eq.");
  });
  it("keeps order writer assignment, instructions and compensation out of cloud payloads",()=>{
-  const order=core.match(/order:\\[([^\\]]+)\\]/)?.[1]||"";
+  const orderStart=core.indexOf("order:[");
+  const order=core.slice(orderStart,core.indexOf("]",orderStart));
   expect(order).not.toContain("writer_id");
   expect(order).not.toContain("instructions");
   expect(order).not.toContain("rate_cents");
