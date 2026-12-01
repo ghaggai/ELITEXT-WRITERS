@@ -29,6 +29,12 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("sync_state='conflict'");
   expect(cloud).toContain("no overwrite was attempted.");
  });
+ it("imports unmapped cloud records with durable local mappings and duplicate protection",()=>{
+  expect(cloud).toContain("async function importUnmappedOperationalRecords");
+  expect(cloud).toContain("INSERT INTO sync_record_map(organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state)");
+  expect(cloud).toContain("manual linking is required");
+  expect(cloud).toContain("limit=250&offset=");
+ });
  it("downloads cloud changes only when the local fingerprint is unchanged",()=>{
   expect(cloud).toContain("async function pullChangedOperationalRecord");
   expect(cloud).toContain("Both this device and the cloud copy changed");
