@@ -2,7 +2,7 @@ import {q,x,audit,me,allowed} from "./lib";
 import {today,addDays} from "./calc";
 export const JOURNEY_STAGES=["Lead","Quotation","Onboarding","Order","Assignment","Production","Editing","Quality approval","Delivery","Invoice","Payment","Retention","Lost","Cancelled"] as const;
 type Stage=typeof JOURNEY_STAGES[number];
-type Kind="lead"|"client";
+type Kind="lead"|"client"|"order";
 const leadStage=(s:string):Stage=>s==="Lost"?"Lost":(["Proposal","Negotiation"].includes(s)?"Quotation":"Lead");
 const orderStage=(s:string):Stage=>({"New":"Order","Assigned":"Assignment","In progress":"Production","Submitted":"Editing","Revision requested":"Production","Approved":"Quality approval","Delivered":"Delivery","Cancelled":"Cancelled"}[s] as Stage)||"Order";
 const TASK:Partial<Record<Stage,{title:string;description:string;priority:string;days:number}>>={
@@ -48,32 +48,35 @@ export async function reconcileJourneys(){
  if(canClient||canSales||canOrders){
   let clients:any[]=[];
   if(canClient||canSales)clients=await q("SELECT id,client_code,owner FROM clients WHERE archived=0 AND (?=1 OR owner=?)",[all?1:0,u]);
+  else if(allowed("orders.view"))clients=await q("SELECT DISTINCT c.id,c.client_code,c.owner FROM clients c JOIN orders o ON o.client_id=c.id WHERE c.archived=0");
   else {const w=(await q("SELECT id FROM writers WHERE user_id=?",[me().id]))[0];if(w)clients=await q("SELECT DISTINCT c.id,c.client_code,c.owner FROM clients c JOIN orders o ON o.client_id=c.id WHERE o.writer_id=? AND c.archived=0",[w.id])}
   for(const c of clients){
-   const o=(await q("SELECT id,number,status,deadline,invoice_id FROM orders WHERE client_id=? ORDER BY id DESC LIMIT 1",[c.id]))[0];
-   let stage:Stage="Onboarding",detail="Client "+c.client_code+" · onboarding",type="Client",ref=String(c.id),due=addDays(today(),2);
-   if(o){
-    stage=orderStage(o.status);detail="Order "+o.number+" · "+o.status;type="Order";ref=String(o.id);due=o.deadline;
+   const orders=await q("SELECT id,number,status,deadline,invoice_id FROM orders WHERE client_id=? ORDER BY id",[c.id]);
+   if(!orders.length){await transition("client",c.id,c.id,"Onboarding","Client "+c.client_code+" · onboarding","Client",String(c.id),c.owner,addDays(today(),2));continue}
+   await x("UPDATE tasks SET status='Done',done_at=? WHERE title=? AND link_type='Client' AND link_ref=? AND status IN ('Open','In progress')",[new Date().toISOString(),TASK.Onboarding!.title,String(c.id)]);
+   for(const o of orders){
+    let stage=orderStage(o.status),detail="Order "+o.number+" · "+o.status,due=o.deadline;
     if(o.status==="Delivered"){
      const inv=o.invoice_id?(await q("SELECT i.id,i.number,i.status,i.total,COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id=i.id),0) paid,COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) written_off FROM invoices i WHERE i.id=?",[o.invoice_id]))[0]:null;
-     if(!inv){stage="Invoice";detail="Order "+o.number+" delivered · invoice required";due=addDays(today(),1)}
-     else if(inv.status==="draft"||inv.status==="cancelled"){stage="Invoice";detail="Invoice "+inv.number+" is a draft and needs issuing";due=addDays(today(),1)}
+     if(!inv||inv.status==="draft"||inv.status==="cancelled"){stage="Invoice";detail="Order "+o.number+" delivered · invoice required";due=addDays(today(),1)}
      else{const bal=Math.max(0,Number(inv.total)-Number(inv.paid)-Number(inv.written_off));stage=bal<=0.005?"Retention":"Payment";detail=bal<=0.005?"Invoice "+inv.number+" settled":"Invoice "+inv.number+" outstanding balance "+bal.toFixed(2)+" USD";due=addDays(today(),bal<=0.005?7:3)}
     }
+    await transition("order",o.id,c.id,stage,detail,"Order",String(o.id),c.owner,due);
    }
-   await transition("client",c.id,c.id,stage,detail,type,ref,c.owner,due);
   }
  }
 }
 export async function journeyRows(){
- const out:any[]=[];
- if(allowed("sales.view"))out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,l.number record_number,l.name record_name,'Lead' kind FROM workflow_state s JOIN leads l ON s.entity_type='lead' AND s.entity_id=l.id WHERE l.client_id IS NULL AND (?=1 OR l.owner=?)",[allowed("sales.all")?1:0,me().username]));
+ const out:any[]=[],show=allowed("clients.view"),all=allowed("sales.all"),u=me().username;
+ if(allowed("sales.view"))out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,l.number record_number,l.name record_name,'Lead' kind FROM workflow_state s JOIN leads l ON s.entity_type='lead' AND s.entity_id=l.id WHERE l.client_id IS NULL AND (?=1 OR l.owner=?)",[all?1:0,u]));
  if(allowed("clients.view")||allowed("sales.view")){
-  const show=allowed("clients.view");
-  out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,c.client_code record_number,CASE WHEN ?=1 THEN c.name ELSE c.client_code END record_name,'Client' kind FROM workflow_state s JOIN clients c ON s.entity_type='client' AND s.entity_id=c.id WHERE c.archived=0 AND (?=1 OR c.owner=?)",[show?1:0,allowed("sales.all")?1:0,me().username]));
- }else if(allowed("orders.view")||allowed("portal.writer")){
+  out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,c.client_code record_number,CASE WHEN ?=1 THEN c.name ELSE c.client_code END record_name,'Client' kind FROM workflow_state s JOIN clients c ON s.entity_type='client' AND s.entity_id=c.id WHERE c.archived=0 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.client_id=c.id) AND (?=1 OR c.owner=?)",[show?1:0,all?1:0,u]));
+  out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,o.number record_number,CASE WHEN ?=1 THEN c.name||' · '||o.title ELSE c.client_code||' · '||o.number END record_name,'Order' kind FROM workflow_state s JOIN orders o ON s.entity_type='order' AND s.entity_id=o.id JOIN clients c ON c.id=o.client_id WHERE c.archived=0 AND (?=1 OR c.owner=?)",[show?1:0,all?1:0,u]));
+ }else if(allowed("orders.view")){
+  out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,o.number record_number,c.client_code||' · '||o.number record_name,'Order' kind FROM workflow_state s JOIN orders o ON s.entity_type='order' AND s.entity_id=o.id JOIN clients c ON c.id=o.client_id WHERE c.archived=0"));
+ }else if(allowed("portal.writer")){
   const w=(await q("SELECT id FROM writers WHERE user_id=?",[me().id]))[0];
-  if(w)out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,c.client_code record_number,c.client_code record_name,'Client' kind FROM workflow_state s JOIN clients c ON s.entity_type='client' AND s.entity_id=c.id JOIN orders o ON o.client_id=c.id WHERE o.writer_id=? AND c.archived=0",[w.id]));
+  if(w)out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,o.number record_number,c.client_code||' · '||o.number record_name,'Order' kind FROM workflow_state s JOIN orders o ON s.entity_type='order' AND s.entity_id=o.id JOIN clients c ON c.id=o.client_id WHERE o.writer_id=? AND c.archived=0",[w.id]));
  }
  return out.sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)));
 }
