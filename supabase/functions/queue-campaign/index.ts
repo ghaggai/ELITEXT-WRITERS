@@ -1,14 +1,20 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
 const respond = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const clean = (value: unknown, max = 500) => String(value ?? "").trim().slice(0, max);
 const escapeHtml = (value: unknown) => clean(value, 1000).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
 const interpolate = (template: string, client: any) => template.replace(/{{\s*(name|company|email|city|country)\s*}}/g,
   (_match, key) => escapeHtml(client[key] || ""));
 const interpolateJson = (value: any, client: any): any => {
-  if (typeof value === "string") return interpolate(value, client);
+  if (typeof value === "string") return value.replace(/{{\\s*(name|company|email|city|country)\\s*}}/g,
+    (_match, key) => clean(client[key], 1000));
   if (Array.isArray(value)) return value.map((item) => interpolateJson(item, client));
   if (value && typeof value === "object") return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [key, interpolateJson(item, client)]));
