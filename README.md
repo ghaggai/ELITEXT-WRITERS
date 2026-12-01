@@ -230,9 +230,9 @@ V3.9b extends the connected V3.9 workflow so the business owner can operate as o
 * The owner writer profile is classified as **Employee paid per page**. Orders assigned to the owner create normal writer earnings; approved per-page earnings are routed through the employee payroll process.
 * Employee-linked writer earnings cannot be paid through the contractor payment action, preventing a parallel payment route.
 * Payroll accounting excludes earnings already linked to a payslip, preventing the same piecework cost from being posted twice.
-* The Owner's Pay workspace records actual owner withdrawals in KES or USD, including date, cash/bank account, payment reference and notes.
+* The Owner's Pay workspace records actual owner dividends in KES or USD, including gross dividend, withholding tax, net paid, date, cash/bank account, payment reference and notes.
 * Owner dividends post to account **3210 Dividends distributed** (Equity), with the net payment credited to the selected cash/bank account and any withholding tax credited to **2280 Dividend withholding tax payable** (Liability). They are not business expenses and do not reduce operating profit.
 * Owner identity and distribution records are included in database backup and restore.
 * Migration 3011 adds the owner profile and distribution records; application version is 3.9.1.
 
-Owner distributions record money actually withdrawn. They do not calculate distributable profit, corporate tax, or the legal reserves that must be maintained. Confirm those amounts before recording a distribution.
+Because Donga Marketing LTD is a limited company, this workflow is for properly declared and authorised dividends, not informal owner's drawings. It records the gross dividend, withholding tax and net payment but does not declare dividends, calculate tax or determine distributable reserves.
