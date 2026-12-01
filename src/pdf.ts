@@ -214,7 +214,7 @@ function proposalTotals(doc:jsPDF,p:any,y:number){
 export function buildProposal(S:any,p:any,items:any[],snap:any,im:Imgs){
  const doc=new jsPDF({unit:"mm",format:"a4"});
  const title=p.kind==="Quotation"?"QUOTATION":"PROPOSAL";
- const meta=[["Reference",p.reference],["Date",String(p.created_at||today()).slice(0,10)]];
+ const meta:[string,string][]=[["Reference",String(p.reference||"")],["Date",String(p.created_at||today()).slice(0,10)]];
  if(p.valid_until)meta.push(["Valid until",p.valid_until]);
  head(doc,S,im,title,meta);
  let y=billTo(doc,snap,55)+2;
@@ -234,7 +234,7 @@ export function buildProposal(S:any,p:any,items:any[],snap:any,im:Imgs){
 }
 export function buildAgreement(S:any,p:any,items:any[],snap:any,im:Imgs){
  const doc=new jsPDF({unit:"mm",format:"a4"});
- const meta=[["Agreement",p.reference],["Effective",p.effective_date||"To be agreed"]];
+ const meta:[string,string][]=[["Agreement",String(p.reference||"")],["Effective",String(p.effective_date||"To be agreed")]];
  if(p.end_date)meta.push(["End date",p.end_date]);
  head(doc,S,im,"SERVICE AGREEMENT",meta);
  let y=billTo(doc,snap,55)+2;
