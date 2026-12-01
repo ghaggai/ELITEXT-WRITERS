@@ -3,7 +3,8 @@
 import {q,x,audit,me,allowed} from "./lib";
 import * as HR from "./hr";
 import * as OPS from "./ops";
-import {balanceOf,toMinor} from "./acct";
+import {balanceOf,toMinor,closedThrough,rateFor} from "./acct";
+import {today} from "./calc";
 const must=(p:string)=>{if(!allowed(p))throw new Error(`Permission denied (${p}).`)};
 const validDate=(d:any)=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d));
 export async function configureOwnerProfile(f:any){
@@ -26,7 +27,9 @@ export async function configureOwnerProfile(f:any){
 export async function recordDistribution(f:any){
  must("owner.manage");const u=me();if(!u?.admin)throw new Error("Only the super administrator can record an owner dividend.");
  const p=(await q("SELECT * FROM owner_profiles WHERE user_id=?",[u.id]))[0];if(!p)throw new Error("Set up the owner identity before recording a dividend.");
- if(!validDate(f.date))throw new Error("Enter a valid payment date.");
+ if(!validDate(f.date)||f.date>today())throw new Error("Enter a valid payment date that is not in the future.");
+ const closed=await closedThrough();if(closed&&f.date<=closed)throw new Error(`The accounting books are closed through ${closed}. Choose a later payment date.`);
+ if(!(await rateFor(f.date)))throw new Error(`Add an exchange rate on or before ${f.date} before recording this dividend.`);
  const ccy=f.ccy==="USD"?"USD":f.ccy==="KES"?"KES":"";if(!ccy)throw new Error("Choose KES or USD.");
  const gross=toMinor(f.gross_amount),wht=toMinor(f.wht_amount||0),net=gross-wht;
  if(!(gross>0))throw new Error("Enter a gross dividend amount greater than zero.");
