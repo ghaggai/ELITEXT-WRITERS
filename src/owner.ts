@@ -1,0 +1,40 @@
+/* Owner identity and owner distributions (V3.9b). The owner uses one sign-in identity,
+   linked to the employee and writer records. Distributions are equity withdrawals, never expenses. */
+import {q,x,audit,me,allowed} from "./lib";
+import * as HR from "./hr";
+import * as OPS from "./ops";
+import {balanceOf,toMinor} from "./acct";
+const must=(p:string)=>{if(!allowed(p))throw new Error(`Permission denied (${p}).`)};
+const validDate=(d:any)=>typeof d==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(d)&&!isNaN(Date.parse(d));
+export async function configureOwnerProfile(f:any){
+ must("owner.manage");const u=me();if(!u?.admin)throw new Error("Only the super administrator can configure the owner identity.");
+ const name=String(f.full_name||"").trim();if(!name)throw new Error("Enter the owner's full name.");
+ if(!validDate(f.start_date))throw new Error("Enter the actual date the owner began working in the business.");
+ const existing=(await q("SELECT * FROM owner_profiles WHERE user_id=?",[u.id]))[0];
+ const writer=(await q("SELECT * FROM writers WHERE user_id=?",[u.id]))[0];
+ const writerId=writer?writer.id:await OPS.saveWriter({user_id:u.id,full_name:name,email:f.email||"",phone:f.phone||"",classification:"Employee paid per page",status:"Active",notes:"Owner's operational writer profile"});
+ if(writer)await OPS.saveWriter({...writer,user_id:u.id,full_name:name,email:f.email||writer.email||"",phone:f.phone||writer.phone||"",classification:"Employee paid per page",status:"Active"},writer.id);
+ const employee=(await q("SELECT * FROM employees WHERE user_id=?",[u.id]))[0];
+ const empData={full_name:name,job_title:"Owner & Managing Director",department:"Executive",category:"Writer (employee)",emp_type:"Permanent",start_date:employee?.start_date||f.start_date,end_date:"",status:"Active",user_id:u.id,writer_id:writerId,email:f.email||employee?.email||"",phone:f.phone||employee?.phone||"",notes:"Business owner. Also operates as a writer; per-page earnings are processed through employee payroll.",resident:1};
+ const employeeId=await HR.saveEmployee(empData,employee?.id);
+ await x("INSERT INTO owner_profiles(user_id,employee_id,writer_id,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET employee_id=excluded.employee_id,writer_id=excluded.writer_id,updated_at=excluded.updated_at",[u.id,employeeId,writerId,new Date().toISOString(),new Date().toISOString()]);
+ if(String(f.writer_rate||"").trim()!==""){if(!(+f.writer_rate>0))throw new Error("Writer rate must be greater than zero.");await OPS.setWriterRate(writerId,0,f.writer_rate)}
+ if(String(f.basic||"").trim()!==""){if(!(+f.basic>0))throw new Error("Monthly basic salary must be greater than zero.");const has=(await q("SELECT 1 FROM employee_comp WHERE employee_id=? AND effective_from=?",[employeeId,f.salary_from||f.start_date])).length;if(!has)await HR.setComp(employeeId,{effective_from:f.salary_from||f.start_date,basic:f.basic,allowances:f.allowances||0,note:"Owner employee compensation"})}
+ await audit(existing?"update":"create","owner profile",u.id,`Linked sign-in account ${u.username} to employee ${employeeId} and writer ${writerId}`);
+ return {employeeId,writerId};
+}
+export async function recordDistribution(f:any){
+ must("owner.manage");const u=me();if(!u?.admin)throw new Error("Only the super administrator can record an owner distribution.");
+ const p=(await q("SELECT * FROM owner_profiles WHERE user_id=?",[u.id]))[0];if(!p)throw new Error("Set up the owner identity before recording an owner distribution.");
+ if(!validDate(f.date))throw new Error("Enter a valid payment date.");
+ const ccy=f.ccy==="USD"?"USD":f.ccy==="KES"?"KES":"";if(!ccy)throw new Error("Choose KES or USD.");
+ const amount=toMinor(f.amount);if(!(amount>0))throw new Error("Enter an amount greater than zero.");
+ const account=(await q("SELECT code,name,ccy,is_cash,active FROM accounts WHERE code=?",[String(f.paid_from||"")]))[0];
+ if(!account||!account.active||!account.is_cash)throw new Error("Choose an active cash or bank account.");
+ if(account.ccy&&account.ccy!==ccy)throw new Error(`Account ${account.code} accepts ${account.ccy} only.`);
+ const available=await balanceOf(account.code,ccy);if(available<amount)throw new Error(`The ledger balance in ${account.name} is insufficient. Available: ${(available/100).toFixed(2)} ${ccy}.`);
+ const ref=String(f.reference||"").trim();if(!ref)throw new Error("Enter the bank, M-Pesa or transfer reference.");
+ const id=(await x("INSERT INTO owner_distributions(owner_user_id,date,amount_cents,ccy,paid_from,reference,note,recorded_by) VALUES(?,?,?,?,?,?,?,?)",[u.id,f.date,amount,ccy,account.code,ref,String(f.note||"").trim()||null,u.username])).lastInsertId;
+ await audit("record","owner distribution",id,`${(amount/100).toFixed(2)} ${ccy} from ${account.code} · ${ref}`);
+ return id as number;
+}
