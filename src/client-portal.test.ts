@@ -44,6 +44,10 @@ describe("V3.11 isolated client portal",()=>{
  });
  it("connects invitations and includes the portal in the build and function validation",()=>{
   expect(admin).toContain("Invite to portal");
+  expect(admin).toContain("Revoke portal");
+  expect(admin).toContain("Restore portal");
+  expect(cloud).toContain("webSetPortalAccess");
+  expect(cloud).toContain("webPortalMemberships");
   expect(cloud).toContain("webCreatePortalInvite");
   expect(vite).toContain('portal:page("portal.html")');
   expect(config).toContain("[functions.client-portal-data]");
