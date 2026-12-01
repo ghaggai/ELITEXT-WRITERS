@@ -79,3 +79,5 @@ create policy "message queue owner admin insert" on public.elitext_message_queue
 revoke all on public.elitext_campaigns,public.elitext_contact_consents,public.elitext_message_queue from anon,authenticated;
 grant select,insert,update on public.elitext_campaigns,public.elitext_contact_consents to authenticated;
 grant select,insert on public.elitext_message_queue to authenticated;
+
+grant all on public.elitext_campaigns,public.elitext_contact_consents,public.elitext_message_queue to service_role;
