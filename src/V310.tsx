@@ -4,6 +4,7 @@ import * as L from "./lib";
 import * as AC from "./acct";
 import * as O from "./ops";
 import {PageHeader} from "./ui";
+import {ProposalManager} from "./Proposals";
 const {q,x,note}=L;
 const today=()=>new Date().toISOString().slice(0,10);
 const DEFAULT_CHECKS=["Grammar","Formatting","Referencing","Instructions","Originality","Completeness"];
