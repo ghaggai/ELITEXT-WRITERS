@@ -2,7 +2,7 @@ name: V3.9 validation
 
 on:
   push:
-    branches: [v3.9]
+    branches: [v3.9, v3.9b]
   pull_request:
     branches: [main]
 
