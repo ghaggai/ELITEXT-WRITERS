@@ -20,7 +20,8 @@ describe("write guard",()=>{
   expect(needPerm("INSERT INTO clients(name) VALUES(?)")?.[0]).toBe("clients.edit");expect(needPerm("UPDATE services SET rate=?")?.[0]).toBe("services.edit");
   expect(needPerm("INSERT OR IGNORE INTO business_settings(key,value) VALUES(?,?)")?.[0]).toBe("settings.edit");expect(needPerm("DELETE FROM payments WHERE id=?")?.[0]).toBe("payments.edit");
   expect(needPerm("INSERT INTO write_offs(a) VALUES(?)")?.[0]).toBe("payments.edit");expect(needPerm("UPDATE users SET active=0")?.[0]).toBe("users.manage");
-  expect(needPerm("SELECT * FROM clients")).toBeNull();expect(needPerm("INSERT INTO audit_logs(a) VALUES(?)")).toBeNull();expect(needPerm("INSERT INTO invoice_sequences(key) VALUES(?)")).toBeNull()});
+  expect(needPerm("SELECT * FROM clients")).toBeNull();expect(needPerm("INSERT INTO audit_logs(a) VALUES(?)")).toBeNull();expect(needPerm("INSERT INTO invoice_sequences(key) VALUES(?)")).toBeNull();
+  expect(needPerm("UPDATE editorial_workflows SET current_stage=?")).toContain("portal.writer");expect(needPerm("INSERT INTO client_interactions(client_id) VALUES(?)")).toContain("crm.relationships");expect(needPerm("INSERT INTO client_acquisition_costs(client_id) VALUES(?)")).toContain("analytics.costs.manage");expect(needPerm("INSERT INTO assignment_direct_costs(order_id) VALUES(?)")).toContain("analytics.costs.manage")});
 });
 describe("audit chain",()=>{
  const mk=async(n:number)=>{const rows:any[]=[];let prev=GENESIS;for(let i=0;i<n;i++){const r:any={at:"2026-01-0"+(i+1),username:"admin",action:"a"+i,entity:"client",entity_id:String(i),detail:"d",before_val:"",after_val:""};r.prev_hash=prev;r.hash=await auditHash(prev,r);prev=r.hash;rows.push(r)}return rows};
