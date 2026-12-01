@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,describe,it,expect,vi} from "vitest";
-import {clearWebSession,restoreWebSession,saveWebSession} from "./web/session-store";
+import {clearWebSession,requestWebPasswordReset,restoreWebSession,saveWebSession} from "./web/session-store";
 import type {WebSession} from "./web/cloud";
 
 const sample:WebSession={
@@ -27,6 +27,17 @@ describe("browser session persistence",()=>{
   expect(restored?.accessToken).toBe("new-access");
   expect(restored?.refreshToken).toBe("new-refresh");
   expect(JSON.parse(sessionStorage.getItem("elitext.web.session.v1")||"{}").refreshToken).toBe("new-refresh");
+ });
+ it("requests recovery email with the dedicated password reset page as redirect",async()=>{
+  vi.stubEnv("VITE_SUPABASE_URL","https://example.supabase.co");
+  vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY","test-publishable-key");
+  const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>null});
+  vi.stubGlobal("fetch",fetchMock);
+  await requestWebPasswordReset("owner@example.com");
+  expect(fetchMock).toHaveBeenCalledWith(
+   "https://example.supabase.co/auth/v1/recover?redirect_to="+encodeURIComponent(window.location.origin+"/password-reset.html"),
+   expect.objectContaining({method:"POST",body:JSON.stringify({email:"owner@example.com"})})
+  );
  });
  it("clears malformed stored session data",async()=>{
   sessionStorage.setItem("elitext.web.session.v1","not-json");
