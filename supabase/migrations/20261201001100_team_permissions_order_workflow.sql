@@ -10,16 +10,6 @@ create policy "admins read organisation memberships" on public.elitext_membershi
   )
 );
 
--- Staff see only orders assigned to them unless explicitly granted orders.view_all.
-drop policy if exists elitext_orders_staff_select on public.elitext_orders;
-create policy elitext_orders_staff_select on public.elitext_orders for select to authenticated
- using (
-  exists(select 1 from public.elitext_order_workflows w
-   where w.organization_id=elitext_orders.organization_id
-    and w.order_id=elitext_orders.id and w.assigned_to=auth.uid())
-  or public.elitext_has_permission(organization_id,'orders.view_all')
-);
-
 create table if not exists public.elitext_member_permissions (
   organization_id uuid not null,
   user_id uuid not null,
@@ -91,6 +81,16 @@ create table if not exists public.elitext_order_workflows (
 );
 create index if not exists ix_elitext_order_workflows_assignee
  on public.elitext_order_workflows(organization_id,assigned_to,updated_at desc);
+-- Staff see only orders assigned to them unless explicitly granted orders.view_all.
+drop policy if exists elitext_orders_staff_select on public.elitext_orders;
+create policy elitext_orders_staff_select on public.elitext_orders for select to authenticated
+ using (
+  exists(select 1 from public.elitext_order_workflows w
+   where w.organization_id=elitext_orders.organization_id
+    and w.order_id=elitext_orders.id and w.assigned_to=auth.uid())
+  or public.elitext_has_permission(organization_id,'orders.view_all')
+);
+
 alter table public.elitext_order_workflows enable row level security;
 drop policy if exists "members read permitted order workflows" on public.elitext_order_workflows;
 create policy "members read permitted order workflows" on public.elitext_order_workflows
