@@ -1,6 +1,6 @@
-# Elitext Writers Manager V3.8c: new interface and navigation
+# Elitext Writers Manager V3.9b
 
-**V3.9b** (app version 3.9.1) redesigns the interface and reorganises the menu. It changes how screens look and where things are found. It does not change the database, calculations, permissions or workflows, so upgrading from V3.8b keeps all data and needs no migration. Back up first anyway.
+**V3.9b** (app version 3.9.1) builds on the V3.9 connected client journey. It adds a linked Super User / Owner identity across the employee and writer records, plus a dedicated dividend and owner-pay workflow. Migration 3011 preserves existing business records; make a backup before upgrading.
 
 **The menu**
 
