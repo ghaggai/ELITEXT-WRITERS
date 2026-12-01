@@ -32,3 +32,6 @@ verify_jwt = true
 
 [functions.client-portal-data]
 verify_jwt = true
+
+[functions.retry-failed-message]
+verify_jwt = true
