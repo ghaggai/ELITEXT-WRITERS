@@ -6,6 +6,11 @@ const migration=read("../supabase/migrations/20261201000300_messaging_campaigns.
 const dispatch=read("../supabase/functions/_shared/dispatch.ts");
 const userFunction=read("../supabase/functions/dispatch-message/index.ts");
 const scheduled=read("../supabase/functions/scheduled-dispatch/index.ts");
+const queueCampaign=read("../supabase/functions/queue-campaign/index.ts");
+const webCampaigns=read("./web/Campaigns.tsx");
+const webConsent=read("./web/Consent.tsx");
+const webCloud=read("./web/cloud.ts");
+const config=read("../supabase/config.toml");
 
 describe("V3.11 server-side messaging safety",()=>{
  it("creates tenant-scoped campaigns, exact-recipient consent and a durable queue",()=>{
@@ -37,6 +42,30 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(dispatch).toContain("will not be retried automatically");
   expect(dispatch).toContain("api-key");
   expect(dispatch).toContain("graph.facebook.com/");
+ });
+ it("queues campaigns only for segmented contacts with exact active channel consent",()=>{
+  expect(queueCampaign).toContain("client_ids");
+  expect(queueCampaign).toContain("country");
+  expect(queueCampaign).toContain("consent_status");
+  expect(queueCampaign).toContain("opted_out_at");
+  expect(queueCampaign).toContain("idempotency_key");
+  expect(queueCampaign).toContain("dry_run");
+  expect(queueCampaign).toContain(".limit(500)");
+  expect(queueCampaign).toContain("Access-Control-Allow-Origin");
+ });
+ it("provides browser campaign preview/queue controls and an auditable consent register",()=>{
+  expect(webCampaigns).toContain("Preview audience");
+  expect(webCampaigns).toContain("Queue campaign");
+  expect(webConsent).toContain("Evidence reference");
+  expect(webConsent).toContain("opted_out");
+  expect(webCloud).toContain("webQueueCampaign");
+  expect(webCloud).toContain("webSaveConsent");
+ });
+ it("configures authenticated campaign functions and cron-only scheduled dispatch",()=>{
+  expect(config).toContain("[functions.queue-campaign]");
+  expect(config).toContain("verify_jwt = true");
+  expect(config).toContain("[functions.scheduled-dispatch]");
+  expect(config).toContain("verify_jwt = false");
  });
  it("protects scheduled dispatch with a server-only cron secret and bounded batches",()=>{
   expect(scheduled).toContain("ELITEXT_CRON_SECRET");
