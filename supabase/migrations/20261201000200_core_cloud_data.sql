@@ -180,26 +180,47 @@ create policy "members create local id mappings"
   with check (exists (
     select 1 from public.elitext_memberships m
     where m.organization_id = elitext_local_id_map.organization_id
-      and m.user_id = auth.uid() and m.active
+      and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')
   ));
 
-do $$
+do $
 declare t text;
 begin
   foreach t in array array['elitext_clients','elitext_services','elitext_leads','elitext_orders']
   loop
-    execute format(
-      'create policy %I on public.%I for select to authenticated using (exists (select 1 from public.elitext_memberships m where m.organization_id = %I.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')))',
-      t || '_member_select', t, t
-    );
-    execute format(
-      'create policy %I on public.%I for insert to authenticated with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = %I.organization_id and m.user_id = auth.uid() and m.active))',
-      t || '_member_insert', t, t
-    );
-    execute format(
-      'create policy %I on public.%I for update to authenticated using (exists (select 1 from public.elitext_memberships m where m.organization_id = %I.organization_id and m.user_id = auth.uid() and m.active)) with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = %I.organization_id and m.user_id = auth.uid() and m.active))',
-      t || '_member_update', t, t, t
-    );
+    execute format($policy$
+      create policy %I on public.%I for select to authenticated
+      using (exists (
+        select 1 from public.elitext_memberships m
+        where m.organization_id = %I.organization_id
+          and m.user_id = auth.uid() and m.active
+          and m.role in ('owner','admin')
+      ))
+    $policy$, t || '_owner_admin_select', t, t);
+    execute format($policy$
+      create policy %I on public.%I for insert to authenticated
+      with check (updated_by = auth.uid() and exists (
+        select 1 from public.elitext_memberships m
+        where m.organization_id = %I.organization_id
+          and m.user_id = auth.uid() and m.active
+          and m.role in ('owner','admin')
+      ))
+    $policy$, t || '_owner_admin_insert', t, t);
+    execute format($policy$
+      create policy %I on public.%I for update to authenticated
+      using (exists (
+        select 1 from public.elitext_memberships m
+        where m.organization_id = %I.organization_id
+          and m.user_id = auth.uid() and m.active
+          and m.role in ('owner','admin')
+      ))
+      with check (updated_by = auth.uid() and exists (
+        select 1 from public.elitext_memberships m
+        where m.organization_id = %I.organization_id
+          and m.user_id = auth.uid() and m.active
+          and m.role in ('owner','admin')
+      ))
+    $policy$, t || '_owner_admin_update', t, t, t);
   end loop;
 end;
 $$;
