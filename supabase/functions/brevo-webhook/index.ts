@@ -52,16 +52,9 @@ Deno.serve(async (request) => {
       if (error) return json({ error: "Could not load email consent records." }, 500);
       for (const consent of consents || []) {
         const { error: updateError } = await admin.from("elitext_contact_consents").update({
-          consent_status: "opted_out", opted_out_at: at, updated_by: null, updated_at: at,
+          consent_status: "opted_out", opted_out_at: at, updated_by: null, updated_at: at,\n          consent_source: "brevo_" + kind, evidence_reference: String(event["message-id"] || event.id || "").slice(0, 500) || null,
         }).eq("id", consent.id);
         if (updateError) return json({ error: "Could not apply email opt-out." }, 500);
-        const { error: eventError } = await admin.from("elitext_consent_events").insert({
-          organization_id: consent.organization_id, client_id: consent.client_id, channel: "email",
-          contact_value: consent.contact_value, event_type: "opted_out", event_source: "brevo_" + kind,
-          evidence_reference: String(event["message-id"] || event.id || "").slice(0, 500) || null,
-          actor_id: null, event_at: at,
-        });
-        if (eventError) return json({ error: "Consent was updated but the audit event could not be saved." }, 500);
         optOuts++;
       }
     }
