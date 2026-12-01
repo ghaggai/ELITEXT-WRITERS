@@ -31,7 +31,7 @@ export const V310_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{versi
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'production.manage' FROM roles WHERE name IN ('Operations Manager','Supervisor','Editor')",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'talent.view' FROM roles WHERE name IN ('Operations Manager','HR Officer')",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'talent.manage' FROM roles WHERE name='HR Officer'",
-"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'crm.relationships' FROM roles WHERE name IN ('Sales Representative','Sales Manager')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'crm.relationships' FROM roles WHERE name='Sales Manager',
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'sales.commissions' FROM roles WHERE name='Sales Manager'",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'analytics.profitability' FROM roles WHERE name IN ('Accountant','Finance Manager')",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'analytics.costs.manage' FROM roles WHERE name IN ('Accountant','Finance Manager')",
