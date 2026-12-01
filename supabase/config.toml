@@ -14,3 +14,15 @@ verify_jwt = false
 
 [functions.brevo-webhook]
 verify_jwt = false
+
+[functions.create-onboarding-link]
+verify_jwt = true
+
+[functions.onboarding-form]
+verify_jwt = false
+
+[functions.submit-onboarding]
+verify_jwt = false
+
+[functions.onboarding-document]
+verify_jwt = true
