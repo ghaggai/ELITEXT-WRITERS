@@ -170,11 +170,11 @@ begin
   raise exception 'You may only assign orders already assigned to you' using errcode='42501';
  end if;
  if not found then
-  if coalesce(p_expected_version,0)<>0 then raise exception 'Workflow changed. Refresh before assigning.'; end if;
+  if p_expected_version is distinct from 0 then raise exception 'Workflow changed. Refresh before assigning.'; end if;
   insert into public.elitext_order_workflows(organization_id,order_id,assigned_to,assigned_by)
    values(p_organization_id,p_order_id,p_assigned_to,auth.uid()) returning * into v_new;
  else
-  if v_old.version<>p_expected_version then raise exception 'Workflow changed on another device. Refresh before assigning.'; end if;
+  if p_expected_version is null or v_old.version<>p_expected_version then raise exception 'Workflow changed on another device. Refresh before assigning.'; end if;
   update public.elitext_order_workflows set assigned_to=p_assigned_to,assigned_by=auth.uid(),
    version=version+1,updated_at=now()
    where organization_id=p_organization_id and order_id=p_order_id returning * into v_new;
@@ -204,11 +204,12 @@ begin
  select * into v_old from public.elitext_order_workflows
   where organization_id=p_organization_id and order_id=p_order_id for update;
  if not found then raise exception 'Order has not been assigned to a production workflow'; end if;
- if v_old.version<>p_expected_version then raise exception 'Workflow changed on another device. Refresh before updating.'; end if;
+ if p_expected_version is null or v_old.version<>p_expected_version then raise exception 'Workflow changed on another device. Refresh before updating.'; end if;
  if not (public.elitext_has_permission(p_organization_id,'orders.view_all') or v_old.assigned_to=auth.uid()) then
   raise exception 'You may only update production stages for orders assigned to you' using errcode='42501';
  end if;
  if v_old.production_stage='Delivered' then raise exception 'Delivered orders cannot be moved back into production'; end if;
+ if p_stage=v_old.production_stage then raise exception 'The order is already at this production stage'; end if;
  if v_old.production_stage='Paused' then
   if p_stage is distinct from v_old.paused_from_stage then
    raise exception 'Resume a paused order at its previous production stage';
