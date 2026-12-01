@@ -5,6 +5,7 @@ import {EmpHistory,EmpContracts,EmpFiles,ContractsTab,DocumentsTab,HolidaysTab,P
 import {TaxReturns,MyHR,Analytics,OrderRating} from "./App38b";
 import {PolicyRules,OrderRulesCard,OrderApprovalsBox,CertificatesPanel,EarningsTools,StatementImport,ApprovalTrail} from "./App37b";
 import * as L from "./lib";
+import * as Cloud from "./cloud";
 import {r2,usd,today,addDays,lineTotal,totals,invStatus,METHODS,methodKey} from "./calc";
 import {verifyChain,PERMS} from "./security";
 import * as O from "./ops";
@@ -292,9 +293,14 @@ function Search({qs}:{qs:string}){const {open}=useC();const like=`%${qs}%`;
 const Denied=()=><div className="card"><h2>Access denied</h2><p className="mut">Your role does not include this section.</p></div>;
 const Welcome=()=>A("sales.view")&&!A("orders.view")?<SalesDash/>:A("orders.view")?<OpsDashboard/>:A("portal.writer")?<><PageHeader title="My work"/><Orders embedded/></>:<><PageHeader title="Dashboard"/><div className="card"><h2>Welcome, {L.me().name}</h2><p className="mut">Signed in as {L.me().role}. Use the menu to open the sections available to you.</p></div></>;
 const Box=({children}:any)=><div className="lock"><div className="lockbox"><img className="logo" src={elx} alt="Elitext Writers"/><h2>Elitext Writers Manager</h2>{children}</div></div>;
-function Login({onDone}:{onDone:(u:any)=>void}){const [f,setF]=useState<any>({u:"",p:""});const [err,setErr]=useState("");
- const go=async()=>{try{onDone(await L.login(f.u,f.p))}catch(e:any){setErr(e.message);setF({...f,p:""})}};
- return <Box><input autoFocus placeholder="Username" value={f.u} onChange={e=>setF({...f,u:e.target.value})}/><input type="password" placeholder="Password" value={f.p} onChange={e=>setF({...f,p:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")go()}}/><button className="btn" onClick={go}>Sign in</button>{err&&<span style={{color:"var(--red)",maxWidth:300,textAlign:"center"}}>{err}</span>}</Box>}
+function Login({onDone}:{onDone:(u:any)=>void}){
+ const [f,setF]=useState<any>({u:"",p:""});const [cloud,setCloud]=useState<any>({email:"writerghaggai@gmail.com",password:""});
+ const [localUser,setLocalUser]=useState<any>(null);const [err,setErr]=useState("");
+ const go=async()=>{try{const u=await L.login(f.u,f.p);setF({...f,p:""});if(Cloud.cloudConfigured())setLocalUser(u);else onDone(u)}catch(e:any){setErr(e.message);setF({...f,p:""})}};
+ const connect=async()=>{try{await Cloud.connectCloudAccount(cloud.email,cloud.password);setCloud({...cloud,password:""});onDone(localUser)}catch(e:any){setErr(e.message);setCloud({...cloud,password:""})}};
+ if(localUser)return <Box><p className="mut" style={{maxWidth:320,textAlign:"center"}}>Local sign-in succeeded. Connect your Supabase account to enable secure cloud synchronization. You can also continue offline.</p><input type="email" placeholder="Supabase account email" value={cloud.email} onChange={e=>setCloud({...cloud,email:e.target.value})}/><input type="password" placeholder="Supabase password" value={cloud.password} onChange={e=>setCloud({...cloud,password:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")connect()}}/><button className="btn" onClick={connect}>Connect cloud account</button><button className="btn s" onClick={()=>onDone(localUser)}>Continue offline</button>{err&&<span style={{color:"var(--red)",maxWidth:320,textAlign:"center"}}>{err}</span>}</Box>;
+ return <Box><input autoFocus placeholder="Username" value={f.u} onChange={e=>setF({...f,u:e.target.value})}/><input type="password" placeholder="Password" value={f.p} onChange={e=>setF({...f,p:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")go()}}/><button className="btn" onClick={go}>Sign in</button>{err&&<span style={{color:"var(--red)",maxWidth:300,textAlign:"center"}}>{err}</span>}</Box>
+}
 function FirstRun({onDone}:{onDone:(u:any)=>void}){const [f,setF]=useState<any>({name:"",u:"",p:"",p2:""});const [err,setErr]=useState("");
  const go=async()=>{try{if(f.p!==f.p2)throw new Error("Passwords do not match.");onDone(await L.createFirstAdmin(f.name,f.u,f.p))}catch(e:any){setErr(e.message)}};
  return <Box><p className="mut" style={{maxWidth:320,textAlign:"center"}}>Welcome to V3. Create the administrator account. Your existing clients, invoices and payments are preserved.</p><input placeholder="Your full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})}/><input placeholder="Username" value={f.u} onChange={e=>setF({...f,u:e.target.value})}/><input type="password" placeholder="Password (8+ characters, letters and numbers)" value={f.p} onChange={e=>setF({...f,p:e.target.value})}/><input type="password" placeholder="Repeat password" value={f.p2} onChange={e=>setF({...f,p2:e.target.value})}/><button className="btn" onClick={go}>Create administrator</button>{err&&<span style={{color:"var(--red)"}}>{err}</span>}</Box>}
@@ -665,11 +671,11 @@ export default function App(){
  useEffect(()=>{const h=(e:PromiseRejectionEvent)=>{e.preventDefault();const m=String((e.reason as any)?.message||e.reason||"Something went wrong");if(!/Not signed in/.test(m))note(m)};window.addEventListener("unhandledrejection",h);return()=>window.removeEventListener("unhandledrejection",h)},[]);
  const [nc,setNc]=useState(0);useEffect(()=>{if(user)NT.notifications().then(l=>setNc(l.length)).catch(()=>0)},[user,tick]);
  const syncT=useRef<any>(null);
- const bump=()=>{setTick(t=>t+1);clearTimeout(syncT.current);syncT.current=setTimeout(()=>AC.syncPosting().then(r=>{if(r.posted)setTick(t=>t+1)}).catch(()=>{}),700)};
+ const bump=()=>{setTick(t=>t+1);clearTimeout(syncT.current);syncT.current=setTimeout(()=>{AC.syncPosting().then(r=>{if(r.posted)setTick(t=>t+1)}).catch(()=>{});Cloud.syncPendingCloudEvents().catch(()=>{})},700)};
  const loadS=async()=>{const s=await L.settings();setS(s);document.documentElement.dataset.theme=s.theme||"light";return s};
  useEffect(()=>{(async()=>{try{await L.init();const s=await loadS();setSetup(await L.needsSetup());setReady(true)}catch(e){setErr(String(e))}})()},[]);
  useEffect(()=>{if(ready)loadS()},[tick]);
- const signOut=async()=>{await L.logout();setUser(null);setModal(null);setPage("dashboard");setTab("");setSq("")};
+ const signOut=async()=>{await Cloud.disconnectCloudAccount();await L.logout();setUser(null);setModal(null);setPage("dashboard");setTab("");setSq("")};
  useEffect(()=>{if(!user)return;let t:any;const r=()=>{clearTimeout(t);t=setTimeout(signOut,15*60*1000)};r();const ev=["mousemove","keydown","click"];ev.forEach(e=>window.addEventListener(e,r));return()=>{clearTimeout(t);ev.forEach(e=>window.removeEventListener(e,r))}},[user]);
  useEffect(()=>{if(user)EX.generateRecurring().catch(()=>0).then(()=>AC.syncPosting()).then(()=>reconcileJourneys()).then(()=>setTick(t=>t+1)).catch(()=>{})},[user]);
  if(err)return <div className="lock"><h2>Could not open the database</h2><p className="mut" style={{maxWidth:520,textAlign:"center"}}>{err}</p><p className="mut" style={{maxWidth:520,textAlign:"center"}}>Your data has not been deleted. Safety backups are kept in ~/Library/Application Support/com.dongamarketing.elitext/backups. Close the app and open it again; if this message returns, send it to support.</p></div>;
