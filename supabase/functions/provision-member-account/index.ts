@@ -20,7 +20,9 @@ Deno.serve(async(request)=>{
  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||password.length<8||password.length>128||!fullName||fullName.length>160||!["admin","staff"].includes(role))return respond({error:"A valid email, name, password (8-128 characters), and admin/staff role are required."},400);
  if(email===String(authData.user.email||"").toLowerCase())return respond({error:"You cannot provision your own account through member management."},400);
  if(role==="admin"&&!memberships.some((m:any)=>m.role==="owner"))return respond({error:"Only an organisation owner can grant administrator access."},403);
- const orgId=memberships[0].organization_id;
+ const chosenMembership=role==="admin"?(memberships.find((m:any)=>m.role==="owner")):memberships[0];
+ if(!chosenMembership)return respond({error:"Only an organisation owner can grant administrator access."},403);
+ const orgId=chosenMembership.organization_id;
  const {data:users,error:listError}=await admin.auth.admin.listUsers({page:1,perPage:1000});
  if(listError)return respond({error:"Could not check existing Supabase accounts."},500);
  let target=(users.users||[]).find((u:any)=>String(u.email||"").toLowerCase()===email);

@@ -363,10 +363,10 @@ function UserForm({id}:{id?:number}){const {close,bump}=useC();const roles=useQ(
  }catch(e){note(e)}};
  return <><h2>{id?"Edit user":"Add user"}</h2><div className="f2"><I l="Full name" o={f} k="full_name" set={setF}/><I l="Username" o={f} k="username" set={setF} disabled={!!id}/><I l="Supabase email" o={f} k="email" set={setF}/><Sel l="Role" o={f} k="role_id" set={setF} opts={[["","Select…"],...roles.map((r:any)=>[r.id,r.name])]}/>{id?<Sel l="Status" o={f} k="active" set={setF} opts={[[1,"Active"],[0,"Deactivated"]]}/>:<I l="Temporary password" t="password" o={f} k="password" set={setF}/>}</div><p className="mut">{id?"Use Reset password on the Users list to change a password.":"The user must choose their own password at first sign-in."}</p><button className="btn" onClick={go}>Save user</button></>}
 function ResetPw({id}:{id:number}){const {close}=useC();const [p,setP]=useState("");const [target,setTarget]=useState<any>(null);
- useEffect(()=>{q("SELECT email,full_name FROM users WHERE id=?",[id]).then(r=>setTarget(r[0]||null))},[id]);
+ useEffect(()=>{q("SELECT u.email,u.full_name,r.is_admin FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?",[id]).then(r=>setTarget(r[0]||null))},[id]);
  return <><h2>Reset password</h2><label className="f">New temporary password<input type="password" value={p} onChange={e=>setP(e.target.value)}/></label><button className="btn" onClick={async()=>{try{
   await L.resetPassword(id,p);
-  if(Cloud.cloudConnected()&&target?.email){try{await Cloud.provisionCloudMemberAccount(target.email,p,target.full_name,"staff")}catch(e:any){note("Local password was reset, but the Supabase password could not be updated: "+String(e?.message||e))}}
+  if(Cloud.cloudConnected()&&target?.email){try{await Cloud.provisionCloudMemberAccount(target.email,p,target.full_name,target.is_admin?"admin":"staff")}catch(e:any){note("Local password was reset, but the Supabase password could not be updated: "+String(e?.message||e))}}
   close();note("Password reset. The user must choose a new one at next sign-in.")
  }catch(e){note(e)}}}>Reset</button></>}
 function Roles(){const {bump}=useC();const roles=useQ("SELECT r.*,(SELECT COUNT(*) FROM users WHERE role_id=r.id) n FROM roles r ORDER BY is_admin DESC,name");const [rid,setRid]=useState<number>(0);const [sel,setSel]=useState<string[]>([]);const [nn,setNn]=useState("");
