@@ -63,6 +63,15 @@ as $$
 $$;
 revoke all on function public.elitext_has_permission(uuid,text) from public,anon;
 grant execute on function public.elitext_has_permission(uuid,text) to authenticated;
+drop policy if exists "admins read organisation memberships" on public.elitext_memberships;
+create policy "admins and order assigners read organisation memberships" on public.elitext_memberships
+ for select to authenticated using (
+  user_id=auth.uid() or exists (
+   select 1 from public.elitext_memberships m
+   where m.organization_id=elitext_memberships.organization_id
+    and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')
+  ) or public.elitext_has_permission(organization_id,'orders.assign')
+);
 
 create table if not exists public.elitext_order_workflows (
  organization_id uuid not null,
