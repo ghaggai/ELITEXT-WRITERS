@@ -66,7 +66,7 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(webCloud).toContain("webQueueCampaign");
   expect(webCloud).toContain("webSaveConsent");
   expect(webCloud).toContain("async function allRows");
-  expect(webCloud).toContain("offset="+ "offset");
+  expect(webCloud).toContain('&offset="+offset');
  });
  it("configures authenticated campaign functions and cron-only scheduled dispatch",()=>{
   expect(config).toContain("[functions.queue-campaign]");
