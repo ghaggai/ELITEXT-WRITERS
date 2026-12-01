@@ -23,10 +23,10 @@ describe("V3.11 browser sales workspace",()=>{
   expect(workspace).toContain("webCreateOrder(session,payload)");
  });
  it("uses optimistic versions when editing cloud leads and orders",()=>{
-  expect(cloud).toContain("&version=eq."+ "version");
+  expect(cloud).toContain('&version=eq."+version');
   expect(cloud).toContain("Number(rows[0].version)!==version+1");
   expect(workspace).toContain("Number(editing.version)");
-  expect(workspace).toContain("changed on another device");
+  expect(cloud).toContain("changed on another device");
  });
  it("keeps sensitive order instructions, writer assignment, writer rates and invoice values out of the browser",()=>{
   expect(workspace).not.toContain("writer_id");
