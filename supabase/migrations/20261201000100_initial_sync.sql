@@ -39,7 +39,7 @@ create policy "members read own organizations"
   on public.elitext_organizations for select to authenticated
   using (exists (
     select 1 from public.elitext_memberships m
-    where m.organization_id = id and m.user_id = auth.uid() and m.active
+    where m.organization_id = elitext_organizations.id and m.user_id = auth.uid() and m.active
   ));
 
 create policy "users read own membership"
@@ -63,7 +63,7 @@ create policy "members read own sync events"
   on public.elitext_sync_events for select to authenticated
   using (exists (
     select 1 from public.elitext_memberships m
-    where m.organization_id = organization_id
+    where m.organization_id = elitext_sync_events.organization_id
       and m.user_id = auth.uid()
       and m.active
   ));
