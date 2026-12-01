@@ -335,7 +335,7 @@ function Login({onDone}:{onDone:(u:any)=>void}){
  const [f,setF]=useState<any>({u:"",p:""});const [localUser,setLocalUser]=useState<any>(null);const [err,setErr]=useState("");
  const go=async()=>{try{
   const u=await L.login(f.u,f.p);setF({...f,p:""});
-  if(!Cloud.cloudConfigured()){onDone(u);return}if(!u.email){setLocalUser({...u,cloudError:"Add this employee's Supabase email in Users & Roles, then sign in again."});return}
+  if(!Cloud.cloudConfigured()||!u.email){onDone(u);return}
   try{await Cloud.connectCloudAccount(u.email,f.p);await Cloud.bindCloudIdentity(u.id);onDone(u)}
   catch(e:any){await Cloud.disconnectCloudAccount();setLocalUser({...u,cloudError:e?.message||"Cloud sign-in unavailable."})}
  }catch(e:any){setErr(e.message);setF({...f,p:""})}};
