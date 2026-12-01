@@ -12,6 +12,12 @@ export default function SalesWorkspace({session,section}:{session:WebSession;sec
  const [showForm,setShowForm]=useState(false),[loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const load=async()=>{setLoading(true);setError("");try{const [r,c,s]=await Promise.all([webRows(session,section==="leads"?"elitext_leads":"elitext_orders"),webRows(session,"elitext_clients"),webRows(session,"elitext_services")]);setRows(r);setClients(c);setServices(s);}catch(e){setError((e as Error).message)}finally{setLoading(false)}};
  useEffect(()=>{void load()},[session,section]);
+ // Poll the canonical cloud rows so edits made in the paired desktop appear here.
+ useEffect(()=>{
+  if(showForm)return;
+  const timer=window.setInterval(()=>{void load()},15000);
+  return()=>window.clearInterval(timer);
+ },[session,section,showForm]);
  const set=(key:string,value:string)=>setForm((old:any)=>({...old,[key]:value}));
  const startNew=()=>{setEditing(null);setForm(section==="leads"?leadBlank(session):orderBlank());setShowForm(true);setError("");setNotice("");};
  const startEdit=(row:any)=>{setEditing(row);setForm(section==="leads"?{
