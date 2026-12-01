@@ -65,8 +65,8 @@ export default function SalesWorkspace({session,section}:{session:WebSession;sec
      <label>Service<select value={form.service_id} onChange={e=>set("service_id",e.target.value)}><option value="">Other / not selected</option>{services.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
      <label>Pages / units<input required type="number" min="0.01" step="0.01" value={form.pages} onChange={e=>set("pages",e.target.value)}/></label>
      <label>Deadline<input required type="date" value={form.deadline} onChange={e=>set("deadline",e.target.value)}/></label>
-     <label>Priority<select value={form.priority} onChange={e=>set("priority",e.target.value)}><option>Normal</option><option>High</option><option>Urgent</option></select></label>
-     <label>Status<select value={form.status} onChange={e=>set("status",e.target.value)}>{orderStatuses.map(v=><option key={v}>{v}</option>)}</select></label>
+     <label>Priority<select value={form.priority} onChange={e=>set("priority",e.target.value)}>{Array.from(new Set(["Normal","High","Urgent",form.priority].filter(Boolean))).map(v=><option key={v}>{v}</option>)}</select></label>
+     <label>Status<select value={form.status} onChange={e=>set("status",e.target.value)}>{Array.from(new Set([...orderStatuses,form.status].filter(Boolean))).map(v=><option key={v}>{v}</option>)}</select></label>
     </>}
     <div className="wide-field"><button className="primary-action" disabled={saving}>{saving?"Saving…":editing?"Save changes":"Create record"}</button></div>
    </form>
