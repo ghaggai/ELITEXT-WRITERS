@@ -1,15 +1,5 @@
 -- V14.0 team permissions and order production workflow.
 -- Order instructions, writer compensation, invoices and payroll remain outside this schema.
-drop policy if exists "admins read organisation memberships" on public.elitext_memberships;
-create policy "admins read organisation memberships" on public.elitext_memberships
- for select to authenticated using (
-  user_id=auth.uid() or exists (
-   select 1 from public.elitext_memberships m
-   where m.organization_id=elitext_memberships.organization_id
-    and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')
-  )
-);
-
 create table if not exists public.elitext_member_permissions (
   organization_id uuid not null,
   user_id uuid not null,
@@ -63,14 +53,24 @@ as $$
 $$;
 revoke all on function public.elitext_has_permission(uuid,text) from public,anon;
 grant execute on function public.elitext_has_permission(uuid,text) to authenticated;
+create or replace function public.elitext_is_org_admin(p_org uuid)
+returns boolean language sql stable security definer
+set search_path=public,pg_temp
+as $
+ select exists(select 1 from public.elitext_memberships m
+  where m.organization_id=p_org and m.user_id=auth.uid()
+   and m.active and m.role in ('owner','admin'));
+$;
+revoke all on function public.elitext_is_org_admin(uuid) from public,anon;
+grant execute on function public.elitext_is_org_admin(uuid) to authenticated;
+
 drop policy if exists "admins read organisation memberships" on public.elitext_memberships;
+drop policy if exists "admins and order assigners read organisation memberships" on public.elitext_memberships;
 create policy "admins and order assigners read organisation memberships" on public.elitext_memberships
  for select to authenticated using (
-  user_id=auth.uid() or exists (
-   select 1 from public.elitext_memberships m
-   where m.organization_id=elitext_memberships.organization_id
-    and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')
-  ) or public.elitext_has_permission(organization_id,'orders.assign')
+  user_id=auth.uid()
+  or public.elitext_is_org_admin(organization_id)
+  or public.elitext_has_permission(organization_id,'orders.assign')
 );
 
 create table if not exists public.elitext_order_workflows (
