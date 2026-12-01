@@ -221,14 +221,9 @@ Payments page > **Write off invoice** (also **Write off balance** inside any inv
 - Wise, Remitly and M-Pesa badges on invoices, receipts and the payment form.
 - Bug fixes: see CHANGELOG at the bottom.
 
-## Get the installable DMG (no coding needed)
-The build recipe is in a hidden folder, `.github/workflows/build-macos.yml` (Finder hides dot-folders; Cmd+Shift+. shows them).
-A visible duplicate, `VISIBLE-COPY-build-macos.yml`, is included.
-1. Unzip. On github.com open your repository, **Add file > Upload files**, drag in everything inside the unzipped folder, commit.
-   Confirm `.github/workflows/build-macos.yml` exists; if not, **Add file > Create new file**, name it `.github/workflows/build-macos.yml`, paste the contents of `VISIBLE-COPY-build-macos.yml`, commit.
-2. **Actions > Build macOS DMG (Intel + Apple Silicon) > Run workflow**.
-3. After ~10-15 minutes download the artifacts: `...x86_64-apple-darwin` (Intel, 2017 MacBook Pro) and `...aarch64-apple-darwin` (Apple Silicon). Each is a zip containing the .dmg.
-4. Open the DMG, drag the app into Applications. First launch: right-click > Open (unsigned app). If macOS says it is damaged: `xattr -dr com.apple.quarantine "/Applications/Elitext Writers Manager.app"`.
+## Get the installable DMG (current V3.10 process)
+The current build workflow is `.github/workflows/intel-dmg.yml`. It is manual-dispatch only and creates an **Intel x86_64 DMG**. Open GitHub Actions, choose **Intel macOS DMG**, then click **Run workflow** when you are ready. The artifact is named `elitext-writers-manager-v3.10-intel-dmg`.
+The older V2 dual-architecture instructions have been retired. Do not use an Apple Silicon build for the 2017 Intel MacBook Pro.
 
 Upgrading from v1: your data lives in `~/Library/Application Support/com.dongamarketing.elitext/elitext.db`. Make a backup in v1 first (Settings > Create backup); v2 opens the same database and adds the new settings automatically.
 
