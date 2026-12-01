@@ -246,7 +246,7 @@ async function pullChangedOperationalRecord(entityType:OperationalEntity,row:any
  const remoteLocal=entityType==="client"?{
   id:localId,name:remote.name,email:remote.email,phone:remote.phone,whatsapp:remote.whatsapp,country:remote.country,city:remote.city,
   type:remote.client_type,status:remote.status,onboarded:remote.onboarded_on,notes:remote.notes,archived:remote.deleted_at?1:0,
-  archived_at:remote.deleted_at,created_at:remote.created_at
+  archived_at:remote.deleted_at,created_at:row.created_at
  }:{
   id:localId,name:remote.name,description:remote.description,category:remote.category,unit:remote.unit,active:remote.active?1:0
  };
