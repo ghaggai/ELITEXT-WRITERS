@@ -1,0 +1,7 @@
+project_id = "tcccvqwwpyecnoasoqmg"
+
+[functions.dispatch-message]
+verify_jwt = true
+
+[functions.scheduled-dispatch]
+verify_jwt = false
