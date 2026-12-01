@@ -29,6 +29,7 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("sync_state='conflict'");
   expect(cloud).toContain("no overwrite was attempted.");
  });
+ it("uses optimistic cloud versions when pushing local edits",()=>{expect(cloud).toContain('method:"PATCH"');expect(cloud).toContain('"&version=eq."+mapping.base_remote_version');expect(cloud).toContain("clientsUpdated:number;servicesUpdated:number")});
  it("keeps the payload allowlist free of service rates and finance or writer fields",()=>{
   const service=core.match(/service:\[([^\]]+)\]/)?.[1]||"";
   expect(service).not.toContain("rate");
