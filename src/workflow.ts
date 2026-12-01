@@ -67,7 +67,7 @@ export async function reconcileJourneys(){
  }
 }
 export async function journeyRows(){
- const out:any[]=[],show=allowed("clients.view"),all=allowed("sales.all"),u=me().username;
+ const out:any[]=[],show=allowed("clients.view")||allowed("sales.view"),all=allowed("sales.all"),u=me().username;
  if(allowed("sales.view"))out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,l.number record_number,l.name record_name,'Lead' kind FROM workflow_state s JOIN leads l ON s.entity_type='lead' AND s.entity_id=l.id WHERE (?=1 OR l.owner=?)",[all?1:0,u]));
  if(allowed("clients.view")||allowed("sales.view")){
   out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,c.client_code record_number,CASE WHEN ?=1 THEN c.name ELSE c.client_code END record_name,'Client' kind FROM workflow_state s JOIN clients c ON s.entity_type='client' AND s.entity_id=c.id WHERE c.archived=0 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.client_id=c.id) AND (?=1 OR c.owner=?)",[show?1:0,all?1:0,u]));
