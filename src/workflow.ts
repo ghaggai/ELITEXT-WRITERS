@@ -52,7 +52,12 @@ export async function reconcileJourneys(){
   else {const w=(await q("SELECT id FROM writers WHERE user_id=?",[me().id]))[0];if(w)clients=await q("SELECT DISTINCT c.id,c.client_code,c.owner FROM clients c JOIN orders o ON o.client_id=c.id WHERE o.writer_id=? AND c.archived=0",[w.id])}
   for(const c of clients){
    const orders=await q("SELECT id,number,status,deadline,invoice_id FROM orders WHERE client_id=? ORDER BY id",[c.id]);
-   if(!orders.length){await transition("client",c.id,c.id,"Onboarding","Client "+c.client_code+" · onboarding","Client",String(c.id),c.owner,addDays(today(),2));continue}
+   if(!orders.length){
+    const inv=(await q("SELECT i.id,i.number,i.status,i.total,COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id=i.id),0) paid,COALESCE((SELECT SUM(w.amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) written_off FROM invoices i WHERE i.client_id=? ORDER BY i.id DESC LIMIT 1",[c.id]))[0];
+    let stage:Stage="Onboarding",detail="Client "+c.client_code+" · onboarding",due=addDays(today(),2);
+    if(inv){const bal=Math.max(0,Number(inv.total)-Number(inv.paid)-Number(inv.written_off));if(inv.status==="draft"||inv.status==="cancelled"){stage="Invoice";detail="Invoice "+inv.number+" needs issuing or replacement";due=addDays(today(),1)}else{stage=bal<=0.005?"Retention":"Payment";detail=bal<=0.005?"Invoice "+inv.number+" settled":"Invoice "+inv.number+" outstanding balance "+bal.toFixed(2)+" USD";due=addDays(today(),bal<=0.005?7:3)}}
+    await transition("client",c.id,c.id,stage,detail,"Client",String(c.id),c.owner,due);continue
+   }
    await x("UPDATE tasks SET status='Done',done_at=? WHERE title=? AND link_type='Client' AND link_ref=? AND status IN ('Open','In progress')",[new Date().toISOString(),TASK.Onboarding!.title,String(c.id)]);
    for(const o of orders){
     let stage=orderStage(o.status),detail="Order "+o.number+" · "+o.status,due=o.deadline;
