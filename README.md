@@ -8,7 +8,8 @@
 - Editorial progression: Writer submission → Editor → Proofreader → Quality assurance → Final approval → Delivered.
 - Six-point quality checklist: grammar, formatting, referencing, instructions, originality and completeness.
 - Review scores and reviewer feedback are stored separately from writer productivity metrics.
-- A failed review keeps the assignment at the current editorial stage; all six checks must pass to advance.
+- Writer submission automatically opens the editorial queue. Failed checks return work to the writer; resubmission returns it to Editor. All checklist items must pass to advance, and final editorial approval is required before the existing order workflow can approve earnings or deliver to the client.
+- Stage owners can be assigned to reviewers, and the dashboard shows reviewer workload.
 - Client revision requests record reasons, deadlines, billable decisions and completion status.
 - Version metadata and approval history, plus service-specific instruction templates and reusable checklists. Files themselves continue to use the existing order document storage.
 
@@ -21,7 +22,7 @@
 ### Talent management
 - Writer specialisations, eligible services, workload capacity, availability and active assignment count.
 - Separate employee profiles for editors and proofreaders.
-- Training records, recruitment pipeline, contractor document and expiry records.
+- Training records, recruitment pipeline, contractor document and expiry records, performance history and improvement plans.
 - Writer recommendations rank available capacity using specialisation/service match, reviewer ratings and recorded on-time history; recommendations do not auto-assign.
 
 ### Financial intelligence
