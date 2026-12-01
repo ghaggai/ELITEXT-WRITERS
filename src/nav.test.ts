@@ -3,7 +3,7 @@ import {NAV_GROUPS,NAV_ITEMS,canSee,visibleGroups,groupOf} from "./nav";
 import {PERMS,ROLE_DEFAULTS} from "./security";
 
 /* Access rules exactly as V3.8b had them. Regrouping the menu must never grant or remove access. */
-const OLD:Record<string,string|string[]|undefined>={dashboard:undefined,tasks:undefined,orders:["orders.view","portal.writer"],writers:"writers.view",earnings:["earnings.view","portal.writer"],clients:"clients.view",sales:"sales.view",invoices:"invoices.view",payments:"payments.view",services:"services.view",reports:"reports.view",accounting:"accounting.view",hr:"hr.view",payroll:"payroll.view",analytics:["analytics.writers","analytics.staff"],my:"self.service",expenses:["expenses.submit","expenses.view","expenses.approve","expenses.approve_final","expenses.pay"],settings:"settings.view",users:"users.manage"};
+const OLD:Record<string,string|string[]|undefined>={dashboard:undefined,tasks:undefined,orders:["orders.view","portal.writer"],writers:"writers.view",earnings:["earnings.view","portal.writer"],clients:"clients.view",sales:"sales.view",journey:"workflow.view",invoices:"invoices.view",payments:"payments.view",services:"services.view",reports:"reports.view",accounting:"accounting.view",hr:"hr.view",payroll:"payroll.view",analytics:["analytics.writers","analytics.staff"],my:"self.service",expenses:["expenses.submit","expenses.view","expenses.approve","expenses.approve_final","expenses.pay"],settings:"settings.view",users:"users.manage"};
 type Has=(p:string)=>boolean;
 const oldSee=(k:string,can:Has)=>{const p=OLD[k];return !p||([] as string[]).concat(p).some(can)};
 /* V3.8b reached Suppliers through a tab in Accounting, or a tab in Expenses. HR attendance and leave were tabs in HR. */
