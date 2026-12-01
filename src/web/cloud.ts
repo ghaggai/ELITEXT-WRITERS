@@ -201,3 +201,12 @@ export async function webSetPortalAccess(session:WebSession,membershipId:string,
  if(!Array.isArray(rows)||rows.length!==1)throw new Error("The client portal access could not be updated.");
  return rows[0];
 }
+
+export async function webCampaignMessages(session:WebSession,campaignId:string){
+ const token=await webToken(session);
+ return request("/rest/v1/elitext_message_queue?select=id,recipient,channel,status,provider_status,provider_status_at,scheduled_at,sent_at,attempt_count,provider_message_id,last_error,last_retry_at,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&campaign_id=eq."+encodeURIComponent(campaignId)+"&order=created_at.desc&limit=500",{method:"GET"},token);
+}
+export async function webRetryFailedMessage(session:WebSession,messageId:string){
+ const token=await webToken(session);
+ return request("/functions/v1/retry-failed-message",{method:"POST",body:JSON.stringify({message_id:messageId})},token);
+}
