@@ -277,6 +277,71 @@ async function pullChangedOperationalRecord(entityType:OperationalEntity,row:any
  return true;
 }
 
+
+async function importUnmappedOperationalRecords(entityType:OperationalEntity,token:string):Promise<{imported:number;errors:{entity:string;localId:number;message:string}[]}>{
+ if(!membership||!session)throw new Error("Cloud account is not connected.");
+ const result={imported:0,errors:[] as {entity:string;localId:number;message:string}[]};
+ const cloudTable=entityType==="client"?"elitext_clients":"elitext_services";
+ const device=await cloudDeviceId();
+ for(let offset=0;;offset+=250){
+  const remoteRows=await api("/rest/v1/"+cloudTable+"?select=*&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&order=updated_at.asc,id.asc&limit=250&offset="+offset,{method:"GET"},token) as any[];
+  if(!Array.isArray(remoteRows))throw new Error("The cloud returned an invalid "+entityType+" list.");
+  for(const remote of remoteRows){
+   try{
+    if(!validateCloudId(remote.id))throw new Error("The cloud record has an invalid UUID.");
+    const existing=await q("SELECT organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND cloud_id=?",[membership.organization_id,device,entityType,remote.id]);
+    if(existing.length){
+     const mapping=existing[0] as LocalCloudRecordMap;
+     if(mapping.sync_state==="synced")await saveLocalCloudRecordMap({entityType,localId:Number(mapping.local_id),cloudId:mapping.cloud_id,remoteVersion:Number(mapping.base_remote_version),fingerprint:mapping.last_synced_fingerprint});
+     continue;
+    }
+    const remoteVersion=Number(remote.version);
+    if(!Number.isSafeInteger(remoteVersion)||remoteVersion<1)throw new Error("The cloud record returned an invalid version.");
+    const localRow:any=entityType==="client"?{
+     name:remote.name,email:remote.email,phone:remote.phone,whatsapp:remote.whatsapp,country:remote.country,city:remote.city,
+     type:remote.client_type||"Individual",status:remote.status||"Active",onboarded:remote.onboarded_on,notes:remote.notes,
+     archived:remote.deleted_at?1:0,archived_at:remote.deleted_at,created_at:remote.created_at
+    }:{
+     name:remote.name,description:remote.description,category:remote.category,unit:remote.unit||"page",active:remote.active?1:0
+    };
+    if(entityType==="client"&&localRow.email){
+     const duplicate=await q("SELECT id FROM clients WHERE lower(email)=lower(?) LIMIT 1",[localRow.email]);
+     if(duplicate.length)throw new Error("A local client already uses this email address. No duplicate was created; manual linking is required.");
+    }
+    if(entityType==="service"){
+     const duplicate=await q("SELECT id FROM services WHERE lower(name)=lower(?) LIMIT 1",[localRow.name]);
+     if(duplicate.length)throw new Error("A local service already uses this name. No duplicate was created; manual linking is required.");
+    }
+    const remotePayload=cloudRecordPayload(entityType,localRow,membership.organization_id,remote.updated_by||session.user.id);
+    const fingerprint=await operationalFingerprint(remotePayload);
+    await xs("BEGIN IMMEDIATE");
+    let localId=0;
+    try{
+     if(entityType==="client"){
+      const inserted=await xs("INSERT INTO clients(name,email,phone,whatsapp,country,city,type,status,onboarded,notes,archived,archived_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+       [localRow.name,localRow.email,localRow.phone,localRow.whatsapp,localRow.country,localRow.city,localRow.type,localRow.status,localRow.onboarded,localRow.notes,localRow.archived,localRow.archived_at,localRow.created_at]);
+      localId=Number(inserted.lastInsertId);
+     }else{
+      const inserted=await xs("INSERT INTO services(name,description,category,unit,active) VALUES(?,?,?,?,?)",
+       [localRow.name,localRow.description,localRow.category,localRow.unit,localRow.active]);
+      localId=Number(inserted.lastInsertId);
+     }
+     if(!Number.isSafeInteger(localId)||localId<1)throw new Error("Could not allocate a local ID for the cloud record.");
+     await xs("INSERT INTO sync_record_map(organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state) VALUES(?,?,?,?,?,?,?,1,'synced')",
+      [membership.organization_id,device,entityType,localId,remote.id,remoteVersion,fingerprint]);
+     await xs("COMMIT");
+    }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
+    await saveLocalCloudRecordMap({entityType,localId,cloudId:remote.id,remoteVersion,fingerprint});
+    result.imported++;
+   }catch(error){
+    result.errors.push({entity:entityType,localId:0,message:String((error as Error)?.message||error).slice(0,500)});
+   }
+  }
+  if(remoteRows.length<250)break;
+ }
+ return result;
+}
+
 /**
  * Bidirectional sync for mapped client and service master records. Creates use durable UUIDs;
  * updates use optimistic versions. Pulls only apply when the local copy is unchanged.
@@ -293,6 +358,9 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
  const token=await accessToken();
  const device=await cloudDeviceId();
  for(const entityType of ["client","service"] as const){
+  const imported=await importUnmappedOperationalRecords(entityType,token);
+  if(entityType==="client")result.clientsDownloaded+=imported.imported;else result.servicesDownloaded+=imported.imported;
+  result.errors.push(...imported.errors);
   const table=entityType==="client"?"clients":"services";
   const rows=await q("SELECT t.* FROM "+table+" t WHERE NOT EXISTS (SELECT 1 FROM sync_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.local_id=t.id AND m.sync_state IN('synced','conflict')) ORDER BY t.id LIMIT ?",[membership.organization_id,device,entityType,limit]);
   const conflicts=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND sync_state='conflict' ORDER BY local_id LIMIT ?",[membership.organization_id,device,entityType,limit]);
