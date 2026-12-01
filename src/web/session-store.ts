@@ -1,9 +1,7 @@
 import type {WebSession} from "./cloud";
 
 const SESSION_KEY="elitext.web.session.v1";
-const env=(import.meta as any).env||{};
-const base=String(env.VITE_SUPABASE_URL||"").replace(/\\/$/,"");
-const key=String(env.VITE_SUPABASE_PUBLISHABLE_KEY||"");
+function config(){const env=(import.meta as any).env||{};return {base:String(env.VITE_SUPABASE_URL||"").replace(/\\/$/,""),key:String(env.VITE_SUPABASE_PUBLISHABLE_KEY||"")};}
 
 export function saveWebSession(session:WebSession){
  try{sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));}catch{/* Storage may be disabled by browser policy. */}
@@ -28,6 +26,7 @@ export async function restoreWebSession():Promise<WebSession|null>{
  const session=readStoredSession();
  if(!session)return null;
  if(session.expiresAt>Date.now()/1000+60)return session;
+ const {base,key}=config();
  if(!base||!key){clearWebSession();return null;}
  try{
   const response=await fetch(base+"/auth/v1/token?grant_type=refresh_token",{
@@ -48,6 +47,7 @@ export async function restoreWebSession():Promise<WebSession|null>{
  }
 }
 export async function requestWebPasswordReset(email:string){
+ const {base,key}=config();
  if(!base||!key)throw new Error("Web access is not configured. Set the Supabase URL and publishable key.");
  const response=await fetch(base+"/auth/v1/recover?redirect_to="+encodeURIComponent(window.location.origin+"/password-reset.html"),{
   method:"POST",
