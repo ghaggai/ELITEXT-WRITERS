@@ -79,6 +79,8 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(metaWebhook).toContain("provider_status: providerStatus");
   expect(webhookMigration).toContain("provider_status_at");
   expect(webhookMigration).toContain("elitext_consent_events");
+  expect(webhookMigration).toContain("trg_elitext_log_consent_event");
+  expect(webhookMigration).toContain("elitext_log_consent_event");
   expect(webhookMigration).toContain("alter column updated_by drop not null");
  });
  it("authenticates Brevo callbacks with a secret and records unsubscribes and delivery states",()=>{
@@ -86,7 +88,7 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(brevoWebhook).toContain("unsubscribed");
   expect(brevoWebhook).toContain("hardbounce");
   expect(brevoWebhook).toContain("provider_status: providerStatus");
-  expect(brevoWebhook).toContain("elitext_consent_events");
+  expect(brevoWebhook).toContain("brevo_" + " + kind");
   expect(dispatch).toContain('tags: ["elitext:" + message.id]');
   expect(config).toContain("[functions.meta-webhook]");
   expect(config).toContain("[functions.brevo-webhook]");
