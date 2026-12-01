@@ -27,8 +27,6 @@ describe("browser session persistence",()=>{
   expect(JSON.parse(sessionStorage.getItem("elitext.web.session.v1")||"{}").refreshToken).toBe("new-refresh");
  });
  it("requests recovery email with the dedicated password reset page as redirect",async()=>{
-  vi.stubEnv("VITE_SUPABASE_URL","https://example.supabase.co");
-  vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY","test-publishable-key");
   const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>null});
   vi.stubGlobal("fetch",fetchMock);
   await requestWebPasswordReset("owner@example.com",{supabaseUrl:"https://example.supabase.co",publishableKey:"test-publishable-key"});
