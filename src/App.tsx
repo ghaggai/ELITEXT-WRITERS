@@ -111,8 +111,8 @@ function InvoiceForm({dup,order}:{dup?:any;order?:any}){
  const [busy,setBusy]=useState(false);
  const saveInv=async(status:string)=>{if(busy||!valid())return;setBusy(true);let id:any,no="";try{no=await L.nextNo("INV",S.prefix||"ELX");
   id=(await x("INSERT INTO invoices(number,client_id,issue_date,due_date,reference,po,instructions,notes,discount,tax_rate,subtotal,total,status,snap,order_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[no,cid,h.issue,h.due,h.reference,h.po,h.instructions,h.notes,+h.discount,+h.tax,t.sub,t.total,status,JSON.stringify(snap),order?.id||null])).lastInsertId;
-  if(order)await x("UPDATE orders SET invoice_id=? WHERE id=?",[id,order.id]);
   for(const i of it)await x("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?,?)",[id,i.service_name,i.description,+i.qty,i.unit,+i.rate,+i.disc||0,lineTotal(+i.qty,+i.rate,+i.disc)]);
+  if(order)await x("UPDATE orders SET invoice_id=? WHERE id=?",[id,order.id]);
   await L.audit("create","invoice",id,`${no} ${usd(t.total)} (${status})`);bump();open(<InvoiceDetail id={id}/>)}catch(e){if(id)await x("DELETE FROM invoices WHERE id=?",[id]);if(no)await L.releaseNo("INV",no);note(e)}setBusy(false)};
  if(!A("clients.view"))return <p>Invoices can only be created by users who are allowed to see client details.</p>;
  return <><h2>Create invoice</h2><div className="steps">{["1 Client","2 Services","3 Details","4 Preview"].map((s,i)=><span key={s} className={i===step?"on":""}>{s}</span>)}</div>
