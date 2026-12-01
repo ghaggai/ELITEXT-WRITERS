@@ -39,3 +39,41 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
 export async function webSignOut(session:WebSession){
  try{await request("/auth/v1/logout?scope=local",{method:"POST"},session.accessToken)}catch{/* Clear browser state even when offline. */}
 }
+
+async function webToken(session:WebSession):Promise<string>{
+ if(session.expiresAt>Date.now()/1000+60)return session.accessToken;
+ const refreshed=await request("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session.refreshToken})});
+ if(!refreshed?.access_token||!refreshed?.refresh_token)throw new Error("Your web session expired. Sign in again.");
+ session.accessToken=refreshed.access_token;session.refreshToken=refreshed.refresh_token;
+ session.expiresAt=Number(refreshed.expires_at||Math.floor(Date.now()/1000)+Number(refreshed.expires_in||3600));
+ return session.accessToken;
+}
+export async function webCampaignRows(session:WebSession){
+ const token=await webToken(session);
+ return request("/rest/v1/elitext_campaigns?select=id,name,channel,status,subject,whatsapp_template_name,whatsapp_template_language,segment_rules,scheduled_at,created_at&order=created_at.desc&limit=100",{method:"GET"},token) as Promise<any[]>;
+}
+export async function webCreateCampaign(session:WebSession,input:any){
+ const token=await webToken(session);
+ const payload={...input,organization_id:session.organizationId,created_by:session.user.id};
+ const rows=await request("/rest/v1/elitext_campaigns",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The campaign was not saved.");
+ return rows[0];
+}
+export async function webQueueCampaign(session:WebSession,campaignId:string,dryRun:boolean){
+ const token=await webToken(session);
+ return request("/functions/v1/queue-campaign",{method:"POST",body:JSON.stringify({campaign_id:campaignId,dry_run:dryRun})},token);
+}
+export async function webConsentRows(session:WebSession){
+ const token=await webToken(session);
+ return request("/rest/v1/elitext_contact_consents?select=id,client_id,channel,contact_value,consent_status,consent_source,evidence_reference,consented_at,opted_out_at,updated_at&order=updated_at.desc&limit=500",{method:"GET"},token) as Promise<any[]>;
+}
+export async function webSaveConsent(session:WebSession,input:{clientId:string;channel:"email"|"whatsapp";contactValue:string;status:"opted_in"|"opted_out";source:string;evidenceReference?:string}){
+ const token=await webToken(session),now=new Date().toISOString();
+ const payload={organization_id:session.organizationId,client_id:input.clientId,channel:input.channel,contact_value:input.contactValue,
+  consent_status:input.status,consent_source:input.source,evidence_reference:input.evidenceReference||null,
+  consented_at:input.status==="opted_in"?now:null,opted_out_at:input.status==="opted_out"?now:null,updated_by:session.user.id,updated_at:now};
+ const rows=await request("/rest/v1/elitext_contact_consents?on_conflict=organization_id,client_id,channel,contact_value",
+  {method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||!rows.length)throw new Error("The consent record was not saved.");
+ return rows[0];
+}
