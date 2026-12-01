@@ -6,7 +6,7 @@ const core=fs.readFileSync(new URL("./cloud-sync-core.ts",import.meta.url),"utf8
 const app=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
 
 describe("V3.11 operational cloud upload",()=>{
- it("supports only clients and services in the first automatic upload tranche",()=>{
+ it("keeps client and service master records in their own approved sync entity set",()=>{
   expect(cloud).toContain('type OperationalEntity="client"|"service"');
   expect(cloud).toContain('entityType==="client"?"elitext_clients":"elitext_services"');
   expect(cloud).not.toContain('rest/v1/elitext_payments');
