@@ -6,8 +6,18 @@ const desktopApp=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
 const web=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
 const webApp=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
 const migration=fs.readFileSync(new URL("../supabase/migrations/20261201000800_shared_device_registry.sql",import.meta.url),"utf8");
+const desktopAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
+const webAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 
 describe("V14.0 shared desktop and browser identity",()=>{
+ it("routes desktop and web sign-in, refresh and sign-out through one shared Supabase auth module",()=>{
+  expect(desktop).toContain('from "./shared/cloud-auth"');
+  expect(web).toContain('from "../shared/cloud-auth"');
+  expect(desktopAuth).toContain("export async function authenticateSupabase");
+  expect(webAuth).toContain("export async function authenticateSupabase");
+  expect(desktopAuth).toContain("export async function refreshSupabaseSession");
+  expect(desktopAuth).toContain("export async function signOutSupabase");
+ });
  it("registers desktop and browser installations against the same organisation and authenticated user",()=>{
   expect(desktop).toContain('platform:"desktop"');
   expect(desktop).toContain('organization_id:membership.organization_id');
