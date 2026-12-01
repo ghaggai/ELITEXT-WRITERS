@@ -2,6 +2,7 @@ import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009,P3010,P301
 import {WHT_DEFAULT,whtRows} from "./wht";
 import {DEFAULT_PARAMS,paramsToRows} from "./payroll";
 import {V310_MIGRATIONS} from "./v310-migrations";
+import {V311_MIGRATIONS} from "./v311-migrations";
 const q=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
 const seed=(keep:(p:string)=>boolean,roles:boolean)=>{const o:string[]=[];
  Object.entries(ROLE_DEFAULTS).forEach(([n,r])=>{if(roles)o.push(`INSERT OR IGNORE INTO roles(name,description,is_admin,is_system) VALUES(${q(n)},${q(r.d)},${n==="Admin"?1:0},1)`);
@@ -198,5 +199,6 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2280','Dividend withholding tax payable','Liability',NULL,0,1)",
  ...seed(p=>P3011.includes(p),false)
 ]}
-,...V310_MIGRATIONS
+,...V310_MIGRATIONS,
+...V311_MIGRATIONS
 ];
