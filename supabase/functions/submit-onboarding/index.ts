@@ -30,7 +30,7 @@ Deno.serve(async(request)=>{
  if(payload.whatsapp&&!phonePattern.test(payload.whatsapp))return respond({error:"WhatsApp must use international E.164 format."},400);
  if(!payload.email&&!payload.phone&&!payload.whatsapp)return respond({error:"Provide at least one email or phone contact."},400);
  if(payload.deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(payload.deadline))return respond({error:"Deadline must be a valid date."},400);
- if(!["","email","phone","whatsapp"].includes(payload.preferred_contact))return respond({error:"Choose a valid preferred contact method."},400);
+ if(!["","email","phone","whatsapp"].includes(payload.preferred_contact))return respond({error:"Choose a valid preferred contact method."},400);\n if(payload.preferred_contact==="email"&&!payload.email)return respond({error:"Add an email address or choose another preferred contact method."},400);\n if(payload.preferred_contact==="phone"&&!payload.phone)return respond({error:"Add a phone number or choose another preferred contact method."},400);\n if(payload.preferred_contact==="whatsapp"&&!payload.whatsapp)return respond({error:"Add a WhatsApp number or choose another preferred contact method."},400);
 
  const files=data.getAll("documents");
  if(files.length>5)return respond({error:"You can attach a maximum of five documents."},400);
