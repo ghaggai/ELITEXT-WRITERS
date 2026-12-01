@@ -165,6 +165,10 @@ begin
  end if;
  select * into v_old from public.elitext_order_workflows
   where organization_id=p_organization_id and order_id=p_order_id for update;
+ if not public.elitext_has_permission(p_organization_id,'orders.view_all')
+  and v_old.assigned_to is distinct from auth.uid() then
+  raise exception 'You may only assign orders already assigned to you' using errcode='42501';
+ end if;
  if not found then
   if coalesce(p_expected_version,0)<>0 then raise exception 'Workflow changed. Refresh before assigning.'; end if;
   insert into public.elitext_order_workflows(organization_id,order_id,assigned_to,assigned_by)
