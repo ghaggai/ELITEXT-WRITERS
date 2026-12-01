@@ -43,9 +43,9 @@ describe.skipIf(!DatabaseSync)("accounting ledger end to end",()=>{
   R("UPDATE writers SET employee_id=1 WHERE id=1");
   R("INSERT INTO owner_profiles(user_id,employee_id,writer_id) VALUES(1,1,1)");
   const before=await AC.netProfit("KES");
-  R("INSERT INTO owner_distributions(owner_user_id,date,amount_cents,ccy,paid_from,reference,recorded_by) VALUES(1,'2026-03-01',10000,'KES','1020','DRAW-1','admin')");
+  R("INSERT INTO owner_distributions(owner_user_id,date,gross_cents,wht_cents,net_cents,ccy,paid_from,reference,recorded_by) VALUES(1,'2026-03-01',10000,0,10000,'KES','1020','DIV-1','admin')");
   const posted=await AC.syncPosting();expect(posted.errors).toEqual([]);expect(posted.posted).toBe(1);
-  expect(await AC.balanceOf("3100","KES")).toBe(-10000);
+  expect(await AC.balanceOf("3210","KES")).toBe(-10000);
   expect(await AC.netProfit("KES")).toBe(before);
   expect(h.db.prepare("SELECT COUNT(*) n FROM journal_entries WHERE source='owner_distribution' AND source_id='1' AND status='posted'").get().n).toBe(1);
   expect((await AC.syncPosting()).posted).toBe(0);
