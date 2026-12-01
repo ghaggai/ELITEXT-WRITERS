@@ -61,6 +61,8 @@ begin
 end;
 $$;
 
+revoke all on function public.elitext_record_order_event() from public, anon, authenticated;
+
 drop trigger if exists elitext_orders_audit_event on public.elitext_orders;
 create trigger elitext_orders_audit_event
 after insert or update on public.elitext_orders
