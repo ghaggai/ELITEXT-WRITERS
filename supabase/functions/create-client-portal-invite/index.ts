@@ -19,7 +19,7 @@ Deno.serve(async(request)=>{
  if(!body.client_id||!/^[0-9a-f-]{36}$/i.test(body.client_id))return respond({error:"A valid client_id is required."},400);
  let orgId="",clientEmail="";
  for(const membership of memberships||[]){
-  const {data:client,error}=await admin.from("elitext_clients").select("id,email,name").eq("id",body.client_id).eq("organization_id",membership.organization_id).maybeSingle();
+  const {data:client,error}=await admin.from("elitext_clients").select("id,email,name").eq("id",body.client_id).eq("organization_id",membership.organization_id).is("deleted_at",null).maybeSingle();
   if(error)return respond({error:"Could not load the client record."},500);
   if(client){if(!client.email)return respond({error:"Add an email address to this client before sending a portal invitation."},400);orgId=membership.organization_id;clientEmail=client.email;break;}
  }
