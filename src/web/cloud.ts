@@ -207,7 +207,7 @@ export async function webCreatePortalInvite(session:WebSession,clientId:string){
 
 export async function webPortalMemberships(session:WebSession){
  const token=await webToken(session);
- return allRows("/rest/v1/elitext_client_portal_memberships?select=id,client_id,user_id,active,invited_at,last_seen_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=invited_at.desc",token);
+ return allRows("/rest/v1/elitext_client_portal_memberships?select=id,client_id,user_id,active,invited_at,last_seen_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=invited_at.desc,id.desc",token);
 }
 export async function webSetPortalAccess(session:WebSession,membershipId:string,active:boolean){
  const token=await webToken(session);
@@ -219,7 +219,7 @@ export async function webSetPortalAccess(session:WebSession,membershipId:string,
 
 export async function webCampaignMessages(session:WebSession,campaignId:string){
  const token=await webToken(session);
- return request("/rest/v1/elitext_message_queue?select=id,recipient,channel,status,provider_status,provider_status_at,scheduled_at,sent_at,attempt_count,provider_message_id,last_error,last_retry_at,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&campaign_id=eq."+encodeURIComponent(campaignId)+"&order=created_at.desc&limit=500",{method:"GET"},token);
+ return allRows("/rest/v1/elitext_message_queue?select=id,recipient,channel,status,provider_status,provider_status_at,scheduled_at,sent_at,attempt_count,provider_message_id,last_error,last_retry_at,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&campaign_id=eq."+encodeURIComponent(campaignId)+"&order=created_at.desc,id.desc",token);
 }
 export async function webRetryFailedMessage(session:WebSession,messageId:string){
  const token=await webToken(session);
