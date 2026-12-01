@@ -42,12 +42,9 @@ create policy "members read own organizations"
     where m.organization_id = id and m.user_id = auth.uid() and m.active
   ));
 
-create policy "members read own membership"
+create policy "users read own membership"
   on public.elitext_memberships for select to authenticated
-  using (user_id = auth.uid() or exists (
-    select 1 from public.elitext_memberships m
-    where m.organization_id = organization_id and m.user_id = auth.uid() and m.active
-  ));
+  using (user_id = auth.uid());
 
 -- Append-only event ingestion. Idempotency is enforced by event_id primary key.
 create policy "members append sync events"
@@ -56,7 +53,7 @@ create policy "members append sync events"
     actor_id = auth.uid()
     and exists (
       select 1 from public.elitext_memberships m
-      where m.organization_id = organization_id
+      where m.organization_id = elitext_sync_events.organization_id
         and m.user_id = auth.uid()
         and m.active
     )
