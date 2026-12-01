@@ -35,4 +35,20 @@ describe.skipIf(!DatabaseSync)("accounting ledger end to end",()=>{
   await AC.closeBooks("2026-02-28");await expect(AC.recordExpense({date:"2026-02-10",expense:"6100",amount:1,ccy:"KES",paid_from:"1020"})).rejects.toThrow(/closed/)});
  it("net profit helper agrees with the P&L",async()=>{expect(await AC.netProfit("KES")).toBe(1000000+650000-50000)});
  it("general ledger runs a balance",async()=>{const g=await AC.report("General ledger",{...opts("USD"),account:"1100"});expect(g.rows.length).toBeGreaterThan(3)});
+
+ it("posts owner distributions to equity and cash without reducing operating profit",async()=>{
+  const role=h.db.prepare("SELECT id FROM roles WHERE name='Admin'").get().id;
+  R("INSERT INTO users(id,username,full_name,role_id,pw_hash,pw_salt,pw_iter) VALUES(1,'admin','Owner',?,'hash','salt',1000)",[role]);
+  R("INSERT INTO employees(id,emp_no,full_name,start_date,category,user_id) VALUES(1,'EMP-OWNER','Owner','2024-12-01','Writer (employee)',1)");
+  R("UPDATE writers SET employee_id=1 WHERE id=1");
+  R("INSERT INTO owner_profiles(user_id,employee_id,writer_id) VALUES(1,1,1)");
+  const before=await AC.netProfit("KES");
+  R("INSERT INTO owner_distributions(owner_user_id,date,amount_cents,ccy,paid_from,reference,recorded_by) VALUES(1,'2026-03-01',10000,'KES','1020','DRAW-1','admin')");
+  const posted=await AC.syncPosting();expect(posted.errors).toEqual([]);expect(posted.posted).toBe(1);
+  expect(await AC.balanceOf("3100","KES")).toBe(-10000);
+  expect(await AC.netProfit("KES")).toBe(before);
+  expect(h.db.prepare("SELECT COUNT(*) n FROM journal_entries WHERE source='owner_distribution' AND source_id='1' AND status='posted'").get().n).toBe(1);
+  expect((await AC.syncPosting()).posted).toBe(0);
+ });
+
 });
