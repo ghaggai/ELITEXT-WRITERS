@@ -15,12 +15,14 @@ export const NAV_GROUPS:NavGroup[]=[
   {key:"tasks",label:"Tasks",icon:"check"},
   {key:"my",label:"My HR",icon:"user",perm:"self.service"}]},
  {key:"work",label:"Sales & Delivery",items:[
-  {key:"intelligence",label:"Production & Intelligence",icon:"chart",see:can=>can("*")||can("production.view")||can("talent.view")||can("analytics.profitability")},
   {key:"sales",label:"Sales",icon:"funnel",perm:"sales.view"},
   {key:"journey",label:"Client Journey",icon:"check",see:can=>can("workflow.view")},
   {key:"clients",label:"Clients",icon:"building",perm:"clients.view"},
   {key:"orders",label:"Orders",icon:"clipboard",perm:["orders.view","portal.writer"]},
   {key:"services",label:"Services & Pricing",icon:"tag",perm:"services.view"}]},
+ {key:"production",label:"Production & Quality",items:[
+  {key:"intelligence",label:"Production & Intelligence",icon:"chart",see:can=>can("*")||can("production.view")||can("talent.view")||can("analytics.profitability")},
+ ]},
  {key:"finance",label:"Finance",items:[
   {key:"invoices",label:"Invoices",icon:"file",perm:"invoices.view"},
   {key:"payments",label:"Payments",icon:"card",perm:"payments.view"},
