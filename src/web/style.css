@@ -7,3 +7,5 @@
 .campaign-form .check-field{display:flex;align-items:center;gap:9px}.campaign-form .check-field input[type=checkbox]{width:15px;height:15px;margin:0}
 
 .campaign-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}.campaign-stats>div{background:#f7f8fa;border:1px solid #e8ecf2;border-radius:9px;padding:12px}.campaign-stats small{display:block;color:#8590a0;font-size:10px}.campaign-stats b{display:block;font-size:19px;margin-top:5px;color:#1d2a40}@media(max-width:720px){.campaign-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.login-card .recovery-action{height:auto;padding:4px 0;background:transparent;color:#7b8494;font-size:12px;font-weight:650;text-decoration:underline;text-underline-offset:3px}.login-card .recovery-action:hover{color:#17243d}
