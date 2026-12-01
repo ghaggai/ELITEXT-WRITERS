@@ -270,3 +270,50 @@ export async function webOrderEvents(session:WebSession,orderId:string){
  if(!Array.isArray(rows))throw new Error("The order history could not be loaded.");
  return rows;
 }
+
+
+export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage";
+export async function webTeamMembers(session:WebSession){
+ const token=await webToken(session);
+ return allRows("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.asc,user_id.asc",token);
+}
+export async function webMemberPermissions(session:WebSession,userId?:string){
+ const token=await webToken(session);
+ let path="/rest/v1/elitext_member_permissions?select=organization_id,user_id,permission,allowed,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId);
+ if(userId)path+="&user_id=eq."+encodeURIComponent(userId);
+ return allRows(path+"&order=user_id.asc,permission.asc",token);
+}
+export async function webSetMemberPermission(session:WebSession,userId:string,permission:TeamPermission,allowed:boolean){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_member_permissions?on_conflict=organization_id,user_id,permission",{
+  method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=representation"},
+  body:JSON.stringify({organization_id:session.organizationId,user_id:userId,permission,allowed,granted_by:session.user.id,updated_at:new Date().toISOString()})
+ },token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The team permission change was not saved.");
+ return rows[0];
+}
+export async function webMyPermissions(session:WebSession):Promise<TeamPermission[]>{
+ if(["owner","admin"].includes(session.role))return ["orders.view_all","orders.assign","orders.update_stage"];
+ const rows=await webMemberPermissions(session,session.user.id);
+ return rows.filter((row:any)=>row.allowed).map((row:any)=>row.permission);
+}
+export async function webOrderWorkflows(session:WebSession){
+ const token=await webToken(session);
+ return allRows("/rest/v1/elitext_order_workflows?select=organization_id,order_id,assigned_to,assigned_by,production_stage,version,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=updated_at.desc",token);
+}
+export async function webOrderWorkflowEvents(session:WebSession,orderId:string){
+ const token=await webToken(session);
+ return allRows("/rest/v1/elitext_order_workflow_events?select=id,event_type,from_value,to_value,workflow_version,actor_user_id,occurred_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order_id=eq."+encodeURIComponent(orderId)+"&order=occurred_at.desc,id.desc",token);
+}
+export async function webAssignOrder(session:WebSession,orderId:string,assigneeId:string|null,expectedVersion:number){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({
+  p_organization_id:session.organizationId,p_order_id:orderId,p_assigned_to:assigneeId,p_expected_version:expectedVersion
+ })},token);
+}
+export async function webUpdateOrderStage(session:WebSession,orderId:string,stage:string,expectedVersion:number){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({
+  p_organization_id:session.organizationId,p_order_id:orderId,p_stage:stage,p_expected_version:expectedVersion
+ })},token);
+}
