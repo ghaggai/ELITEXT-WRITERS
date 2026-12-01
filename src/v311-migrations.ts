@@ -25,4 +25,15 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   "ALTER TABLE sync_outbox ADD COLUMN next_attempt_at TEXT",
   "CREATE INDEX IF NOT EXISTS ix_sync_outbox_retry ON sync_outbox(status,next_attempt_at,created_at,id)"
  ]
-}];
+}];,
+{
+ version:3016,
+ name:"V3.11 durable device identity and local cloud record mappings",
+ sql:[
+  "INSERT OR IGNORE INTO sync_metadata(key,value) SELECT 'cloud_device_id',lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6)))",
+  "CREATE TABLE IF NOT EXISTS sync_record_map(organization_id TEXT NOT NULL,device_id TEXT NOT NULL,entity_type TEXT NOT NULL CHECK(entity_type IN('client','service','lead','order')),local_id INTEGER NOT NULL CHECK(local_id>0),cloud_id TEXT NOT NULL,base_remote_version INTEGER NOT NULL CHECK(base_remote_version>0),last_synced_fingerprint TEXT NOT NULL,local_version INTEGER NOT NULL DEFAULT 1 CHECK(local_version>0),sync_state TEXT NOT NULL DEFAULT 'synced' CHECK(sync_state IN('synced','pending','conflict')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(organization_id,device_id,entity_type,local_id),UNIQUE(organization_id,device_id,entity_type,cloud_id))",
+  "CREATE INDEX IF NOT EXISTS ix_sync_record_map_cloud ON sync_record_map(organization_id,entity_type,cloud_id)",
+  "INSERT OR IGNORE INTO sync_metadata(key,value) VALUES('sync_record_map_protocol','1')"
+ ]
+}
+];
