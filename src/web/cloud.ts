@@ -1,3 +1,4 @@
+import {clearWebSession,saveWebSession} from "./session-store";
 export type WebSession={accessToken:string;refreshToken:string;expiresAt:number;user:{id:string;email?:string};organizationId:string;role:string};
 const env=(import.meta as any).env||{};
 const base=String(env.VITE_SUPABASE_URL||"").replace(/\/$/,"");
@@ -32,7 +33,9 @@ export async function webSignIn(email:string,password:string):Promise<WebSession
  if(!Array.isArray(rows)||rows.length!==1)throw new Error(rows?.length?"This account has more than one organisation. Organisation selection is not available yet.":"This account has no active Elitext organisation membership.");
  const membership=rows[0];
  if(!["owner","admin"].includes(membership.role))throw new Error("Web access is not enabled for staff accounts yet. The first web release is restricted to organisation owners and administrators.");
- return {accessToken:data.access_token,refreshToken:data.refresh_token,expiresAt:Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600)),user:data.user,organizationId:membership.organization_id,role:membership.role};
+ const session:WebSession={accessToken:data.access_token,refreshToken:data.refresh_token,expiresAt:Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600)),user:data.user,organizationId:membership.organization_id,role:membership.role};
+ saveWebSession(session);
+ return session;
 }
 export async function webRows(session:WebSession,table:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders"){
  const token=await webToken(session);
@@ -46,6 +49,7 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
 }
 export async function webSignOut(session:WebSession){
  try{await request("/auth/v1/logout?scope=local",{method:"POST"},session.accessToken)}catch{/* Clear browser state even when offline. */}
+ clearWebSession();
 }
 
 const refreshing=new WeakMap<WebSession,Promise<string>>();
@@ -60,6 +64,7 @@ async function refreshToken(session:WebSession):Promise<string>{
  if(!refreshed?.access_token||!refreshed?.refresh_token)throw new Error("Your web session expired. Sign in again.");
  session.accessToken=refreshed.access_token;session.refreshToken=refreshed.refresh_token;
  session.expiresAt=Number(refreshed.expires_at||Math.floor(Date.now()/1000)+Number(refreshed.expires_in||3600));
+ saveWebSession(session);
  return session.accessToken;
 }
 export async function webCampaignRows(session:WebSession){
