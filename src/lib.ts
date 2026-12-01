@@ -27,6 +27,22 @@ let actor:any=null;let chain:Promise<any>=Promise.resolve();
 export const setActor=(a:any)=>{actor=a};export const me=()=>actor;
 export const allowed=(p:string)=>!!actor&&(actor.admin||actor.perms.has(p));
 export const x=(s:string,a:any[]=[])=>{if(!actor)return Promise.reject(new Error("Not signed in."));const p=needPerm(s);if(p&&!p.includes("*")&&!p.some(allowed))return Promise.reject(new Error(`Permission denied (${p[0]}). Ask the administrator for access.`));return xs(s,a)};
+
+/** Queue an explicit domain event for future authenticated cloud sync. Never enqueue arbitrary SQL. */
+export async function queueSyncEvent(entityType:"client_interaction",entityId:string,payload:Record<string,unknown>){
+ const eventId=crypto.randomUUID();
+ await xs("INSERT INTO sync_outbox(event_id,entity_type,entity_id,payload_json) VALUES(?,?,?,?)",
+  [eventId,entityType,String(entityId),JSON.stringify(payload)]);
+ return eventId;
+}
+export const pendingSyncEvents=()=>q("SELECT event_id,entity_type,entity_id,payload_json,attempt_count,created_at FROM sync_outbox WHERE status='pending' ORDER BY id LIMIT 100");
+export async function markSyncEventSynced(eventId:string){
+ await xs("UPDATE sync_outbox SET status='synced',synced_at=?,last_error=NULL WHERE event_id=? AND status='pending'",[new Date().toISOString(),eventId]);
+}
+export async function markSyncEventFailed(eventId:string,error:string){
+ await xs("UPDATE sync_outbox SET attempt_count=attempt_count+1,last_error=? WHERE event_id=? AND status='pending'",[String(error).slice(0,1000),eventId]);
+}
+
 export const note=(m:any)=>message(String(m?.message||m),{title:"Elitext Writers Manager"});
 export const confirmBox=(m:string)=>ask(m,{title:"Please confirm",kind:"warning"});
 export const audit=(action:string,entity:string,id:any,detail="",before:any=null,after:any=null)=>{
