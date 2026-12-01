@@ -13,7 +13,7 @@ import type {Db} from "./migrate";
 import wiseL from "./assets/pay/wise.png";
 import remL from "./assets/pay/remitly.png";
 import mpeL from "./assets/pay/mpesa.png";
-import {buildInvoice,buildReceipt,buildTable,buildWriteOff,buildPayslip,buildWhtCertificate,buildEarningsStatement,buildP9} from "./pdf";
+import {buildInvoice,buildReceipt,buildTable,buildWriteOff,buildPayslip,buildWhtCertificate,buildEarningsStatement,buildP9,buildProposal,buildAgreement} from "./pdf";
 import {buildXlsx} from "./xlsx";
 import {labelled as labelledRows} from "./money";
 import type {Sheet} from "./xlsx";
@@ -140,6 +140,8 @@ async function loadImg(url:string,maxW:number):Promise<Img>{const k=url+maxW;con
  const r={d:c.toDataURL("image/png"),w:c.width,h:c.height};cache.set(k,r);return r}
 export const loadImgs=async():Promise<Imgs>=>({elx:await loadImg(elx,420),dng:await loadImg(dng,560),wise:await loadImg(wiseL,420),remitly:await loadImg(remL,420),mpesa:await loadImg(mpeL,420)});
 export const invoicePdf=async(S:any,inv:any,items:any[],snap:any)=>buildInvoice(S,inv,items,snap,await loadImgs());
+export const proposalPdf=async(S:any,p:any,items:any[],snap:any)=>buildProposal(S,p,items,snap,await loadImgs());
+export const agreementPdf=async(S:any,p:any,items:any[],snap:any)=>buildAgreement(S,p,items,snap,await loadImgs());
 export const receiptPdf=async(S:any,r:any,snap:any)=>buildReceipt(S,r,snap,await loadImgs());
 export const writeOffPdf=async(S:any,w:any,snap:any)=>buildWriteOff(S,w,snap,await loadImgs());
 export const payslipPdf=async(S:any,s:any,e:any)=>buildPayslip(S,s,e,await loadImgs());
