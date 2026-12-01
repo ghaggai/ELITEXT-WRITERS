@@ -1,6 +1,6 @@
 [package]
 name = "elitext-writers-manager"
-version = "3.8.1"
+version = "3.8.2"
 edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

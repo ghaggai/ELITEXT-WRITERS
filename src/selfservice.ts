@@ -5,7 +5,7 @@ import {leaveYear,requestLeaveCore,leaveTypes} from "./leave";
 import {p9Data} from "./tax";
 import {docFiles} from "./people";
 export async function myEmployee(){if(!me()||!allowed("self.service"))throw new Error("Employee self-service is not available for your account.");
- const e=(await q("SELECT * FROM employees WHERE user_id=? AND archived=0",[me().id]))[0];if(!e)throw new Error("Your sign-in is not linked to an employee record yet. Ask HR to link it (HR > Employees > Edit > Sign-in account).");return e}
+ const e=(await q("SELECT * FROM employees WHERE user_id=? AND archived=0",[me().id]))[0];if(!e)throw new Error("Your sign-in is not linked to an employee record yet. Ask HR to link it (HR & Payroll > Employees > Edit > Sign-in account).");return e}
 export async function myProfile(){const e=await myEmployee();return {id:e.id,emp_no:e.emp_no,full_name:e.full_name,job_title:e.job_title,department:e.department,category:e.category,emp_type:e.emp_type,start_date:e.start_date,end_date:e.end_date,status:e.status,email:e.email,phone:e.phone,id_number:e.id_number,kra_pin:e.kra_pin,nssf_no:e.nssf_no,shif_no:e.shif_no,bank_info:e.bank_info,emergency_name:e.emergency_name,emergency_phone:e.emergency_phone}}
 /** Only approved or paid payroll is shown, never drafts. */
 export async function mySlips(){const e=await myEmployee();return q("SELECT s.*,r.period FROM payslips s JOIN payroll_runs r ON r.id=s.run_id WHERE s.employee_id=? AND r.status IN ('Approved','Paid') ORDER BY r.period DESC",[e.id])}
