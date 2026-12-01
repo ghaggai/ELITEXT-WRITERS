@@ -68,6 +68,16 @@ describe("V3.11 operational cloud upload",()=>{
   expect(order).not.toContain("instructions");
   expect(order).not.toContain("rate_cents");
  });
+ it("imports cloud leads and order headers only after related client and service mappings exist",()=>{
+  expect(cloud).toContain("async function importUnmappedSalesRecords");
+  expect(cloud).toContain("The linked client has not been synchronised to this device yet");
+  expect(cloud).toContain("The linked service has not been synchronised to this device yet");
+  expect(cloud).toContain("manual review is required");
+  expect(cloud).toContain("async function pullChangedSalesRecord");
+  expect(cloud).toContain("The cloud record was deleted. Local data was preserved");
+  expect(cloud).toContain("UPDATE orders SET number=?,client_id=?,title=?,service_id=?,service_name=?,pages=?,deadline=?,priority=?,status=? WHERE id=?");
+  expect(cloud).toContain("UPDATE leads SET number=?,name=?,company=?,email=?,phone=?,whatsapp=?,country=?,source=?,service_id=?,est_value_cents=?,stage=?,owner=?,next_follow_up=?,notes=?,lost_reason=?,client_id=?,updated_at=? WHERE id=?");
+ });
  it("starts operational sync after cloud pairing and after local changes",()=>{
   expect(app).toContain("Cloud.syncOperationalRecords(250)");
   expect(app).toContain("syncCloudRecords()},700)");
