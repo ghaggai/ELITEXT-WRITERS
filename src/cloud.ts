@@ -256,7 +256,7 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
     else result.skipped++;
    }catch(error){result.errors.push({entity:entityType,localId:Number(row.id),message:String((error as Error)?.message||error).slice(0,500)})}
   }
-  const mapped=await q("SELECT t.* FROM "+table+" t JOIN sync_record_map m ON m.local_id=t.id AND m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.sync_state='synced' ORDER BY t.id LIMIT ?",[membership.organization_id,device,entityType,limit]);
+  const mapped=await q("SELECT t.* FROM "+table+" t JOIN sync_record_map m ON m.local_id=t.id AND m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.sync_state='synced' ORDER BY t.id",[membership.organization_id,device,entityType]);
   for(const row of mapped){
    try{
     const updated=await pushChangedOperationalRecord(entityType,row,token);
