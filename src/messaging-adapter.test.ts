@@ -87,6 +87,8 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(brevoWebhook).toContain("BREVO_WEBHOOK_SECRET");
   expect(brevoWebhook).toContain("unsubscribed");
   expect(brevoWebhook).toContain("hardbounce");
+  // Brevo transactional events use underscores (hard_bounce), so names are normalised first.
+  expect(brevoWebhook).toContain('.replace(/_/g, "")');
   expect(brevoWebhook).toContain("provider_status: providerStatus");
   expect(brevoWebhook).toContain('consent_source: "brevo_" + kind');
   expect(dispatch).toContain('tags: ["elitext:" + message.id]');

@@ -21,7 +21,7 @@ describe("V3.11 campaign delivery analytics and safe manual retry",()=>{
  it("allows retry only for confirmed failed records with consent and a bounded attempt count",()=>{
   expect(retry).toContain('message.status!=="failed"');
   expect(retry).toContain("attempt_count||0)>=3");
-  expect(retry).toContain('eq("consent_status","opted_in")');
+  expect(retry).toContain('consent.consent_status!=="opted_in"||consent.opted_out_at');
   expect(retry).toContain('status:"queued"');
   expect(retry).toContain("last_retry_by:authData.user.id");
   expect(ui).toContain('message.status==="failed"?');
