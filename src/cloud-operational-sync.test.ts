@@ -27,7 +27,7 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("const remote=await api");
   expect(cloud).toContain("await saveLocalCloudRecordMap");
   expect(cloud).toContain("sync_state='conflict'");
-  expect(cloud).toContain("No overwrite was attempted.");
+  expect(cloud).toContain("no overwrite was attempted.");
  });
  it("keeps the payload allowlist free of service rates and finance or writer fields",()=>{
   const service=core.match(/service:\[([^\]]+)\]/)?.[1]||"";
