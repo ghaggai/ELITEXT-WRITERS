@@ -78,7 +78,12 @@ function Profile({id}:{id:number}){const {open,bump}=useC();
  const c0=useQ("SELECT c.*,b.billing_name,b.address,b.company,b.tax_id FROM clients c LEFT JOIN client_billing_details b ON b.client_id=c.id WHERE c.id=?",[id])[0];const c=c0&&(A("clients.contact")?c0:{...c0,email:null,phone:null,whatsapp:null,address:null,tax_id:null,billing_name:null});const fin=A("invoices.view");
  const inv=useQ(INV()+" WHERE i.client_id=? AND ?=1 ORDER BY i.id DESC",[id,A("invoices.view")?1:0]);const pays=useQ(PAY()+" WHERE p.client_id=? AND ?=1 ORDER BY p.date DESC",[id,A("payments.view")?1:0]);
  const svc=useQ("SELECT * FROM services WHERE active=1 ORDER BY name");const cr=useQ("SELECT r.*,s.name FROM client_custom_rates r JOIN services s ON s.id=r.service_id WHERE r.client_id=? AND ?=1",[id,A("services.rates")?1:0]);
- const [n,setN]=useState<any>({sid:"",rate:""});if(!c)return null;
+ const [n,setN]=useState<any>({sid:"",rate:""});
+ const canManageInteractions=A("crm.relationships");
+ const interactions=useQ("SELECT id,kind,channel,subject,detail,by_user,created_at FROM client_interactions WHERE client_id=? AND ?=1 ORDER BY created_at DESC,id DESC",[id,canManageInteractions?1:0]);
+ const [ix,setIx]=useState<any>({kind:"Call",channel:"Phone",subject:"",detail:"",nextFollowUp:""});
+ const [ixSaving,setIxSaving]=useState(false);
+ if(!c)return null;
  const live=inv.filter(i=>i.status==="sent"),tot=r2(live.reduce((s,i)=>s+i.total,0)),paid=r2(pays.reduce((s,p)=>s+p.amount,0));
  const out=r2(live.reduce((s,i)=>s+Math.max(0,bl0(i)),0)),done=live.filter(i=>st(i)==="Paid").length;
  const dates=[...inv.map(i=>i.issue_date),...pays.map(p=>p.date)].sort();
@@ -87,6 +92,18 @@ function Profile({id}:{id:number}){const {open,bump}=useC();
  <p className="mut">First transaction: {dates[0]||"-"} · Most recent: {dates[dates.length-1]||"-"} · Onboarded {c.onboarded}</p>{c.notes&&<div className="card">{c.notes}</div>}
  <h3>Invoice history</h3><table>{inv.length>0&&<thead><tr><th>Invoice</th><th>Issued</th><th className="r">Total</th><th>Status</th></tr></thead>}<tbody>{inv.map(i=><tr className="c" key={i.id} onClick={()=>open(<InvoiceDetail id={i.id}/>)}><td>{i.number}</td><td>{i.issue_date}</td><td className="r">{usd(i.total)}</td><td><B s={st(i)}/></td></tr>)}</tbody></table>
  <h3>Payment history</h3><table>{pays.length>0&&<thead><tr><th>Date</th><th>Invoice</th><th>Reference</th><th className="r">Amount</th></tr></thead>}<tbody>{pays.map(p=><tr key={p.id}><td>{p.date}</td><td>{p.inv_no}</td><td>{p.reference}</td><td className="r">{usd(p.amount)}</td></tr>)}</tbody></table>
+ <h3>Client interactions</h3>
+ {canManageInteractions?<><div className="card" style={{marginBottom:12}}>
+ <div className="grid g2">
+ <label>Interaction type<select value={ix.kind} onChange={e=>setIx({...ix,kind:e.target.value})}><option>Call</option><option>Email</option><option>WhatsApp</option><option>Meeting</option><option>Follow-up</option><option>Note</option></select></label>
+ <label>Channel<select value={ix.channel} onChange={e=>setIx({...ix,channel:e.target.value})}><option>Phone</option><option>Email</option><option>WhatsApp</option><option>In person</option><option>Website</option><option>Other</option></select></label>
+ </div>
+ <label>Subject<input value={ix.subject} onChange={e=>setIx({...ix,subject:e.target.value})} placeholder="Brief subject or reason"/></label>
+ <label>Notes<textarea rows={3} value={ix.detail} onChange={e=>setIx({...ix,detail:e.target.value})} placeholder="Record what was discussed or agreed"/></label>
+ <label>Next follow-up date (optional)<input type="date" value={ix.nextFollowUp} onChange={e=>setIx({...ix,nextFollowUp:e.target.value})}/></label>
+ <button className="btn" disabled={ixSaving||!ix.detail.trim()} onClick={async()=>{try{setIxSaving(true);await L.createClientInteraction({clientId:id,kind:ix.kind,channel:ix.channel,subject:ix.subject.trim(),detail:ix.detail.trim(),nextFollowUp:ix.nextFollowUp||undefined});setIx({kind:"Call",channel:"Phone",subject:"",detail:"",nextFollowUp:""});bump();note("Interaction saved. It has been queued for cloud synchronisation.");}catch(e){note(e)}finally{setIxSaving(false)}}}>{ixSaving?"Saving…":"Save interaction"}</button>
+ </div>
+ {interactions.length?<div className="card"><table><thead><tr><th>Date</th><th>Type</th><th>Subject / notes</th><th>Recorded by</th></tr></thead><tbody>{interactions.map(r=><tr key={r.id}><td>{r.created_at}</td><td><b>{r.kind}</b><div className="mut">{r.channel}</div></td><td>{r.subject&&<b>{r.subject}<br/></b>}{r.detail}</td><td>{r.by_user||"—"}</td></tr>)}</tbody></table></div>:<p className="empty">No interactions recorded for this client yet.</p>}</>:<p className="mut">You do not have permission to view or record client interactions.</p>}
  <h3>Negotiated rates (override the catalogue price)</h3>{cr.map(r=><div key={r.service_id} className="row" style={{marginBottom:4}}>{r.name}: <b>{usd(r.rate)}</b><button className="btn s sm" onClick={async()=>{await x("DELETE FROM client_custom_rates WHERE client_id=? AND service_id=?",[id,r.service_id]);bump()}}>Remove</button></div>)}
  <div className="row"><select value={n.sid} onChange={e=>setN({...n,sid:e.target.value})}><option value="">Service…</option>{svc.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><input style={{width:110}} type="number" min="0" step="0.01" placeholder="Rate USD" value={n.rate} onChange={e=>setN({...n,rate:e.target.value})}/><button className="btn sm" onClick={async()=>{if(!n.sid||!(+n.rate>=0)||n.rate==="")return note("Choose a service and rate");await x("INSERT INTO client_custom_rates(client_id,service_id,rate) VALUES(?,?,?) ON CONFLICT(client_id,service_id) DO UPDATE SET rate=excluded.rate",[id,+n.sid,+n.rate]);setN({sid:"",rate:""});bump()}}>Set rate</button></div></>}
 
