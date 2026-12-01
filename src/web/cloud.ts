@@ -42,7 +42,7 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
   elitext_leads:"id,lead_number,name,company,email,phone,whatsapp,country,source,service_id,estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version,updated_at",
   elitext_orders:"id,order_number,client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version,updated_at"
  };
- return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc",token);
+ return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc,id.desc",token);
 }
 export async function webSignOut(session:WebSession){
  try{await request("/auth/v1/logout?scope=local",{method:"POST"},session.accessToken)}catch{/* Clear browser state even when offline. */}
@@ -64,7 +64,7 @@ async function refreshToken(session:WebSession):Promise<string>{
 }
 export async function webCampaignRows(session:WebSession){
  const token=await webToken(session);
- return allRows("/rest/v1/elitext_campaigns?select=id,name,channel,status,subject,whatsapp_template_name,whatsapp_template_language,segment_rules,scheduled_at,created_at&order=created_at.desc",token) as Promise<any[]>;
+ return allRows("/rest/v1/elitext_campaigns?select=id,name,channel,status,subject,whatsapp_template_name,whatsapp_template_language,segment_rules,scheduled_at,created_at&order=created_at.desc,id.desc",token) as Promise<any[]>;
 }
 export async function webCreateCampaign(session:WebSession,input:any){
  const token=await webToken(session);
@@ -79,7 +79,7 @@ export async function webQueueCampaign(session:WebSession,campaignId:string,dryR
 }
 export async function webConsentRows(session:WebSession){
  const token=await webToken(session);
- return allRows("/rest/v1/elitext_contact_consents?select=id,client_id,channel,contact_value,consent_status,consent_source,evidence_reference,consented_at,opted_out_at,updated_at&order=updated_at.desc",token) as Promise<any[]>;
+ return allRows("/rest/v1/elitext_contact_consents?select=id,client_id,channel,contact_value,consent_status,consent_source,evidence_reference,consented_at,opted_out_at,updated_at&order=updated_at.desc,id.desc",token) as Promise<any[]>;
 }
 export async function webSaveConsent(session:WebSession,input:{clientId:string;channel:"email"|"whatsapp";contactValue:string;status:"opted_in"|"opted_out";source:string;evidenceReference?:string}){
  const token=await webToken(session),now=new Date().toISOString();
@@ -95,9 +95,9 @@ export async function webSaveConsent(session:WebSession,input:{clientId:string;c
 export async function webOnboardingRows(session:WebSession){
  const token=await webToken(session);
  const [forms,submissions,documents]=await Promise.all([
-  allRows("/rest/v1/elitext_onboarding_forms?select=id,client_id,status,expires_at,used_at,created_at&order=created_at.desc",token),
-  allRows("/rest/v1/elitext_onboarding_submissions?select=id,form_id,client_id,payload,status,submitted_at,reviewed_at,review_notes&order=submitted_at.desc",token),
-  allRows("/rest/v1/elitext_onboarding_documents?select=id,submission_id,client_id,original_name,content_type,size_bytes,created_at&order=created_at.desc",token)
+  allRows("/rest/v1/elitext_onboarding_forms?select=id,client_id,status,expires_at,used_at,created_at&order=created_at.desc,id.desc",token),
+  allRows("/rest/v1/elitext_onboarding_submissions?select=id,form_id,client_id,payload,status,submitted_at,reviewed_at,review_notes&order=submitted_at.desc,id.desc",token),
+  allRows("/rest/v1/elitext_onboarding_documents?select=id,submission_id,client_id,original_name,content_type,size_bytes,created_at&order=created_at.desc,id.desc",token)
  ]);
  return {forms:forms||[],submissions:submissions||[],documents:documents||[]};
 }
