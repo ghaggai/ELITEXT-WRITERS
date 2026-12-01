@@ -78,8 +78,19 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain("UPDATE orders SET number=?,client_id=?,title=?,service_id=?,service_name=?,pages=?,deadline=?,priority=?,status=? WHERE id=?");
   expect(cloud).toContain("UPDATE leads SET number=?,name=?,company=?,email=?,phone=?,whatsapp=?,country=?,source=?,service_id=?,est_value_cents=?,stage=?,owner=?,next_follow_up=?,notes=?,lost_reason=?,client_id=?,updated_at=? WHERE id=?");
  });
+ it("exposes owner/admin conflict listing and explicit local/cloud resolution",()=>{
+  expect(cloud).toContain("export async function listCloudSyncConflicts");
+  expect(cloud).toContain("export async function resolveCloudSyncConflict");
+  expect(cloud).toContain("Only organisation owners and administrators can resolve sync conflicts");
+  expect(cloud).toContain("First-upload collision");
+  expect(cloud).toContain('choice==="cloud"');
+  expect(cloud).toContain('choice==="local"');
+ });
  it("starts operational sync after cloud pairing and after local changes",()=>{
   expect(app).toContain("Cloud.syncOperationalRecords(250)");
+  expect(app).toContain("function CloudSyncConflicts");
+  expect(app).toContain("Keep local");
+  expect(app).toContain("Use cloud");
   expect(app).toContain("syncCloudRecords()},700)");
  });
 });
