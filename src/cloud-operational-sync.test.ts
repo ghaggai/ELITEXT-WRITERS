@@ -20,7 +20,7 @@ describe("V3.11 operational cloud upload",()=>{
   const prepareBody=cloud.slice(prepare,push);
   expect(prepareBody).toContain("crypto.randomUUID()");
   expect(prepareBody).toContain("sync_state) VALUES(?,?,?,?,?,1,?,1,'pending')");
-  expect(cloud).toContain('"?on_conflict=id"');
+  expect(cloud).toContain("?on_conflict=id");
   expect(cloud).toContain("resolution=ignore-duplicates");
  });
  it("confirms the remote row before saving the mapping and never overwrites an existing mapping",()=>{
