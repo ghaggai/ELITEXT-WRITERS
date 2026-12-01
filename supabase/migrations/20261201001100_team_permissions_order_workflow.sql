@@ -195,7 +195,7 @@ language plpgsql security definer set search_path=public,pg_temp
 as $$
 declare v_old public.elitext_order_workflows; v_new public.elitext_order_workflows;
 begin
- if p_stage not in ('Not Started','Drafting','Editing','Quality Review','Revision','Ready for Delivery','Delivered','Paused') then
+ if p_stage is null or p_stage not in ('Not Started','Drafting','Editing','Quality Review','Revision','Ready for Delivery','Delivered','Paused') then
   raise exception 'Invalid production stage';
  end if;
  if not public.elitext_has_permission(p_organization_id,'orders.update_stage') then
