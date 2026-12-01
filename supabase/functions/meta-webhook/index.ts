@@ -71,15 +71,9 @@ Deno.serve(async (request) => {
         for (const consent of consents || []) {
           const now = new Date().toISOString();
           const { error: updateError } = await admin.from("elitext_contact_consents").update({
-            consent_status: "opted_out", opted_out_at: now, updated_by: null, updated_at: now,
+            consent_status: "opted_out", opted_out_at: now, updated_by: null, updated_at: now,\n            consent_source: "meta_whatsapp_stop", evidence_reference: message.id || null,
           }).eq("id", consent.id);
           if (updateError) return json({ error: "Could not apply WhatsApp opt-out." }, 500);
-          const { error: eventError } = await admin.from("elitext_consent_events").insert({
-            organization_id: consent.organization_id, client_id: consent.client_id, channel: "whatsapp",
-            contact_value: consent.contact_value, event_type: "opted_out", event_source: "meta_whatsapp_stop",
-            evidence_reference: message.id || null, actor_id: null, event_at: now,
-          });
-          if (eventError) return json({ error: "Consent was updated but the audit event could not be saved." }, 500);
           optOuts++;
         }
       }
