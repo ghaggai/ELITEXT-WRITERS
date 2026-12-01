@@ -10,6 +10,7 @@ create table if not exists public.elitext_campaigns (
   body_template text,
   whatsapp_template_name text,
   whatsapp_template_language text not null default 'en',
+  whatsapp_template_components jsonb not null default '[]'::jsonb,
   segment_rules jsonb not null default '{}'::jsonb,
   scheduled_at timestamptz,
   created_by uuid not null references auth.users(id),
