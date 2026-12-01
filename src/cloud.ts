@@ -285,7 +285,7 @@ async function importUnmappedOperationalRecords(entityType:OperationalEntity,tok
  const cloudTable=entityType==="client"?"elitext_clients":"elitext_services";
  const device=await cloudDeviceId();
  for(let offset=0;;offset+=250){
-  const remoteRows=await api("/rest/v1/"+cloudTable+"?select=*&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&order=updated_at.asc,id.asc&limit=250&offset="+offset,{method:"GET"},token) as any[];
+  const remoteRows=await api("/rest/v1/"+cloudTable+"?select=*&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&deleted_at=is.null&order=updated_at.asc,id.asc&limit=250&offset="+offset,{method:"GET"},token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud returned an invalid "+entityType+" list.");
   for(const remote of remoteRows){
    try{
@@ -503,7 +503,9 @@ async function pullChangedSalesRecord(entityType:SalesEntity,row:any,token:strin
  const table=entityType==="lead"?"elitext_leads":"elitext_orders";
  const remoteRows=await api("/rest/v1/"+table+"?select=*&id=eq."+encodeURIComponent(mapping.cloud_id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"GET"},token) as any[];
  if(!Array.isArray(remoteRows)||remoteRows.length!==1)throw new Error("The mapped cloud "+entityType+" could not be found.");
- const remote=remoteRows[0],localPayload=await buildSalesRecordPayload(entityType,row);
+ const remote=remoteRows[0];
+ if(remote.deleted_at){await markOperationalConflict(mapping);throw new Error("The cloud record was deleted. Local data was preserved and needs manual archive review.");}
+ const localPayload=await buildSalesRecordPayload(entityType,row);
  const localFingerprint=await operationalFingerprint(localPayload),remoteVersion=Number(remote.version);
  if(!Number.isSafeInteger(remoteVersion)||remoteVersion<1)throw new Error("The cloud record returned an invalid version.");
  const localChanged=localFingerprint!==mapping.last_synced_fingerprint,remoteChanged=remoteVersion!==mapping.base_remote_version;
