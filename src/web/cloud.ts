@@ -102,3 +102,11 @@ export async function webReviewOnboardingSubmission(session:WebSession,submissio
  if(!Array.isArray(rows)||!rows.length)throw new Error("The submission review could not be saved.");
  return rows[0];
 }
+
+export async function webRevokeOnboardingForm(session:WebSession,formId:string){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_onboarding_forms?id=eq."+encodeURIComponent(formId)+"&status=eq.open",
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"revoked"})},token);
+ if(!Array.isArray(rows)||!rows.length)throw new Error("The link is no longer open or could not be revoked.");
+ return rows[0];
+}
