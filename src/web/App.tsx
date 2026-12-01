@@ -12,7 +12,8 @@ const sections:{id:Section;label:string;table?:"elitext_clients"|"elitext_servic
  {id:"leads",label:"Leads",table:"elitext_leads"},
  {id:"orders",label:"Orders",table:"elitext_orders"},
  {id:"campaigns",label:"Campaigns"},
- {id:"consent",label:"Consent"},\n {id:"onboarding",label:"Onboarding"}
+ {id:"consent",label:"Consent"},
+ {id:"onboarding",label:"Onboarding"}
 ];
 export default function WebApp(){
  const [session,setSession]=useState<WebSession|null>(null);
