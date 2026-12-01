@@ -46,10 +46,17 @@ describe.skipIf(!DatabaseSync)("backup and restore",()=>{
   db.prepare("INSERT INTO writers(id,user_id,full_name,employee_id,classification) VALUES(1,1,'Owner',1,'Employee paid per page')").run();
   db.prepare("INSERT INTO owner_profiles(user_id,employee_id,writer_id) VALUES(1,1,1)").run();
   db.prepare("INSERT INTO owner_distributions(owner_user_id,date,gross_cents,wht_cents,net_cents,ccy,paid_from,reference,recorded_by) VALUES(1,'2026-03-01',10000,1000,9000,'KES','1020','DIV-1','owner')").run();
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,status) VALUES('ORD-V310',1,'Test order',2,'2026-03-15','New')").run();
+  db.prepare("INSERT INTO editorial_workflows(order_id,current_stage,status) VALUES(1,'Proofreader','In review')").run();
+  db.prepare("INSERT INTO editorial_staff_profiles(employee_id,specialisations,services) VALUES(1,'Editing','Proofreading')").run();
+  db.prepare("INSERT INTO client_interactions(client_id,kind,channel,detail) VALUES(1,'Call','Phone','Follow-up')").run();
+  db.prepare("INSERT INTO assignment_direct_costs(order_id,cost_type,amount_usd,description) VALUES(1,'Editing',5,'Proofreading')").run();
   const dump=await dumpAll(a);
+  db.exec("DELETE FROM assignment_direct_costs");db.exec("DELETE FROM client_interactions");db.exec("DELETE FROM editorial_workflows");db.exec("DELETE FROM editorial_staff_profiles");
   db.exec("DELETE FROM owner_distributions");db.exec("DELETE FROM owner_profiles");db.exec("DELETE FROM writers");db.exec("DELETE FROM employees");
   await restoreAll(a,dump);
   expect(cnt(db,"owner_profiles")).toBe(1);expect(cnt(db,"owner_distributions")).toBe(1);
+  expect(cnt(db,"editorial_workflows")).toBe(1);expect(cnt(db,"editorial_staff_profiles")).toBe(1);expect(cnt(db,"client_interactions")).toBe(1);expect(cnt(db,"assignment_direct_costs")).toBe(1);
   expect(db.prepare("SELECT net_cents FROM owner_distributions WHERE reference='DIV-1'").get().net_cents).toBe(9000);
  });
 
