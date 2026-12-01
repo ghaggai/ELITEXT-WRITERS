@@ -36,7 +36,7 @@ describe("V3.11 operational cloud upload",()=>{
   expect(core).not.toContain('"writer_id"');
  });
  it("starts operational sync after cloud pairing and after local changes",()=>{
-  expect(app).toContain("Cloud.syncOperationalRecords(50)");
+  expect(app).toContain("Cloud.syncOperationalRecords(250)");
   expect(app).toContain("syncCloudRecords()},700)");
  });
 });
