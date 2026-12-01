@@ -20,7 +20,7 @@ describe("single-step local and Supabase authentication",()=>{
   expect(provision).toContain("SUPABASE_SERVICE_ROLE_KEY");
   expect(provision).toContain('.in("role",["owner","admin"])');
   expect(provision).toContain("createUser");
-  expect(provision).toContain(String.raw`/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/`);
+  expect(provision).toContain("/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/");
   expect(provision).toContain("updateUserById");
   expect(provision).toContain("elitext_memberships");
  });
