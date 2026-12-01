@@ -32,7 +32,8 @@ describe("V3.11 browser sales workspace",()=>{
   expect(workspace).not.toContain("writer_id");
   expect(workspace).not.toContain("rate_cents");
   expect(workspace).not.toContain("invoice_id");
-  expect(workspace).toContain("exclude writer assignment, internal instructions, writer rates, payroll and invoice values");
+  expect(workspace).toContain("Production assignments identify an organisation member and track workflow stages only");
+  expect(workspace).toContain("Internal instructions, writer compensation, payroll and invoice values remain excluded");
   expect(schema).not.toContain("writer_id");
   expect(schema).not.toContain("writer_rate");
  });
