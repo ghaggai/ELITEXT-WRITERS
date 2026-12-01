@@ -184,3 +184,8 @@ export async function webUpdateService(session:WebSession,id:string,version:numb
  if(!Array.isArray(rows)||rows.length!==1||Number(rows[0].version)!==version+1)throw new Error("This service changed on another device. Refresh and review the latest record before saving.");
  return rows[0];
 }
+
+export async function webCreatePortalInvite(session:WebSession,clientId:string){
+ const token=await webToken(session);
+ return request("/functions/v1/create-client-portal-invite",{method:"POST",body:JSON.stringify({client_id:clientId})},token);
+}
