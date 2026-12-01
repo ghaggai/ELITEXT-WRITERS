@@ -212,9 +212,12 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
  const paired=Object.fromEntries(bindings.map((r:any)=>[r.key,String(r.value)]));
  if(!local||paired.cloud_local_user_id!==String(local.id)||paired.cloud_user_id!==session.user.id||paired.cloud_organization_id!==membership.organization_id)throw new Error("The connected cloud identity is not paired with the currently signed-in local Elitext user and organisation.");
  const token=await accessToken();
+ const device=await cloudDeviceId();
  for(const entityType of ["client","service"] as const){
   const table=entityType==="client"?"clients":"services";
-  const rows=await q("SELECT * FROM "+table+" ORDER BY id LIMIT ?",[limit]);
+  const rows=await q("SELECT t.* FROM "+table+" t WHERE NOT EXISTS (SELECT 1 FROM sync_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.local_id=t.id AND m.sync_state IN('synced','conflict')) ORDER BY t.id LIMIT ?",[membership.organization_id,device,entityType,limit]);
+  const conflicts=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND sync_state='conflict' ORDER BY local_id LIMIT ?",[membership.organization_id,device,entityType,limit]);
+  for(const conflict of conflicts)result.errors.push({entity:entityType,localId:Number(conflict.local_id),message:"This record is marked as a sync conflict and needs review."});
   for(const row of rows){
    try{
     const uploaded=await pushNewOperationalRecord(entityType,row,token);
