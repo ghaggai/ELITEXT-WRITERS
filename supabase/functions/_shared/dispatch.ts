@@ -72,6 +72,7 @@ export async function dispatchQueuedMessage(admin: SupabaseClient, messageId: st
         body: JSON.stringify({
           sender: { name: senderName, email: senderEmail }, to: [{ email: message.recipient }],
           subject: message.subject, htmlContent: message.html_content,
+          tags: ["elitext:" + message.id],
           headers: { "X-Elitext-Message-ID": message.id },
         }),
       });
