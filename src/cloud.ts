@@ -87,8 +87,9 @@ export async function disconnectCloudAccount(){
 
 export async function syncPendingCloudEvents(){
  if(!cloudConnected()||!session||!membership)return {uploaded:0,skipped:true};
- const local=me();const binding=await q("SELECT value FROM sync_metadata WHERE key='cloud_local_user_id'");
- if(!local||!binding[0]||String(local.id)!==String(binding[0].value))throw new Error("The connected cloud identity is not paired with the currently signed-in local Elitext user.");
+ const local=me();const bindings=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
+ const paired=Object.fromEntries(bindings.map((r:any)=>[r.key,String(r.value)]));
+ if(!local||paired.cloud_local_user_id!==String(local.id)||paired.cloud_user_id!==session.user.id||paired.cloud_organization_id!==membership.organization_id)throw new Error("The connected cloud identity is not paired with the currently signed-in local Elitext user and organisation.");
  const rows=await pendingSyncEvents();
  if(!rows.length)return {uploaded:0,skipped:false};
  const token=await accessToken();
