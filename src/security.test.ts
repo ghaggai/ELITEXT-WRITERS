@@ -28,7 +28,7 @@ describe("audit chain",()=>{
  it("edit detected",async()=>{const r=await mk(5);r[2].detail="changed";expect(await verifyChain(r)).toBe(2)});
  it("deletion detected",async()=>{const r=await mk(5);r.splice(1,1);expect(await verifyChain(r)).toBe(1)});
 });
-it("export migrations",()=>{if(process.env.MIG_OUT)fs.writeFileSync(process.env.MIG_OUT,JSON.stringify(MIGRATIONS));expect(MIGRATIONS.map(m=>m.version)).toEqual([3001,3002,3003,3004,3005,3006,3007,3008,3009])});
+it("export migrations",()=>{if(process.env.MIG_OUT)fs.writeFileSync(process.env.MIG_OUT,JSON.stringify(MIGRATIONS));expect(MIGRATIONS.map(m=>m.version)).toEqual([3001,3002,3003,3004,3005,3006,3007,3008,3009,3010])});
 
 describe("phase B permissions",()=>{
  it("secretary can run operations but not see pay",()=>{const s=u("Secretary");for(const k of ["orders.view","orders.edit","orders.assign","orders.status","writers.view"])expect(can(s,k)).toBe(true);for(const k of ["writers.rates","earnings.view","earnings.approve","earnings.pay","writers.edit"])expect(can(s,k)).toBe(false)});
