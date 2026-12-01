@@ -654,7 +654,7 @@ export async function resolveCloudSyncConflict(entityType:CloudEntityType,localI
    ?await pullChangedOperationalRecord(entityType,localRows[0],await accessToken())
    :await pullChangedSalesRecord(entityType,localRows[0],await accessToken());
   if(!pulled)throw new Error("The cloud version could not be applied. The record requires another review.");
- }else{
+ }else if(choice==="local"){
   await xs("UPDATE sync_record_map SET base_remote_version=?,sync_state='synced',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='conflict'",
    [remoteVersion,mapping.organization_id,mapping.device_id,entityType,localId,mapping.cloud_id]);
   const pushed=entityType==="client"||entityType==="service"
@@ -664,7 +664,7 @@ export async function resolveCloudSyncConflict(entityType:CloudEntityType,localI
    const current=await localCloudRecordMap(entityType,localId);
    if(current?.sync_state!=="synced")throw new Error("The local version could not be applied. The record requires another review.");
   }
- }
+ }else{throw new Error("Choose either the local or cloud version.");}
 }
 
 export async function syncPendingCloudEvents(){
