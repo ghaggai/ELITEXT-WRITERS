@@ -53,7 +53,9 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(queueCampaign).toContain("opted_out_at");
   expect(queueCampaign).toContain("idempotency_key");
   expect(queueCampaign).toContain("dry_run");
-  expect(queueCampaign).toContain(".limit(500)");
+  expect(queueCampaign).toContain(".range(offset, offset + pageSize - 1)");
+  expect(queueCampaign).toContain("consentPage");
+  expect(queueCampaign).toContain("queuedCount");
   expect(queueCampaign).toContain("Access-Control-Allow-Origin");
  });
  it("provides browser campaign preview/queue controls and an auditable consent register",()=>{
@@ -63,6 +65,8 @@ describe("V3.11 server-side messaging safety",()=>{
   expect(webConsent).toContain("opted_out");
   expect(webCloud).toContain("webQueueCampaign");
   expect(webCloud).toContain("webSaveConsent");
+  expect(webCloud).toContain("async function allRows");
+  expect(webCloud).toContain("offset="+ "offset");
  });
  it("configures authenticated campaign functions and cron-only scheduled dispatch",()=>{
   expect(config).toContain("[functions.queue-campaign]");
