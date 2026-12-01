@@ -1,13 +1,20 @@
 import React,{useEffect,useState} from "react";
-import {webCampaignRows,webCreateCampaign,webQueueCampaign,type WebSession} from "./cloud";
+import {webCampaignRows,webCreateCampaign,webQueueCampaign,webCampaignMessages,webRetryFailedMessage,type WebSession} from "./cloud";
 
 export default function Campaigns({session}:{session:WebSession}){
  const [items,setItems]=useState<any[]>([]),[loading,setLoading]=useState(false),[saving,setSaving]=useState(false);
  const [error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [selected,setSelected]=useState<any>(null),[messages,setMessages]=useState<any[]>([]),[resultsLoading,setResultsLoading]=useState(false),[retryingId,setRetryingId]=useState("");
  const [form,setForm]=useState<any>({name:"",channel:"email",subject:"",body:"Hello {{name}},",template:"",language:"en",components:"[]",country:"",city:"",clientType:"",status:"",scheduledAt:""});
  const load=async()=>{setLoading(true);setError("");try{setItems(await webCampaignRows(session))}catch(e){setError((e as Error).message)}finally{setLoading(false)}};
  useEffect(()=>{void load()},[session]);
  const set=(key:string,value:string)=>setForm((old:any)=>({...old,[key]:value}));
+ const loadResults=async(item:any)=>{setSelected(item);setResultsLoading(true);setError("");try{setMessages(await webCampaignMessages(session,item.id))}catch(e){setError((e as Error).message)}finally{setResultsLoading(false)}};
+ const retry=async(message:any)=>{if(!window.confirm("Manually retry this confirmed failed message? Consent will be checked again and the message will be queued once."))return;setRetryingId(message.id);setError("");setNotice("");try{await webRetryFailedMessage(session,message.id);setNotice("Message queued for a manual retry.");if(selected)await loadResults(selected)}catch(e){setError((e as Error).message)}finally{setRetryingId("")}};
+ const count=(status:string)=>messages.filter(m=>m.status===status).length;
+ const delivered=messages.filter(m=>["delivered","opened","clicked","read"].includes(String(m.provider_status||"").toLowerCase())).length;
+ const opened=messages.filter(m=>["opened","clicked","read"].includes(String(m.provider_status||"").toLowerCase())).length;
+ const providerFailed=messages.filter(m=>["failed","hard_bounce","soft_bounce","blocked","spam"].includes(String(m.provider_status||"").toLowerCase())).length;
  const create=async(e:React.FormEvent)=>{
   e.preventDefault();setSaving(true);setError("");setNotice("");
   try{
@@ -60,8 +67,15 @@ export default function Campaigns({session}:{session:WebSession}){
   </section>
   {error&&<div className="workspace-alert">{error}</div>}{notice&&<div className="workspace-notice">{notice}</div>}
   <section className="workspace-card"><div className="workspace-heading"><div><h2>Campaigns</h2><p>{items.length} campaign(s) in this organisation</p></div><button className="secondary-action" onClick={load} disabled={loading}>{loading?"Loading…":"Refresh"}</button></div>
-   {loading?<p className="empty">Loading campaigns…</p>:!items.length?<p className="empty">No campaigns created yet.</p>:<div className="campaign-list">{items.map(item=><article className="campaign-row" key={item.id}><div><b>{item.name}</b><p>{item.channel==="email"?"Email":"WhatsApp"} · {item.status} · {item.scheduled_at?new Date(item.scheduled_at).toLocaleString():"Send when queued"}</p><small>{Object.entries(item.segment_rules||{}).map(([k,v])=>k.replaceAll("_"," ")+": "+v).join(" · ")||"All clients with matching consent"}</small></div><div className="campaign-actions"><button className="secondary-action" disabled={saving} onClick={()=>preview(item)}>Preview audience</button><button className="primary-action" disabled={saving||item.status==="paused"||item.status==="completed"} onClick={()=>queue(item)}>Queue campaign</button></div></article>)}</div>}
+   {loading?<p className="empty">Loading campaigns…</p>:!items.length?<p className="empty">No campaigns created yet.</p>:<div className="campaign-list">{items.map(item=><article className="campaign-row" key={item.id}><div><b>{item.name}</b><p>{item.channel==="email"?"Email":"WhatsApp"} · {item.status} · {item.scheduled_at?new Date(item.scheduled_at).toLocaleString():"Send when queued"}</p><small>{Object.entries(item.segment_rules||{}).map(([k,v])=>k.replaceAll("_"," ")+": "+v).join(" · ")||"All clients with matching consent"}</small></div><div className="campaign-actions"><button className="secondary-action" onClick={()=>loadResults(item)}>View results</button><button className="secondary-action" disabled={saving} onClick={()=>preview(item)}>Preview audience</button><button className="primary-action" disabled={saving||item.status==="paused"||item.status==="completed"} onClick={()=>queue(item)}>Queue campaign</button></div></article>)}</div>}
   </section>
+  {selected&&<section className="workspace-card"><div className="workspace-heading"><div><h2>Campaign results: {selected.name}</h2><p>Queue outcomes and provider delivery updates for this campaign.</p></div><div className="campaign-actions"><button className="secondary-action" onClick={()=>loadResults(selected)} disabled={resultsLoading}>{resultsLoading?"Loading…":"Refresh results"}</button><button className="secondary-action" onClick={()=>{setSelected(null);setMessages([])}}>Close</button></div></div>
+   {resultsLoading?<p className="empty">Loading delivery results…</p>:<>
+    <div className="campaign-stats"><div><small>Queued</small><b>{count("queued")}</b></div><div><small>Sending</small><b>{count("sending")}</b></div><div><small>Sent</small><b>{count("sent")}</b></div><div><small>Delivered</small><b>{delivered}</b></div><div><small>Opened / read</small><b>{opened}</b></div><div><small>Failed at provider</small><b>{providerFailed}</b></div><div><small>Unknown</small><b>{count("unknown")}</b></div><div><small>Cancelled</small><b>{count("cancelled")}</b></div></div>
+    {!messages.length?<p className="empty">No messages have been queued for this campaign.</p>:<div className="table-wrap"><table><thead><tr><th>Recipient</th><th>Queue status</th><th>Provider status</th><th>Attempts</th><th>Last activity</th><th>Last error</th><th/></tr></thead><tbody>{messages.map(message=><tr key={message.id}><td>{message.recipient}</td><td>{message.status}</td><td>{message.provider_status||"Awaiting provider update"}</td><td>{message.attempt_count}</td><td>{message.provider_status_at?new Date(message.provider_status_at).toLocaleString():message.sent_at?new Date(message.sent_at).toLocaleString():message.scheduled_at?new Date(message.scheduled_at).toLocaleString():"—"}</td><td>{message.last_error||"—"}</td><td>{message.status==="failed"?<button className="secondary-action" disabled={!!retryingId} onClick={()=>retry(message)}>{retryingId===message.id?"Retrying…":"Retry failed"}</button>:message.status==="unknown"?"Do not retry":"—"}</td></tr>)}</tbody></table></div>}
+   </>}
+   <p className="workspace-footnote">Manual retry is limited to confirmed failed queue records, requires active consent again and is capped at three dispatch attempts. Unknown outcomes, sending messages, sent messages and provider-reported delivery failures are not retried here.</p>
+  </section>}
   <p className="workspace-footnote">Preview does not send or queue anything. Queueing creates messages for the server-side dispatcher. WhatsApp uses approved templates only. Unknown provider outcomes are not retried automatically to avoid duplicate sends.</p>
  </div>;
 }
