@@ -16,7 +16,7 @@ export const NAV_GROUPS:NavGroup[]=[
   {key:"my",label:"My HR",icon:"user",perm:"self.service"}]},
  {key:"work",label:"Sales & Delivery",items:[
   {key:"sales",label:"Sales",icon:"funnel",perm:"sales.view"},
-  {key:"journey",label:"Client Journey",icon:"git-branch",see:can=>can("workflow.view")},
+  {key:"journey",label:"Client Journey",icon:"check",see:can=>can("workflow.view")},
   {key:"clients",label:"Clients",icon:"building",perm:"clients.view"},
   {key:"orders",label:"Orders",icon:"clipboard",perm:["orders.view","portal.writer"]},
   {key:"services",label:"Services & Pricing",icon:"tag",perm:"services.view"}]},
