@@ -188,6 +188,7 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "CREATE INDEX IF NOT EXISTS ix_workflow_events ON workflow_events(entity_type,entity_id,id)",
  ...seed(p=>P3010.includes(p),false)
 ]},{version:3011,name:"V3.9b super user, super employee, owner-writer identity and owner distributions",sql:[
+ "UPDATE roles SET description='Super User / Owner: full access to every department, employee and writer role, finance and owner records' WHERE name='Admin' AND is_admin=1",
  "CREATE TABLE IF NOT EXISTS owner_profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id),employee_id INTEGER NOT NULL UNIQUE REFERENCES employees(id),writer_id INTEGER NOT NULL UNIQUE REFERENCES writers(id),created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS owner_distributions(id INTEGER PRIMARY KEY,owner_user_id INTEGER NOT NULL REFERENCES owner_profiles(user_id),date TEXT NOT NULL,gross_cents INTEGER NOT NULL CHECK(gross_cents>0),wht_cents INTEGER NOT NULL DEFAULT 0 CHECK(wht_cents>=0 AND wht_cents<=gross_cents),net_cents INTEGER NOT NULL CHECK(net_cents>0 AND net_cents=gross_cents-wht_cents),ccy TEXT NOT NULL CHECK(ccy IN('KES','USD')),paid_from TEXT NOT NULL REFERENCES accounts(code),reference TEXT NOT NULL,note TEXT,recorded_by TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS ix_owner_dist_date ON owner_distributions(date,id)",
