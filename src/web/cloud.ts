@@ -260,3 +260,13 @@ export async function webRetryFailedMessage(session:WebSession,messageId:string)
  const token=await webToken(session);
  return request("/functions/v1/retry-failed-message",{method:"POST",body:JSON.stringify({message_id:messageId})},token);
 }
+
+
+/** Read the immutable lifecycle trail for one order in the active organisation. */
+export async function webOrderEvents(session:WebSession,orderId:string){
+ const token=await webToken(session);
+ const path="/rest/v1/elitext_order_events?select=id,event_type,from_status,to_status,order_version,actor_user_id,occurred_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order_id=eq."+encodeURIComponent(orderId)+"&order=occurred_at.desc,id.desc";
+ const rows=await allRows(path,token);
+ if(!Array.isArray(rows))throw new Error("The order history could not be loaded.");
+ return rows;
+}
