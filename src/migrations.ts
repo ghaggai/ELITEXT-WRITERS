@@ -1,4 +1,4 @@
-import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009} from "./security";
+import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009,P3010} from "./security";
 import {WHT_DEFAULT,whtRows} from "./wht";
 import {DEFAULT_PARAMS,paramsToRows} from "./payroll";
 const q=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
@@ -175,4 +175,11 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "CREATE TABLE IF NOT EXISTS order_reviews(id INTEGER PRIMARY KEY,order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),writer_id INTEGER,rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),note TEXT,by_user TEXT,at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS ix_orev_writer ON order_reviews(writer_id)",
  "CREATE INDEX IF NOT EXISTS ix_oev_order ON order_events(order_id,kind)",
- ...seed(p=>P3009.includes(p),true)]}];
+ ...seed(p=>P3009.includes(p),true)]},
+{version:3010,name:"V3.9 connected client journey",sql:[
+ "CREATE TABLE IF NOT EXISTS workflow_state(entity_type TEXT NOT NULL CHECK(entity_type IN ('lead','client')),entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,owner TEXT,updated_at TEXT NOT NULL,PRIMARY KEY(entity_type,entity_id))",
+ "CREATE TABLE IF NOT EXISTS workflow_events(id INTEGER PRIMARY KEY,entity_type TEXT NOT NULL,entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,previous_stage TEXT,detail TEXT,by_user TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS ix_workflow_stage ON workflow_state(stage,updated_at)",
+ "CREATE INDEX IF NOT EXISTS ix_workflow_events ON workflow_events(entity_type,entity_id,id)",
+ ...seed(p=>P3010.includes(p),false)
+]}];
