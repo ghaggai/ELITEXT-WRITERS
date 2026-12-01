@@ -77,3 +77,28 @@ export async function webSaveConsent(session:WebSession,input:{clientId:string;c
  if(!Array.isArray(rows)||!rows.length)throw new Error("The consent record was not saved.");
  return rows[0];
 }
+
+export async function webOnboardingRows(session:WebSession){
+ const token=await webToken(session);
+ const [forms,submissions,documents]=await Promise.all([
+  request("/rest/v1/elitext_onboarding_forms?select=id,client_id,status,expires_at,used_at,created_at&order=created_at.desc&limit=100",{method:"GET"},token),
+  request("/rest/v1/elitext_onboarding_submissions?select=id,form_id,client_id,payload,status,submitted_at,reviewed_at,review_notes&order=submitted_at.desc&limit=100",{method:"GET"},token),
+  request("/rest/v1/elitext_onboarding_documents?select=id,submission_id,client_id,original_name,content_type,size_bytes,created_at&order=created_at.desc&limit=200",{method:"GET"},token)
+ ]);
+ return {forms:forms||[],submissions:submissions||[],documents:documents||[]};
+}
+export async function webCreateOnboardingLink(session:WebSession,clientId:string,expiresInDays:number){
+ const token=await webToken(session);
+ return request("/functions/v1/create-onboarding-link",{method:"POST",body:JSON.stringify({client_id:clientId,expires_in_days:expiresInDays})},token);
+}
+export async function webOnboardingDocumentUrl(session:WebSession,documentId:string){
+ const token=await webToken(session);
+ return request("/functions/v1/onboarding-document",{method:"POST",body:JSON.stringify({document_id:documentId})},token);
+}
+export async function webReviewOnboardingSubmission(session:WebSession,submissionId:string,status:"approved"|"rejected",notes:string){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_onboarding_submissions?id=eq."+encodeURIComponent(submissionId),
+  {method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status,review_notes:notes,reviewed_by:session.user.id,reviewed_at:new Date().toISOString()})},token);
+ if(!Array.isArray(rows)||!rows.length)throw new Error("The submission review could not be saved.");
+ return rows[0];
+}
