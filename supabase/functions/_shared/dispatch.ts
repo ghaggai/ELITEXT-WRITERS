@@ -88,7 +88,7 @@ export async function dispatchQueuedMessage(admin: SupabaseClient, messageId: st
     } else {
       const token = Deno.env.get("META_WHATSAPP_TOKEN");
       const phoneId = Deno.env.get("META_WHATSAPP_PHONE_NUMBER_ID");
-      const version = Deno.env.get("META_GRAPH_API_VERSION") || "v23.0";
+      const version = Deno.env.get("META_GRAPH_API_VERSION") || "v26.0";
       if (!token || !phoneId) throw new Error("Meta WhatsApp server secrets are not configured.");
       if (!/^\+[1-9]\d{7,14}$/.test(message.recipient)) throw new Error("The WhatsApp recipient must use E.164 format.");
       if (!message.whatsapp_template_name) throw new Error("WhatsApp messages must use an approved template.");
