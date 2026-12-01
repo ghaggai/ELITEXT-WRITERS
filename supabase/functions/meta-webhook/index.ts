@@ -79,6 +79,7 @@ Deno.serve(async (request) => {
             contact_value: consent.contact_value, event_type: "opted_out", event_source: "meta_whatsapp_stop",
             evidence_reference: message.id || null, actor_id: null, event_at: now,
           });
+          if (eventError) return json({ error: "Consent was updated but the audit event could not be saved." }, 500);
           optOuts++;
         }
       }
