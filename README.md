@@ -207,3 +207,16 @@ Settings (confirm details, choose which payment options print) > Services (set y
 - Sidebar navigation clears the search box; added Receipt quick action and an audit-trail viewer.
 - PDFs: logos are downscaled (small files, faster previews); "20 pages" pluralisation; consistent layout.
 - App icon source is now a 1024px image so the icon build cannot fail on size.
+
+## V3.9 — Connected client journey
+
+V3.9 adds a Client Journey workspace connecting the existing Sales CRM, client records, orders, invoices and payments.
+
+* CRM stages map to Lead, Quotation and Lost. Lead conversion retains lead history and creates the client record through the existing conversion flow.
+* Existing order statuses map to Order, Assignment, Production, Editing, Quality approval and Delivery.
+* Delivered orders move to Invoice when the linked invoice is missing or remains a draft. Issued invoices move to Payment while a balance remains and to Retention when settled.
+* Each actual stage transition is logged and creates a linked follow-up task. Refreshing an unchanged stage does not create duplicate tasks.
+* The board respects Sales ownership and client-detail visibility. Roles without client-detail access see client codes rather than names.
+* Existing invoice, payment, approval and accounting workflows remain authoritative; workflow reconciliation does not create duplicate financial postings.
+
+Quotation is represented by the existing Sales CRM Proposal and Negotiation stages. A dedicated quotation document builder and external email/WhatsApp notifications are not included in this increment.
