@@ -435,12 +435,16 @@ async function importUnmappedSalesRecords(entityType:SalesEntity,token:string):P
     const existing=await q("SELECT local_id,sync_state,base_remote_version,last_synced_fingerprint FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND cloud_id=?",[membership.organization_id,device,entityType,remote.id]);
     if(existing.length){
      if(existing[0].sync_state==="pending"){
-      const existingLocal=await q("SELECT * FROM "+localTable+" WHERE id=?",[Number(existing[0].local_id)]);
+      const pendingId=Number(existing[0].local_id),baseVersion=Number(existing[0].base_remote_version);
+      const existingLocal=await q("SELECT * FROM "+localTable+" WHERE id=?",[pendingId]);
       if(existingLocal.length){
        const fingerprint=await operationalFingerprint(await buildSalesRecordPayload(entityType,existingLocal[0]));
-       await xs("UPDATE sync_record_map SET last_synced_fingerprint=? WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND sync_state='pending'",[fingerprint,membership.organization_id,device,entityType,Number(existing[0].local_id)]);
-       await saveLocalCloudRecordMap({entityType,localId:Number(existing[0].local_id),cloudId:remote.id,remoteVersion:Number(remote.version),fingerprint});
-       await xs("UPDATE sync_record_map SET base_remote_version=?,sync_state='synced' WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='pending'",[Number(remote.version),membership.organization_id,device,entityType,Number(existing[0].local_id),remote.id]);
+       if(Number(remote.version)!==baseVersion||fingerprint!==existing[0].last_synced_fingerprint){
+        await xs("UPDATE sync_record_map SET sync_state='conflict',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND sync_state='pending'",[membership.organization_id,device,entityType,pendingId]);
+        throw new Error("A partially imported record changed before its cloud mapping was confirmed. It has been marked for review.");
+       }
+       await saveLocalCloudRecordMap({entityType,localId:pendingId,cloudId:remote.id,remoteVersion:baseVersion,fingerprint:existing[0].last_synced_fingerprint});
+       await xs("UPDATE sync_record_map SET sync_state='synced' WHERE organization_id=? AND device_id=? AND entity_type=? AND local_id=? AND cloud_id=? AND sync_state='pending'",[membership.organization_id,device,entityType,pendingId,remote.id]);
       }
      }
      continue;
@@ -544,7 +548,7 @@ async function syncSalesEntity(entityType:SalesEntity,limit:number,token:string,
  if(entityType==="lead")result.leadsDownloaded+=imported.imported;else result.ordersDownloaded+=imported.imported;
  result.errors.push(...imported.errors);
  const table=entityType==="lead"?"leads":"orders",device=await cloudDeviceId();
- const newRows=await q("SELECT t.* FROM "+table+" t WHERE NOT EXISTS (SELECT 1 FROM sync_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.local_id=t.id) ORDER BY t.id LIMIT ?",[membership.organization_id,device,entityType,limit]);
+ const newRows=await q("SELECT t.* FROM "+table+" t WHERE NOT EXISTS (SELECT 1 FROM sync_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=? AND m.local_id=t.id AND m.sync_state IN('synced','conflict')) ORDER BY t.id LIMIT ?",[membership.organization_id,device,entityType,limit]);
  for(const row of newRows){
   try{const ok=await pushNewSalesRecord(entityType,row,token);if(ok){if(entityType==="lead")result.leadsUploaded++;else result.ordersUploaded++}}
   catch(error){result.errors.push({entity:entityType,localId:Number(row.id),message:String((error as Error)?.message||error).slice(0,500)})}
