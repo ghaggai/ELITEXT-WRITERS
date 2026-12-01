@@ -59,7 +59,6 @@ Assignment contribution uses issued invoice revenue, approved/paid writer earnin
 ---
 
 ## Previous release: V3.9b
-
 **V3.9b** (app version 3.9.1) builds on the V3.9 connected client journey. It adds a linked Super User / Owner identity across the employee and writer records, plus a dedicated dividend and owner-pay workflow. Migration 3011 preserves existing business records; make a backup before upgrading.
 
 **The menu**
@@ -228,9 +227,9 @@ Payments page > **Write off invoice** (also **Write off balance** inside any inv
 - Wise, Remitly and M-Pesa badges on invoices, receipts and the payment form.
 - Bug fixes: see CHANGELOG at the bottom.
 
-## Get the installable DMG (current V3.10 process)
-The current build workflow is `.github/workflows/build-macos.yml`. It is manual-dispatch only and creates an **Intel x86_64 DMG**. Open GitHub Actions, choose **Build macOS DMG (Intel x86_64 only)**, then click **Run workflow** when you are ready. The artifact is named `Elitext-Writers-Manager-Intel-x86_64`.
-The older V2 dual-architecture instructions have been retired. Do not use an Apple Silicon build for the 2017 Intel MacBook Pro.
+## Get the installable DMG (Intel only)
+The current workflow is `.github/workflows/build-macos.yml`. It runs only when manually dispatched and builds `x86_64-apple-darwin` on GitHub's `macos-15-intel` runner. In GitHub Actions, choose **Build macOS DMG (Intel x86_64 only)** and click **Run workflow**. Download the `Elitext-Writers-Manager-Intel-x86_64` artifact. No Apple Silicon DMG is produced.
+
 
 Upgrading from v1: your data lives in `~/Library/Application Support/com.dongamarketing.elitext/elitext.db`. Make a backup in v1 first (Settings > Create backup); v2 opens the same database and adds the new settings automatically.
 
