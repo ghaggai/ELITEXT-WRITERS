@@ -69,6 +69,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   const audit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
   expect(audit).toContain("create table if not exists public.elitext_order_events");
   expect(audit).toContain("security definer");
+  expect(audit).toContain("revoke all on function public.elitext_record_order_event() from public, anon, authenticated");
   expect(audit).toContain("after insert or update on public.elitext_orders");
   expect(audit).toContain("auth.uid()");
   expect(audit).toContain("grant select on public.elitext_order_events to authenticated");
