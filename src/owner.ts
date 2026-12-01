@@ -5,7 +5,7 @@ import * as HR from "./hr";
 import * as OPS from "./ops";
 import {balanceOf,toMinor} from "./acct";
 const must=(p:string)=>{if(!allowed(p))throw new Error(`Permission denied (${p}).`)};
-const validDate=(d:any)=>typeof d==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(d)&&!isNaN(Date.parse(d));
+const validDate=(d:any)=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d));
 export async function configureOwnerProfile(f:any){
  must("owner.manage");const u=me();if(!u?.admin)throw new Error("Only the super administrator can configure the owner identity.");
  const name=String(f.full_name||"").trim();if(!name)throw new Error("Enter the owner's full name.");
