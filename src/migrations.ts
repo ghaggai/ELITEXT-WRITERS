@@ -182,7 +182,7 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "UPDATE invoices SET order_id=(SELECT o.id FROM orders o WHERE o.client_id=invoices.client_id AND o.number=invoices.reference LIMIT 1) WHERE order_id IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.client_id=invoices.client_id AND o.number=invoices.reference)",
  "UPDATE orders SET invoice_id=(SELECT i.id FROM invoices i WHERE i.order_id=orders.id LIMIT 1) WHERE invoice_id IS NULL AND EXISTS(SELECT 1 FROM invoices i WHERE i.order_id=orders.id)",
  "CREATE UNIQUE INDEX IF NOT EXISTS ux_invoice_order ON invoices(order_id) WHERE order_id IS NOT NULL",
- "CREATE TABLE IF NOT EXISTS workflow_state(entity_type TEXT NOT NULL CHECK(entity_type IN ('lead','client')),entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,owner TEXT,updated_at TEXT NOT NULL,PRIMARY KEY(entity_type,entity_id))",
+ "CREATE TABLE IF NOT EXISTS workflow_state(entity_type TEXT NOT NULL CHECK(entity_type IN ('lead','client','order')),entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,owner TEXT,updated_at TEXT NOT NULL,PRIMARY KEY(entity_type,entity_id))",
  "CREATE TABLE IF NOT EXISTS workflow_events(id INTEGER PRIMARY KEY,entity_type TEXT NOT NULL,entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,previous_stage TEXT,detail TEXT,by_user TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS ix_workflow_stage ON workflow_state(stage,updated_at)",
  "CREATE INDEX IF NOT EXISTS ix_workflow_events ON workflow_events(entity_type,entity_id,id)",
