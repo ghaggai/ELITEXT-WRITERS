@@ -1,5 +1,25 @@
 -- V14.0 team permissions and order production workflow.
 -- Order instructions, writer compensation, invoices and payroll remain outside this schema.
+drop policy if exists "admins read organisation memberships" on public.elitext_memberships;
+create policy "admins read organisation memberships" on public.elitext_memberships
+ for select to authenticated using (
+  user_id=auth.uid() or exists (
+   select 1 from public.elitext_memberships m
+   where m.organization_id=elitext_memberships.organization_id
+    and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')
+  )
+);
+
+-- Staff see only orders assigned to them unless explicitly granted orders.view_all.
+drop policy if exists elitext_orders_staff_select on public.elitext_orders;
+create policy elitext_orders_staff_select on public.elitext_orders for select to authenticated
+ using (
+  exists(select 1 from public.elitext_order_workflows w
+   where w.organization_id=elitext_orders.organization_id
+    and w.order_id=elitext_orders.id and w.assigned_to=auth.uid())
+  or public.elitext_has_permission(organization_id,'orders.view_all')
+);
+
 create table if not exists public.elitext_member_permissions (
   organization_id uuid not null,
   user_id uuid not null,
