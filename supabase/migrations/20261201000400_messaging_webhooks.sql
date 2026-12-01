@@ -38,4 +38,4 @@ for insert to authenticated with check (actor_id=auth.uid() and exists (
 revoke all on public.elitext_consent_events from anon,authenticated;
 grant select,insert on public.elitext_consent_events to authenticated;
 
-grant all on public.elitext_campaigns,public.elitext_contact_consents,public.elitext_message_queue to service_role;
+grant all on public.elitext_campaigns,public.elitext_contact_consents,public.elitext_message_queue,public.elitext_consent_events to service_role;
