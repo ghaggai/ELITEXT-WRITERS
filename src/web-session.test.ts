@@ -7,7 +7,7 @@ const sample:WebSession={
  accessToken:"access-token",refreshToken:"refresh-token",expiresAt:Math.floor(Date.now()/1000)+3600,
  user:{id:"user-1",email:"owner@example.com"},organizationId:"org-1",role:"owner"
 };
-afterEach(()=>{clearWebSession();vi.unstubAllGlobals();});
+afterEach(()=>{clearWebSession();vi.unstubAllGlobals();vi.unstubAllEnvs();});
 
 describe("browser session persistence",()=>{
  it("stores and restores an active owner session in the current browser tab",async()=>{
@@ -18,6 +18,8 @@ describe("browser session persistence",()=>{
  it("refreshes an expiring session and persists the rotated refresh token",async()=>{
   const expiring={...sample,expiresAt:Math.floor(Date.now()/1000)+10};
   saveWebSession(expiring);
+  vi.stubEnv("VITE_SUPABASE_URL","https://example.supabase.co");
+  vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY","test-publishable-key");
   vi.stubGlobal("fetch",vi.fn().mockResolvedValue({
    ok:true,json:async()=>({access_token:"new-access",refresh_token:"new-refresh",expires_in:3600})
   }));
