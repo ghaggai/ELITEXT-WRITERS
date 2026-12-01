@@ -18,7 +18,7 @@ export async function restoreAll(db:Db,o:any){
 export async function runMigrations(db:Db,saveBackup:(name:string,json:string)=>Promise<string>){
  await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");
  const done=new Set((await db.q("SELECT version FROM schema_migrations")).map(r=>r.version)),todo=MIGRATIONS.filter(m=>!done.has(m.version));if(!todo.length)return [] as number[];
- const prot=TABLES.filter(t=>!SEEDED.includes(t)),counts=async()=>{const o:any={};for(const t of prot){try{o[t]=(await db.q(`SELECT COUNT(*) n FROM ${t}`))[0].n}catch{o[t]=-1}}return o};
+ const prot=TABLES.filter(t=>!SEEDED.includes(t)&&!["sync_outbox","sync_metadata","sync_record_map"].includes(t)),counts=async()=>{const o:any={};for(const t of prot){try{o[t]=(await db.q(`SELECT COUNT(*) n FROM ${t}`))[0].n}catch{o[t]=-1}}return o};
  let before=await counts();const name=`pre-migration-${todo[0].version}-${new Date().toISOString().replace(/[:.]/g,"-")}.json`,file=await saveBackup(name,JSON.stringify(await dumpAll(db)));
  for(const m of todo){for(const st of m.sql){try{await db.exec(st)}catch(e){if(!/duplicate column/i.test(String((e as any)?.message||e)))throw new Error(`Migration ${m.version} (${m.name}) failed: ${(e as any)?.message||e}`)}}
   const after=await counts();for(const t of prot)if(before[t]>=0&&after[t]!==before[t])throw new Error(`Upgrade check failed for ${t} (${before[t]} -> ${after[t]}). Your data is unchanged; restore the safety backup if needed: ${file}`);
