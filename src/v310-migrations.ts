@@ -25,4 +25,12 @@ export const V310_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{versi
 "CREATE TABLE IF NOT EXISTS talent_performance_events(id INTEGER PRIMARY KEY,writer_id INTEGER NOT NULL REFERENCES writers(id),order_id INTEGER REFERENCES orders(id),quality_score REAL,deadline_met INTEGER,notes TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
 "CREATE TABLE IF NOT EXISTS order_service_templates(id INTEGER PRIMARY KEY,service_id INTEGER REFERENCES services(id),name TEXT NOT NULL,instructions TEXT NOT NULL,checklist_json TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
 "CREATE INDEX IF NOT EXISTS ix_talent_availability ON talent_profiles(availability,capacity)"
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'production.view' FROM roles WHERE name IN ('Operations Manager','Supervisor','Editor')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'production.manage' FROM roles WHERE name IN ('Operations Manager','Supervisor','Editor')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'talent.view' FROM roles WHERE name IN ('Operations Manager','HR Officer')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'talent.manage' FROM roles WHERE name='HR Officer'",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'crm.relationships' FROM roles WHERE name IN ('Sales Representative','Sales Manager')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'sales.commissions' FROM roles WHERE name='Sales Manager'",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'analytics.profitability' FROM roles WHERE name IN ('Accountant','Finance Manager')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'crm.relationships' FROM roles WHERE name IN ('Accountant','Finance Manager')"
 ]}];
