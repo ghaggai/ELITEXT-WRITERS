@@ -1,5 +1,6 @@
 import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure,q,xs,me} from "./lib";
 import {cloudRecordPayload,validateCloudId} from "./cloud-sync-core";
+import {authenticateSupabase,refreshSupabaseSession,signOutSupabase,type SharedAuthSession} from "./shared/cloud-auth";
 
 type CloudUser={id:string;email?:string};
 type CloudSession={access_token:string;refresh_token:string;expires_at:number;user:CloudUser};
@@ -33,9 +34,8 @@ async function api(path:string,init:RequestInit={},token?:string){
  }
  return body;
 }
-function applySession(data:any):CloudSession{
- if(!data?.access_token||!data?.refresh_token||!data?.user?.id)throw new Error("Supabase returned an incomplete sign-in session.");
- return {access_token:data.access_token,refresh_token:data.refresh_token,expires_at:Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600)),user:data.user};
+function desktopSession(data:SharedAuthSession):CloudSession{
+ return {access_token:data.accessToken,refresh_token:data.refreshToken,expires_at:data.expiresAt,user:data.user};
 }
 async function accessToken(){
  if(!session)throw new Error("Cloud account is not connected.");
@@ -43,8 +43,8 @@ async function accessToken(){
  if(refreshInFlight)return refreshInFlight;
  refreshInFlight=(async()=>{
   try{
-   const data=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session!.refresh_token})});
-   session=applySession(data);
+   const data=await refreshSupabaseSession(session!.refresh_token,{url:SUPABASE_URL,publishableKey:SUPABASE_KEY});
+   session=desktopSession(data);
    return session.access_token;
   }catch(e){session=null;membership=null;throw new Error("Your cloud session expired. Reconnect your Supabase account. "+(e as Error).message)}
   finally{refreshInFlight=null}
@@ -62,14 +62,10 @@ export async function provisionCloudMemberAccount(email:string,password:string,f
 
 export async function connectCloudAccount(email:string,password:string){
  requireConfig();
- const data=await api("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:email.trim(),password})});
- session=applySession(data);
- try{
-  const rows=await api("/rest/v1/elitext_memberships?select=organization_id,role,active&user_id=eq."+encodeURIComponent(session.user.id)+"&active=eq.true",{method:"GET"},session.access_token) as Membership[];
-  if(!Array.isArray(rows)||rows.length!==1)throw new Error(rows?.length?"This account belongs to multiple organisations. Organisation selection must be configured first.":"Your Supabase account has no active Elitext organisation membership. Ask the organisation owner to provision it.");
-  membership=rows[0];
-  return cloudIdentity();
- }catch(e){session=null;membership=null;throw e}
+ const identity=await authenticateSupabase(email,password,{url:SUPABASE_URL,publishableKey:SUPABASE_KEY});
+ session=desktopSession(identity.session);
+ membership={organization_id:identity.membership.organizationId,role:identity.membership.role,active:true};
+ return cloudIdentity();
 }
 
 
@@ -92,7 +88,7 @@ export async function disconnectCloudAccount(){
  const current=session;
  session=null;membership=null;
  if(current&&cloudConfigured()){
-  try{await api("/auth/v1/logout?scope=local",{method:"POST"},current.access_token)}catch{/* Local session is cleared even if the network is unavailable. */}
+  try{await signOutSupabase(current.access_token,{url:SUPABASE_URL,publishableKey:SUPABASE_KEY})}catch{/* Local session is cleared even if the network is unavailable. */}
  }
 }
 
