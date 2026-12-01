@@ -6,6 +6,7 @@ const clean=(value:unknown,max=500)=>String(value??"").trim().slice(0,max);
 const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern=/^\+[1-9]\d{7,14}$/;
 const allowedTypes:Record<string,string>={"application/pdf":"pdf","image/jpeg":"jpg","image/png":"png","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx"};
+const fileSignatures:Record<string,number[]>={"application/pdf":[0x25,0x50,0x44,0x46,0x2d],"image/jpeg":[0xff,0xd8,0xff],"image/png":[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a],"application/vnd.openxmlformats-officedocument.wordprocessingml.document":[0x50,0x4b,0x03,0x04]};
 const safeName=(name:string)=>clean(name,120).normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\.+/,"")||"document";
 
 Deno.serve(async(request)=>{
@@ -45,6 +46,8 @@ Deno.serve(async(request)=>{
   if(!allowedTypes[item.type])return respond({error:"Only PDF, JPG, PNG and DOCX files are accepted."},400);
   const ext=(item.name.split(".").pop()||"").toLowerCase();
   if(ext!==allowedTypes[item.type])return respond({error:"The document extension does not match its file type."},400);
+  const header=new Uint8Array(await item.slice(0,8).arrayBuffer());
+  if(!fileSignatures[item.type]?.every((byte,index)=>header[index]===byte))return respond({error:"The document contents do not match the declared file type."},400);
  }
  if(total>26214400)return respond({error:"Combined document size cannot exceed 25 MB."},400);
 

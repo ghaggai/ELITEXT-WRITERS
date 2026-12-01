@@ -40,6 +40,8 @@ describe("V3.11 secure client onboarding",()=>{
   expect(submit).toContain("elitext-client-documents");
   expect(submit).toContain("application/pdf");
   expect(submit).toContain("image/png");
+  expect(submit).toContain("item.slice(0,8)");
+  expect(submit).toContain("fileSignatures[item.type]");
   expect(submit).toContain("storage_path");
   expect(submit).not.toContain('.from("elitext_clients").update');
  });
