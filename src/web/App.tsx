@@ -22,7 +22,6 @@ export default function WebApp(){
  const [session,setSession]=useState<WebSession|null>(null);
  const [restoring,setRestoring]=useState(true);
  const [organizationName,setOrganizationName]=useState("Elitext Workspace");
- const [devices,setDevices]=useState<any[]>([]);
  const [deviceStatus,setDeviceStatus]=useState("Checking paired devices…");
  const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [active,setActive]=useState<Section>("clients");
@@ -42,7 +41,6 @@ export default function WebApp(){
     await webTouchDevice(session);
     const rows=await webDeviceRows(session);
     if(active){
-     setDevices(rows);
      const desktop=rows.filter(row=>row.platform==="desktop").sort((a,b)=>Date.parse(b.last_seen_at)-Date.parse(a.last_seen_at))[0];
      setDeviceStatus(desktop?"Desktop last active "+new Date(desktop.last_seen_at).toLocaleString():"No desktop installation has checked in yet");
     }
