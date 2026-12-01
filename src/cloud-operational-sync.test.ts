@@ -51,6 +51,22 @@ describe("V3.11 operational cloud upload",()=>{
   expect(core).toContain('entity==="service"&&field==="active"?Boolean(Number(row[field]))');
   expect(core).not.toContain('"writer_id"');
  });
+ it("syncs leads and order headers with durable IDs and version checks",()=>{
+  expect(cloud).toContain('type SalesEntity="lead"|"order"');
+  expect(cloud).toContain("async function buildSalesRecordPayload");
+  expect(cloud).toContain("async function pushNewSalesRecord");
+  expect(cloud).toContain("async function pushChangedSalesRecord");
+  expect(cloud).toContain('await syncSalesEntity("lead",limit,token,result)');
+  expect(cloud).toContain('await syncSalesEntity("order",limit,token,result)');
+  expect(cloud).toContain("waiting for its client to synchronise first");
+  expect(cloud).toContain("version=eq.");
+ });
+ it("keeps order writer assignment, instructions and compensation out of cloud payloads",()=>{
+  const order=core.match(/order:\\[([^\\]]+)\\]/)?.[1]||"";
+  expect(order).not.toContain("writer_id");
+  expect(order).not.toContain("instructions");
+  expect(order).not.toContain("rate_cents");
+ });
  it("starts operational sync after cloud pairing and after local changes",()=>{
   expect(app).toContain("Cloud.syncOperationalRecords(250)");
   expect(app).toContain("syncCloudRecords()},700)");
