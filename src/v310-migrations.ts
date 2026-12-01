@@ -30,6 +30,7 @@ export const V310_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{versi
 "CREATE INDEX IF NOT EXISTS ix_talent_availability ON talent_profiles(availability,capacity)",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'production.view' FROM roles WHERE name IN ('Operations Manager','Supervisor','Editor')",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'production.manage' FROM roles WHERE name IN ('Operations Manager','Supervisor','Editor')",
+"INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'orders.review' FROM roles WHERE name='Operations Manager'",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'talent.view' FROM roles WHERE name IN ('Operations Manager','HR Officer')",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'talent.manage' FROM roles WHERE name='HR Officer'",
 "INSERT OR IGNORE INTO role_permissions(role_id,perm) SELECT id,'crm.relationships' FROM roles WHERE name IN ('Sales Representative','Sales Manager')",
