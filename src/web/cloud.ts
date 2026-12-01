@@ -1,3 +1,4 @@
+import {authenticateSupabase,refreshSupabaseSession,signOutSupabase} from "../shared/cloud-auth";
 import {clearWebSession,saveWebSession} from "./session-store";
 export type WebSession={accessToken:string;refreshToken:string;expiresAt:number;user:{id:string;email?:string};organizationId:string;role:string};
 const env=(import.meta as any).env||{};
@@ -27,13 +28,9 @@ async function allRows(path:string,token:string,pageSize=500):Promise<any[]>{
  return rows;
 }
 export async function webSignIn(email:string,password:string):Promise<WebSession>{
- const data=await request("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:email.trim(),password})});
- if(!data?.access_token||!data?.refresh_token||!data?.user?.id)throw new Error("The cloud sign-in response was incomplete.");
- const rows=await request("/rest/v1/elitext_memberships?select=organization_id,role,active&user_id=eq."+encodeURIComponent(data.user.id)+"&active=eq.true",{method:"GET"},data.access_token);
- if(!Array.isArray(rows)||rows.length!==1)throw new Error(rows?.length?"This account has more than one organisation. Organisation selection is not available yet.":"This account has no active Elitext organisation membership.");
- const membership=rows[0];
- if(!["owner","admin"].includes(membership.role))throw new Error("Web access is not enabled for staff accounts yet. The first web release is restricted to organisation owners and administrators.");
- const session:WebSession={accessToken:data.access_token,refreshToken:data.refresh_token,expiresAt:Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600)),user:data.user,organizationId:membership.organization_id,role:membership.role};
+ const identity=await authenticateSupabase(email,password,{url:base,publishableKey:key});
+ if(!["owner","admin"].includes(identity.membership.role))throw new Error("Web access is not enabled for staff accounts yet. The first web release is restricted to organisation owners and administrators.");
+ const session:WebSession={accessToken:identity.session.accessToken,refreshToken:identity.session.refreshToken,expiresAt:identity.session.expiresAt,user:identity.session.user,organizationId:identity.membership.organizationId,role:identity.membership.role};
  saveWebSession(session);
  // Registry migration is deployed separately; missing registry must not block login.
  try{await webTouchDevice(session)}catch{/* Browser can still use existing cloud tables while V14.0 migration is pending. */}
@@ -82,7 +79,7 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
  return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc,id.desc",token);
 }
 export async function webSignOut(session:WebSession){
- try{await request("/auth/v1/logout?scope=local",{method:"POST"},session.accessToken)}catch{/* Clear browser state even when offline. */}
+ try{await signOutSupabase(session.accessToken,{url:base,publishableKey:key})}catch{/* Clear browser state even when offline. */}
  clearWebSession();
 }
 
@@ -94,10 +91,9 @@ async function webToken(session:WebSession):Promise<string>{
  return pending;
 }
 async function refreshToken(session:WebSession):Promise<string>{
- const refreshed=await request("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session.refreshToken})});
- if(!refreshed?.access_token||!refreshed?.refresh_token)throw new Error("Your web session expired. Sign in again.");
- session.accessToken=refreshed.access_token;session.refreshToken=refreshed.refresh_token;
- session.expiresAt=Number(refreshed.expires_at||Math.floor(Date.now()/1000)+Number(refreshed.expires_in||3600));
+ const refreshed=await refreshSupabaseSession(session.refreshToken,{url:base,publishableKey:key});
+ session.accessToken=refreshed.accessToken;session.refreshToken=refreshed.refreshToken;
+ session.expiresAt=refreshed.expiresAt;
  saveWebSession(session);
  return session.accessToken;
 }
