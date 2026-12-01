@@ -1,6 +1,6 @@
 # Elitext Writers Manager V3.8c: new interface and navigation
 
-**V3.8c** (app version 3.8.2) redesigns the interface and reorganises the menu. It changes how screens look and where things are found. It does not change the database, calculations, permissions or workflows, so upgrading from V3.8b keeps all data and needs no migration. Back up first anyway.
+**V3.9b** (app version 3.9.1) redesigns the interface and reorganises the menu. It changes how screens look and where things are found. It does not change the database, calculations, permissions or workflows, so upgrading from V3.8b keeps all data and needs no migration. Back up first anyway.
 
 **The menu**
 
@@ -8,12 +8,12 @@
 |---|---|
 | Workspace | Dashboard, Tasks, My HR |
 | Sales & Delivery | Sales, Clients, Orders, Services & Pricing |
-| Finance | Invoices, Payments, Expenses, Suppliers, Accounting |
+| Finance | Invoices, Payments, Expenses, Suppliers, Accounting, Owner's Pay |
 | HR & Payroll | Employees, Writers, Attendance & Leave, Writer Earnings, Payroll |
 | Reports | Billing Reports, Analytics |
 | Administration | Users & Roles, Settings |
 
-Each person sees only the sections their role allows, as before.
+Each person sees only the sections their role allows, as before. The Super User / Owner account has full access and can be linked to employee and writer records without creating a second login.
 
 **Where things moved**
 
@@ -220,3 +220,19 @@ V3.9 adds a Client Journey workspace connecting the existing Sales CRM, client r
 * Existing invoice, payment, approval and accounting workflows remain authoritative; workflow reconciliation does not create duplicate financial postings.
 
 Quotation is represented by the existing Sales CRM Proposal and Negotiation stages. A dedicated quotation document builder and external email/WhatsApp notifications are not included in this increment.
+
+
+## V3.9b — Super User, Super Employee and Owner's Pay
+
+V3.9b extends the connected V3.9 workflow so the business owner can operate as one person in three capacities: system administrator, employee and writer.
+
+* The existing Super User sign-in is linked to one employee record and one writer record. No duplicate login is created.
+* The owner writer profile is classified as **Employee paid per page**. Orders assigned to the owner create normal writer earnings; approved per-page earnings are routed through the employee payroll process.
+* Employee-linked writer earnings cannot be paid through the contractor payment action, preventing a parallel payment route.
+* Payroll accounting excludes earnings already linked to a payslip, preventing the same piecework cost from being posted twice.
+* The Owner's Pay workspace records actual owner withdrawals in KES or USD, including date, cash/bank account, payment reference and notes.
+* Owner distributions post to account **3100 Owner's Drawings** (Equity) against the selected cash/bank account. They are not business expenses and do not reduce operating profit.
+* Owner identity and distribution records are included in database backup and restore.
+* Migration 3011 adds the owner profile and distribution records; application version is 3.9.1.
+
+Owner distributions record money actually withdrawn. They do not calculate distributable profit, corporate tax, or the legal reserves that must be maintained. Confirm those amounts before recording a distribution.
