@@ -20,7 +20,8 @@ describe("write guard",()=>{
   expect(needPerm("INSERT INTO clients(name) VALUES(?)")?.[0]).toBe("clients.edit");expect(needPerm("UPDATE services SET rate=?")?.[0]).toBe("services.edit");
   expect(needPerm("INSERT OR IGNORE INTO business_settings(key,value) VALUES(?,?)")?.[0]).toBe("settings.edit");expect(needPerm("DELETE FROM payments WHERE id=?")?.[0]).toBe("payments.edit");
   expect(needPerm("INSERT INTO write_offs(a) VALUES(?)")?.[0]).toBe("payments.edit");expect(needPerm("UPDATE users SET active=0")?.[0]).toBe("users.manage");
-  expect(needPerm("SELECT * FROM clients")).toBeNull();expect(needPerm("INSERT INTO audit_logs(a) VALUES(?)")).toBeNull();expect(needPerm("INSERT INTO invoice_sequences(key) VALUES(?)")).toBeNull()});
+  expect(needPerm("SELECT * FROM clients")).toBeNull();expect(needPerm("INSERT INTO audit_logs(a) VALUES(?)")).toBeNull();expect(needPerm("INSERT INTO invoice_sequences(key) VALUES(?)")).toBeNull();
+  expect(needPerm("UPDATE editorial_workflows SET current_stage=?")).toContain("portal.writer");expect(needPerm("INSERT INTO client_interactions(client_id) VALUES(?)")).toContain("crm.relationships");expect(needPerm("INSERT INTO client_acquisition_costs(client_id) VALUES(?)")).toContain("analytics.costs.manage");expect(needPerm("INSERT INTO assignment_direct_costs(order_id) VALUES(?)")).toContain("analytics.costs.manage")});
 });
 describe("audit chain",()=>{
  const mk=async(n:number)=>{const rows:any[]=[];let prev=GENESIS;for(let i=0;i<n;i++){const r:any={at:"2026-01-0"+(i+1),username:"admin",action:"a"+i,entity:"client",entity_id:String(i),detail:"d",before_val:"",after_val:""};r.prev_hash=prev;r.hash=await auditHash(prev,r);prev=r.hash;rows.push(r)}return rows};
@@ -28,7 +29,7 @@ describe("audit chain",()=>{
  it("edit detected",async()=>{const r=await mk(5);r[2].detail="changed";expect(await verifyChain(r)).toBe(2)});
  it("deletion detected",async()=>{const r=await mk(5);r.splice(1,1);expect(await verifyChain(r)).toBe(1)});
 });
-it("export migrations",()=>{if(process.env.MIG_OUT)fs.writeFileSync(process.env.MIG_OUT,JSON.stringify(MIGRATIONS));expect(MIGRATIONS.map(m=>m.version)).toEqual([3001,3002,3003,3004,3005,3006,3007,3008,3009,3010,3011])});
+it("export migrations",()=>{if(process.env.MIG_OUT)fs.writeFileSync(process.env.MIG_OUT,JSON.stringify(MIGRATIONS));expect(MIGRATIONS.map(m=>m.version)).toEqual([3001,3002,3003,3004,3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019])});
 
 describe("phase B permissions",()=>{
  it("owner workspace permissions are restricted to administrators",()=>{expect(can(u("Admin"),"owner.view")).toBe(true);expect(can(u("Admin"),"owner.manage")).toBe(true);expect(can(u("Accountant"),"owner.view")).toBe(false);expect(can(u("Accountant"),"owner.manage")).toBe(false)});
@@ -49,6 +50,7 @@ describe("phase D permissions",()=>{
  it("payroll approval and rate changes are admin-only by default",()=>{for(const [n,r] of Object.entries(ROLE_DEFAULTS))if(n!=="Admin"){expect(r.p).not.toContain("payroll.approve");expect(r.p).not.toContain("payroll.config")}});
  it("accountant prepares and pays payroll",()=>{const a=u("Accountant");expect(can(a,"payroll.prepare")).toBe(true);expect(can(a,"payroll.pay")).toBe(true);expect(can(a,"hr.sensitive")).toBe(false)});
  it("operations roles and writers never see HR or payroll",()=>{for(const r of ["Secretary","Operations Manager","Supervisor","Writer"]){expect(can(u(r),"hr.view")).toBe(false);expect(can(u(r),"payroll.view")).toBe(false)}});
+ it("proposal item writes require CRM relationship access",()=>{expect(needPerm("INSERT INTO proposal_items(proposal_id,description) VALUES(?,?)")).toEqual(["crm.relationships"]);expect(needPerm("UPDATE client_proposals SET status=?")).toEqual(["crm.relationships"])});
  it("payroll tables are guarded",()=>{expect(needPerm("UPDATE payroll_params SET value=?")).toEqual(["payroll.config"]);expect(needPerm("INSERT INTO employee_comp(a) VALUES(?)")).toEqual(["hr.salary"])});
 });
 

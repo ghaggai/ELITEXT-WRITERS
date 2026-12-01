@@ -1,5 +1,94 @@
-# Elitext Writers Manager V3.9b
+# Elitext Writers Manager V3.12
 
+**V3.12.0** is the consolidated release of Elitext Writers Manager. It brings the V3.11 desktop, cloud, web workspace, client onboarding, client portal and messaging work into the default `main` branch, incorporates the reviewed fixes from the parallel development branches, and standardises the application version across the frontend, Tauri bundle and Rust package.
+
+Elitext is an offline-first business management application for writing and editorial service businesses. The desktop app uses a local SQLite database and can connect to Supabase for organisation-scoped cloud identity and synchronisation. A separate browser workspace provides controlled access to selected cloud records.
+
+## V3.12 release highlights
+
+- **Unified sign-in:** staff authenticate with their regular Elitext username and password. Where the local user has a provisioned email and matching Supabase Auth account, the same password is used for the cloud sign-in during the same login action. Users without a linked email or when cloud configuration is absent can continue with local access. Cloud access still requires an active organisation membership.
+- **Offline-first desktop:** local SQLite remains the operational database. Supabase sessions and refresh tokens are held in memory, while local sync metadata stores identity mappings rather than credentials.
+- **Cloud and web workspace:** organisation-scoped client, service, lead and order data, with version checks and conflict-aware updates.
+- **Client onboarding and portal:** secure onboarding links, document collection, isolated client portal membership and limited client-facing order progress.
+- **Messaging foundation:** campaign and consent records, queued delivery, provider callbacks, retry auditing and server-side dispatch adapters. Email delivery is designed around Brevo; WhatsApp delivery uses the official WhatsApp integration.
+- **Business operations:** the V3.10 editorial workflow, talent management, client relationship history and financial intelligence remain included.
+- **Consolidated source:** the default `main` branch is the release source of truth. The application, package, Tauri and Rust versions are all **3.12.0**.
+
+## Upgrade and deployment notes
+
+- Application version: **3.12.0**.
+- Latest local SQLite schema migration in this release line: **3019**. Existing databases should be backed up before upgrading.
+- Supabase migrations are in `supabase/migrations/`; apply them to the intended Supabase project before enabling cloud features.
+- Supabase Edge Functions are in `supabase/functions/`. Configure server-side secrets in the Supabase project; never commit service-role keys or local `.env.local` files.
+- Copy `.env.example` to `.env.local` for local development and supply the Supabase project URL and publishable key. The publishable key is intended for client use; service-role keys must remain server-side.
+- The CI workflow validates tests, TypeScript and the production build. The Intel macOS DMG workflow remains manual and is not part of routine validation.
+
+## Current boundaries
+
+- Supabase Auth users and active organisation memberships must be provisioned by an organisation owner before staff can use cloud sync.
+- Local-only mode remains available, but cloud-backed pages and synchronisation require valid Supabase configuration and membership.
+- Electronic signatures are not included in this release.
+- External provider credentials, webhook secrets, WhatsApp templates and Supabase Edge Function secrets must be configured separately. A successful frontend build does not prove those external services are provisioned or operational.
+
+---
+
+## V3.10 additions
+
+### Editorial production and quality
+- Editorial progression: Writer submission → Editor → Proofreader → Quality assurance → Final approval → Delivered.
+- Six-point quality checklist: grammar, formatting, referencing, instructions, originality and completeness.
+- Review scores and reviewer feedback are stored separately from writer productivity metrics.
+- Writer submission automatically opens the editorial queue. Failed checks return work to the writer; resubmission returns it to Editor. All checklist items must pass to advance, and final editorial approval is required before the existing order workflow can approve earnings or deliver to the client.
+- Stage owners can be assigned to reviewers, and the dashboard shows reviewer workload.
+- Client revision requests record reasons, deadlines, billable decisions and completion status.
+- Version metadata and approval history, plus service-specific instruction templates and reusable checklists. Files themselves continue to use the existing order document storage.
+
+### Client relationships
+- Client interaction history for calls, meetings, email, WhatsApp, complaints, referrals and other contact, embedded in Sales.
+- Repeat-client rate and manual client acquisition cost records support retention and CAC reporting.
+- Manual follow-up reminders with due dates, completion status and overdue tracking.
+- Client 360 view with interaction timeline, assignments, authorised invoice/payment history, complaints, revision requests and referrals.
+- Follow-up records with due dates, completion status and an overdue view.
+- Quotation, proposal and agreement metadata records, referral tracking and sales commission recording/approval.
+- Client segments and campaign tables are present but do not yet execute targeted campaigns.
+
+### Talent management
+- Writer specialisations, eligible services, workload capacity, availability and active assignment count.
+- Separate employee profiles for editors and proofreaders.
+- Training records, recruitment pipeline, contractor document and expiry records, performance history and improvement plans.
+- Writer recommendations rank available capacity using specialisation/service match, reviewer ratings and recorded on-time history; recommendations do not auto-assign.
+
+### Financial intelligence
+- Assignment-level contribution analysis by assignment, client and service, plus writer-level analysis for authorised roles.
+- Approved and paid writer earnings are converted from KES to USD using the stored exchange rate on the earnings date.
+- Additional direct costs can be allocated to an assignment for editing, proofreading, payment fees, platform fees and other costs.
+- Missing FX is flagged as incomplete rather than silently treated as zero.
+- Direct-cost allocations are management analytics only and do not post to the general ledger. Record the underlying expense through the normal Finance workflow.
+- Weighted sales-pipeline estimates, issued-invoice collection outlook by due date, upcoming recurring expense schedules, and manually recorded client acquisition cost (CAC) are displayed alongside profitability.
+
+## V3.10 permissions and navigation
+The **Production & Intelligence** section appears only for roles with relevant V3.10 permissions. The Admin / Super User retains full access. Separate permissions cover production, talent, CRM relationships, profitability and direct-cost entry. The client relationship workspace sits inside the existing Sales page. Sales Representatives see only their own clients and interactions; Sales Managers see the full team view.
+
+## V3.10 upgrade and safety
+- App version: **3.10.0**.
+- Schema migration: **3012**.
+- New editorial, talent, CRM and direct-cost tables are included in backup and restore.
+- Existing protected-table row-count checks remain enabled.
+- Create a fresh backup before upgrading a production database.
+
+## V3.10 limitations and next steps
+The V3.10 CRM records interactions and schedules multi-step follow-up reminder tasks, but it does not send email or WhatsApp messages automatically. Proposal/agreement PDF generation and signatures, segmented campaign execution and external email/WhatsApp delivery, referral commission settlement and sales commission payment processing are not yet end-to-end workflows. Pipeline-weighted revenue is estimated from lead stages; scheduled invoice receivables and recurring expenses are shown as an outlook, not a full cash-flow forecast. Customer acquisition cost (CAC) is calculated from manually recorded acquisition spend per distinct acquired client; channel-level attribution is only as complete as the entries staff record.
+
+Assignment contribution uses issued invoice revenue, approved/paid writer earnings converted using the stored KES/USD rate on the earnings date, and explicitly recorded USD editing, proofreading, payment and platform costs. It is a contribution measure, not full net profit; overhead, tax, all payment costs and unallocated direct expenses may remain outside it.
+
+## V3.10 build
+- Intel macOS target only: `x86_64-apple-darwin`.
+- The Intel DMG workflow is manual-dispatch only, runs on GitHub’s `macos-15-intel` runner, and is not run automatically by CI.
+- CI validation runs tests, TypeScript checking and the production web build. No DMG installer is generated by the CI workflow.
+
+---
+
+## Previous release: V3.9b
 **V3.9b** (app version 3.9.1) builds on the V3.9 connected client journey. It adds a linked Super User / Owner identity across the employee and writer records, plus a dedicated dividend and owner-pay workflow. Migration 3011 preserves existing business records; make a backup before upgrading.
 
 **The menu**
@@ -168,14 +257,9 @@ Payments page > **Write off invoice** (also **Write off balance** inside any inv
 - Wise, Remitly and M-Pesa badges on invoices, receipts and the payment form.
 - Bug fixes: see CHANGELOG at the bottom.
 
-## Get the installable DMG (no coding needed)
-The build recipe is in a hidden folder, `.github/workflows/build-macos.yml` (Finder hides dot-folders; Cmd+Shift+. shows them).
-A visible duplicate, `VISIBLE-COPY-build-macos.yml`, is included.
-1. Unzip. On github.com open your repository, **Add file > Upload files**, drag in everything inside the unzipped folder, commit.
-   Confirm `.github/workflows/build-macos.yml` exists; if not, **Add file > Create new file**, name it `.github/workflows/build-macos.yml`, paste the contents of `VISIBLE-COPY-build-macos.yml`, commit.
-2. **Actions > Build macOS DMG (Intel + Apple Silicon) > Run workflow**.
-3. After ~10-15 minutes download the artifacts: `...x86_64-apple-darwin` (Intel, 2017 MacBook Pro) and `...aarch64-apple-darwin` (Apple Silicon). Each is a zip containing the .dmg.
-4. Open the DMG, drag the app into Applications. First launch: right-click > Open (unsigned app). If macOS says it is damaged: `xattr -dr com.apple.quarantine "/Applications/Elitext Writers Manager.app"`.
+## Get the installable DMG (Intel only)
+The current workflow is `.github/workflows/build-macos.yml`. It runs only when manually dispatched and builds `x86_64-apple-darwin` on GitHub's `macos-15-intel` runner. In GitHub Actions, choose **Build macOS DMG (Intel x86_64 only)** and click **Run workflow**. Download the `Elitext-Writers-Manager-Intel-x86_64` artifact. No Apple Silicon DMG is produced.
+
 
 Upgrading from v1: your data lives in `~/Library/Application Support/com.dongamarketing.elitext/elitext.db`. Make a backup in v1 first (Settings > Create backup); v2 opens the same database and adds the new settings automatically.
 

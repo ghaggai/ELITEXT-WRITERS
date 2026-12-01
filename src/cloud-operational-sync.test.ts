@@ -1,0 +1,96 @@
+import {describe,it,expect} from "vitest";
+import fs from "node:fs";
+
+const cloud=fs.readFileSync(new URL("./cloud.ts",import.meta.url),"utf8");
+const core=fs.readFileSync(new URL("./cloud-sync-core.ts",import.meta.url),"utf8");
+const app=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
+
+describe("V3.11 operational cloud upload",()=>{
+ it("keeps client and service master records in their own approved sync entity set",()=>{
+  expect(cloud).toContain('type OperationalEntity="client"|"service"');
+  expect(cloud).toContain('entityType==="client"?"elitext_clients":"elitext_services"');
+  expect(cloud).not.toContain('rest/v1/elitext_payments');
+  expect(cloud).not.toContain('rest/v1/elitext_payroll');
+ });
+ it("persists a pending cloud UUID before attempting the network create",()=>{
+  const prepare=cloud.indexOf("async function prepareOperationalMap");
+  const push=cloud.indexOf("async function pushNewOperationalRecord");
+  expect(prepare).toBeGreaterThan(-1);
+  expect(push).toBeGreaterThan(prepare);
+  const prepareBody=cloud.slice(prepare,push);
+  expect(prepareBody).toContain("crypto.randomUUID()");
+  expect(prepareBody).toContain("sync_state) VALUES(?,?,?,?,?,1,?,1,'pending')");
+  expect(cloud).toContain("?on_conflict=id");
+  expect(cloud).toContain("resolution=ignore-duplicates");
+ });
+ it("confirms the remote row before saving the mapping and never overwrites an existing mapping",()=>{
+  expect(cloud).toContain("const remote=await api");
+  expect(cloud).toContain("await saveLocalCloudRecordMap");
+  expect(cloud).toContain("sync_state='conflict'");
+  expect(cloud).toContain("no overwrite was attempted.");
+ });
+ it("imports unmapped cloud records with durable local mappings and duplicate protection",()=>{
+  expect(cloud).toContain("async function importUnmappedOperationalRecords");
+  expect(cloud).toContain("INSERT INTO sync_record_map(organization_id,device_id,entity_type,local_id,cloud_id,base_remote_version,last_synced_fingerprint,local_version,sync_state)");
+  expect(cloud).toContain("manual linking is required");
+  expect(cloud).toContain("limit=250&offset=");
+ });
+ it("downloads cloud changes only when the local fingerprint is unchanged",()=>{
+  expect(cloud).toContain("async function pullChangedOperationalRecord");
+  expect(cloud).toContain("archived_at:remote.deleted_at,created_at:row.created_at");
+  expect(cloud).toContain("Both this device and the cloud copy changed");
+  expect(cloud).toContain('await xs("BEGIN IMMEDIATE")');
+  expect(cloud).toContain("clientsDownloaded:number;servicesDownloaded:number");
+  expect(cloud).toContain("SET name=?,email=?,phone=?,whatsapp=?,country=?,city=?,type=?,status=?,onboarded=?,notes=?,archived=?,archived_at=? WHERE id=?");
+  expect(cloud).toContain("SET name=?,description=?,category=?,unit=?,active=? WHERE id=?");
+ });
+ it("uses optimistic cloud versions when pushing local edits",()=>{expect(cloud).toContain('method:"PATCH"');expect(cloud).toContain('"&version=eq."+mapping.base_remote_version')});
+ it("keeps the payload allowlist free of service rates and finance or writer fields",()=>{
+  const service=core.match(/service:\[([^\]]+)\]/)?.[1]||"";
+  expect(service).not.toContain("rate");
+  expect(core).toContain('entity==="service"&&field==="active"?Boolean(Number(row[field]))');
+  expect(core).not.toContain('"writer_id"');
+ });
+ it("syncs leads and order headers with durable IDs and version checks",()=>{
+  expect(cloud).toContain('type SalesEntity="lead"|"order"');
+  expect(cloud).toContain("async function buildSalesRecordPayload");
+  expect(cloud).toContain("async function pushNewSalesRecord");
+  expect(cloud).toContain("async function pushChangedSalesRecord");
+  expect(cloud).toContain('await syncSalesEntity("lead",limit,token,result)');
+  expect(cloud).toContain('await syncSalesEntity("order",limit,token,result)');
+  expect(cloud).toContain("waiting for its client to synchronise first");
+  expect(cloud).toContain("version=eq.");
+ });
+ it("keeps order writer assignment, instructions and compensation out of cloud payloads",()=>{
+  const orderStart=core.indexOf("order:[");
+  const order=core.slice(orderStart,core.indexOf("]",orderStart));
+  expect(order).not.toContain("writer_id");
+  expect(order).not.toContain("instructions");
+  expect(order).not.toContain("rate_cents");
+ });
+ it("imports cloud leads and order headers only after related client and service mappings exist",()=>{
+  expect(cloud).toContain("async function importUnmappedSalesRecords");
+  expect(cloud).toContain("The linked client has not been synchronised to this device yet");
+  expect(cloud).toContain("The linked service has not been synchronised to this device yet");
+  expect(cloud).toContain("manual review is required");
+  expect(cloud).toContain("async function pullChangedSalesRecord");
+  expect(cloud).toContain("The cloud record was deleted. Local data was preserved");
+  expect(cloud).toContain("UPDATE orders SET number=?,client_id=?,title=?,service_id=?,service_name=?,pages=?,deadline=?,priority=?,status=? WHERE id=?");
+  expect(cloud).toContain("UPDATE leads SET number=?,name=?,company=?,email=?,phone=?,whatsapp=?,country=?,source=?,service_id=?,est_value_cents=?,stage=?,owner=?,next_follow_up=?,notes=?,lost_reason=?,client_id=?,updated_at=? WHERE id=?");
+ });
+ it("exposes owner/admin conflict listing and explicit local/cloud resolution",()=>{
+  expect(cloud).toContain("export async function listCloudSyncConflicts");
+  expect(cloud).toContain("export async function resolveCloudSyncConflict");
+  expect(cloud).toContain("Only organisation owners and administrators can resolve sync conflicts");
+  expect(cloud).toContain("first-upload collision");
+  expect(cloud).toContain('choice==="cloud"');
+  expect(cloud).toContain('choice==="local"');
+ });
+ it("starts operational sync after cloud pairing and after local changes",()=>{
+  expect(app).toContain("Cloud.syncOperationalRecords(250)");
+  expect(app).toContain("function CloudSyncConflicts");
+  expect(app).toContain("Keep local");
+  expect(app).toContain("Use cloud");
+  expect(app).toContain("syncCloudRecords()},700)");
+ });
+});

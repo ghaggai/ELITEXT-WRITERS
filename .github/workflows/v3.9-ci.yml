@@ -1,10 +1,10 @@
-name: V3.9 validation
+name: V3.10 validation
 
 on:
   push:
-    branches: [v3.9, v3.9b]
+    branches: [v3.9, v3.9b, v3.10]
   pull_request:
-    branches: [main]
+    branches: [main, v3.9b]
 
 permissions:
   contents: read

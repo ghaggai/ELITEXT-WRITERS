@@ -1,0 +1,36 @@
+name: V3.12 validation
+
+on:
+  push:
+    branches: [main, v3.12]
+  pull_request:
+    branches: [main, v3.12]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: TypeScript, tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run test suite
+        run: npm test
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/_shared/dispatch.ts supabase/functions/dispatch-message/index.ts supabase/functions/queue-campaign/index.ts supabase/functions/scheduled-dispatch/index.ts supabase/functions/meta-webhook/index.ts supabase/functions/brevo-webhook/index.ts supabase/functions/create-onboarding-link/index.ts supabase/functions/onboarding-form/index.ts supabase/functions/submit-onboarding/index.ts supabase/functions/onboarding-document/index.ts supabase/functions/create-client-portal-invite/index.ts supabase/functions/client-portal-data/index.ts supabase/functions/retry-failed-message/index.ts
+      - name: Type-check and build
+        run: npm run build

@@ -20,6 +20,9 @@ export const NAV_GROUPS:NavGroup[]=[
   {key:"clients",label:"Clients",icon:"building",perm:"clients.view"},
   {key:"orders",label:"Orders",icon:"clipboard",perm:["orders.view","portal.writer"]},
   {key:"services",label:"Services & Pricing",icon:"tag",perm:"services.view"}]},
+ {key:"production",label:"Production & Quality",items:[
+  {key:"intelligence",label:"Production & Intelligence",icon:"chart",see:can=>can("*")||can("production.view")||can("talent.view")||can("analytics.profitability")},
+ ]},
  {key:"finance",label:"Finance",items:[
   {key:"invoices",label:"Invoices",icon:"file",perm:"invoices.view"},
   {key:"payments",label:"Payments",icon:"card",perm:"payments.view"},

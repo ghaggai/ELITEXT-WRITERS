@@ -1,41 +1,28 @@
-name: Build macOS DMG (Intel + Apple Silicon)
+name: Build macOS DMG (Intel x86_64 only)
 
 on:
-  workflow_dispatch:        # adds the "Run workflow" button in the Actions tab
-  push:
-    tags: ['v*']            # also builds when you create a tag such as v1.0.1
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build ${{ matrix.label }}
-    runs-on: macos-latest   # Apple Silicon runner; the Intel build is cross-compiled
+  build-intel:
+    name: Build Intel x86_64 DMG
+    runs-on: macos-15-intel
     timeout-minutes: 60
-    strategy:
-      fail-fast: false      # if one build fails, the other still finishes
-      matrix:
-        include:
-          - target: x86_64-apple-darwin
-            label: Intel (x86_64)
-          - target: aarch64-apple-darwin
-            label: Apple Silicon (aarch64)
-
     steps:
       - name: Check out code
         uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Set up Rust with both macOS targets
+          cache: npm
+      - name: Set up Rust for Intel macOS
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-apple-darwin,aarch64-apple-darwin
-
+          targets: x86_64-apple-darwin
       - name: Cache Rust build
         uses: actions/cache@v4
         with:
@@ -43,25 +30,27 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: rust-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.toml') }}
-          restore-keys: rust-${{ matrix.target }}-
-
+          key: rust-intel-${{ hashFiles('src-tauri/Cargo.toml') }}
+          restore-keys: rust-intel-
       - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
-
+        run: npm ci --no-audit --no-fund
       - name: Run tests
         run: npm test
-
-      - name: Generate app icons from the Elitext logo
+      - name: Verify Intel architecture
+        run: |
+          test "$(uname -m)" = "x86_64"
+          rustc -vV | grep -q 'host: x86_64-apple-darwin'
+      - name: Generate app icons
         run: npx tauri icon src/assets/app-icon-1024.png
-
-      - name: Build the DMG (${{ matrix.target }})
-        run: npx tauri build --target ${{ matrix.target }} --bundles dmg
-
-      - name: Upload DMG
+      - name: Build Intel DMG
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: npx tauri build --target x86_64-apple-darwin --bundles dmg
+      - name: Upload Intel DMG
         uses: actions/upload-artifact@v4
         with:
-          name: Elitext-Writers-Manager-${{ matrix.target }}
-          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          name: Elitext-Writers-Manager-Intel-x86_64
+          path: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 30

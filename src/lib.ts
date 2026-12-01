@@ -13,7 +13,7 @@ import type {Db} from "./migrate";
 import wiseL from "./assets/pay/wise.png";
 import remL from "./assets/pay/remitly.png";
 import mpeL from "./assets/pay/mpesa.png";
-import {buildInvoice,buildReceipt,buildTable,buildWriteOff,buildPayslip,buildWhtCertificate,buildEarningsStatement,buildP9} from "./pdf";
+import {buildInvoice,buildReceipt,buildTable,buildWriteOff,buildPayslip,buildWhtCertificate,buildEarningsStatement,buildP9,buildProposal,buildAgreement} from "./pdf";
 import {buildXlsx} from "./xlsx";
 import {labelled as labelledRows} from "./money";
 import type {Sheet} from "./xlsx";
@@ -27,6 +27,34 @@ let actor:any=null;let chain:Promise<any>=Promise.resolve();
 export const setActor=(a:any)=>{actor=a};export const me=()=>actor;
 export const allowed=(p:string)=>!!actor&&(actor.admin||actor.perms.has(p));
 export const x=(s:string,a:any[]=[])=>{if(!actor)return Promise.reject(new Error("Not signed in."));const p=needPerm(s);if(p&&!p.includes("*")&&!p.some(allowed))return Promise.reject(new Error(`Permission denied (${p[0]}). Ask the administrator for access.`));return xs(s,a)};
+
+/** Queue an explicit domain event for future authenticated cloud sync. Never enqueue arbitrary SQL. */
+export async function queueSyncEvent(entityType:"client_interaction",entityId:string,payload:Record<string,unknown>){
+ const eventId=crypto.randomUUID();
+ await xs("INSERT INTO sync_outbox(event_id,entity_type,entity_id,payload_json) VALUES(?,?,?,?)",
+  [eventId,entityType,String(entityId),JSON.stringify(payload)]);
+ return eventId;
+}
+export const pendingSyncEvents=()=>q("SELECT event_id,entity_type,entity_id,payload_json,attempt_count,created_at FROM sync_outbox WHERE status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) ORDER BY id LIMIT 100");
+/** Save a client interaction. SQLite migration 3014's AFTER INSERT trigger creates its outbox event in the same database statement. */
+export async function createClientInteraction(input:{clientId:number;kind:string;channel:string;subject:string;detail:string;nextFollowUp?:string}){
+ if(!actor)throw new Error("Not signed in.");
+ const saved=await x("INSERT INTO client_interactions(client_id,kind,channel,subject,detail,by_user) VALUES(?,?,?,?,?,?)",
+  [input.clientId,input.kind,input.channel,input.subject,input.detail,actor.username]);
+ const interactionId=saved.lastInsertId;
+ if(input.nextFollowUp)await x("INSERT INTO client_followups(client_id,due_date,detail,created_by) VALUES(?,?,?,?)",
+  [input.clientId,input.nextFollowUp,input.detail,actor.username]);
+ await audit("create","client_interaction",interactionId,input.kind);
+ return interactionId;
+}
+
+export async function markSyncEventSynced(eventId:string){
+ await xs("UPDATE sync_outbox SET status='synced',synced_at=?,last_error=NULL,next_attempt_at=NULL WHERE event_id=? AND status='pending'",[new Date().toISOString(),eventId]);
+}
+export async function recordSyncEventFailure(eventId:string,error:string){
+ await xs("UPDATE sync_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+' || min(3600,30 * (1 << min(attempt_count,7))) || ' seconds') WHERE event_id=? AND status='pending'",[String(error).slice(0,1000),eventId]);
+}
+
 export const note=(m:any)=>message(String(m?.message||m),{title:"Elitext Writers Manager"});
 export const confirmBox=(m:string)=>ask(m,{title:"Please confirm",kind:"warning"});
 export const audit=(action:string,entity:string,id:any,detail="",before:any=null,after:any=null)=>{
@@ -61,11 +89,11 @@ async function migrate(){await runMigrations(dbAdapter(),async(name,json)=>{
  catch{await note("Elitext will now upgrade your database. First, please choose where to save a safety backup of your current data.");const p=await saveText(name,json,"json");if(!p)throw new Error("Upgrade cancelled: no safety backup was saved. Your data is untouched.");return p}})}
 /* ---------- accounts ---------- */
 export const needsSetup=async()=>!(await q("SELECT 1 FROM users LIMIT 1")).length;
-const mkActor=async(u:any)=>({id:u.id,username:u.username,name:u.full_name,role:u.role,admin:!!u.is_admin,must:!!u.must_change,perms:new Set<string>(u.is_admin?["*"]:(await q("SELECT perm FROM role_permissions WHERE role_id=?",[u.role_id])).map(r=>r.perm))});
-export async function createFirstAdmin(name:string,un:string,pw:string){
+const mkActor=async(u:any)=>({id:u.id,username:u.username,email:u.email||"",name:u.full_name,role:u.role,admin:!!u.is_admin,must:!!u.must_change,perms:new Set<string>(u.is_admin?["*"]:(await q("SELECT perm FROM role_permissions WHERE role_id=?",[u.role_id])).map(r=>r.perm))});
+export async function createFirstAdmin(name:string,un:string,pw:string,email:string=""){
  if(!(await needsSetup()))throw new Error("Setup already completed.");if(!name.trim()||!/^[a-z0-9._-]{3,30}$/i.test(un))throw new Error("Enter your name and a username (3-30 letters, numbers, . _ -).");
- const pp=passwordProblem(pw);if(pp)throw new Error(pp);const h=await hashPw(pw),r=(await q("SELECT id FROM roles WHERE is_admin=1"))[0];
- await xs("INSERT INTO users(username,full_name,role_id,pw_hash,pw_salt,pw_iter) VALUES(?,?,?,?,?,?)",[un.trim(),name.trim(),r.id,h.hash,h.salt,h.iter]);return login(un,pw)}
+ const pp=passwordProblem(pw);if(pp)throw new Error(pp);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("Enter a valid email address.");const h=await hashPw(pw),r=(await q("SELECT id FROM roles WHERE is_admin=1"))[0];
+ await xs("INSERT INTO users(username,full_name,email,role_id,pw_hash,pw_salt,pw_iter) VALUES(?,?,?,?,?,?,?)",[un.trim(),name.trim(),email.trim().toLowerCase()||null,r.id,h.hash,h.salt,h.iter]);return login(un,pw)}
 export async function login(un:string,pw:string){
  const u=(await q("SELECT u.*,r.name role,r.is_admin FROM users u JOIN roles r ON r.id=u.role_id WHERE lower(u.username)=lower(?)",[(un||"").trim()]))[0];
  const rec=(ok:number,why:string,id?:number)=>xs("INSERT INTO login_history(username,user_id,ok,detail) VALUES(?,?,?,?)",[un,id||null,ok,why]);
@@ -76,19 +104,23 @@ export async function login(un:string,pw:string){
  await xs("UPDATE users SET failed=0,locked_until=NULL,last_login=CURRENT_TIMESTAMP WHERE id=?",[u.id]);await rec(1,"signed in",u.id);
  actor=await mkActor(u);await audit("login","user",u.id);return actor}
 export async function logout(){if(actor)await audit("logout","user",actor.id);actor=null}
-export async function changePassword(old:string,nw:string){if(!actor)throw new Error("Not signed in.");const u=(await q("SELECT * FROM users WHERE id=?",[actor.id]))[0];
+export async function validatePasswordChange(old:string,nw:string){
+ if(!actor)throw new Error("Not signed in.");const u=(await q("SELECT * FROM users WHERE id=?",[actor.id]))[0];
  if(!(await verifyPw(old,u.pw_salt,u.pw_iter,u.pw_hash)))throw new Error("Current password is incorrect.");const pp=passwordProblem(nw);if(pp)throw new Error(pp);if(old===nw)throw new Error("Choose a new password different from the current one.");
+}
+export async function changePassword(old:string,nw:string){
+ await validatePasswordChange(old,nw);const u=(await q("SELECT * FROM users WHERE id=?",[actor.id]))[0];
  const h=await hashPw(nw);await xs("UPDATE users SET pw_hash=?,pw_salt=?,pw_iter=?,must_change=0 WHERE id=?",[h.hash,h.salt,h.iter,u.id]);actor.must=false;await audit("change password","user",u.id)}
 export async function resetPassword(id:number,pw:string){const pp=passwordProblem(pw);if(pp)throw new Error(pp);const h=await hashPw(pw);await x("UPDATE users SET pw_hash=?,pw_salt=?,pw_iter=?,must_change=1,failed=0,locked_until=NULL WHERE id=?",[h.hash,h.salt,h.iter,id]);await audit("reset password","user",id)}
 export async function saveUser(f:any,id?:number){
- const name=(f.full_name||"").trim(),un=(f.username||"").trim();if(!name)throw new Error("Full name is required.");if(!f.role_id)throw new Error("Choose a role.");
+ const name=(f.full_name||"").trim(),un=(f.username||"").trim(),email=(f.email||"").trim().toLowerCase()||null;if(!name)throw new Error("Full name is required.");if(!f.role_id)throw new Error("Choose a role.");if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("Enter a valid email address.");if(email&&(await q("SELECT 1 FROM users WHERE lower(email)=lower(?) AND id<>?",[email,id||0])).length)throw new Error("That email is already linked to another local user.");
  if(id){const old=(await q("SELECT u.*,r.is_admin FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?",[id]))[0],nr=(await q("SELECT is_admin FROM roles WHERE id=?",[+f.role_id]))[0];
   if(old.is_admin&&(!nr.is_admin||!+f.active)&&!(await q("SELECT 1 FROM users u JOIN roles r ON r.id=u.role_id WHERE r.is_admin=1 AND u.active=1 AND u.id<>?",[id])).length)throw new Error("At least one active administrator is required.");
   if(id===actor?.id&&!+f.active)throw new Error("You cannot deactivate your own account.");
-  await x("UPDATE users SET full_name=?,role_id=?,active=? WHERE id=?",[name,+f.role_id,+f.active,id]);await audit("update","user",id,old.username,{role_id:old.role_id,active:old.active},{role_id:+f.role_id,active:+f.active});return id}
+  await x("UPDATE users SET full_name=?,email=?,role_id=?,active=? WHERE id=?",[name,email,+f.role_id,+f.active,id]);await audit("update","user",id,old.username,{role_id:old.role_id,active:old.active,email:old.email||null},{role_id:+f.role_id,active:+f.active,email});return id}
  if(!/^[a-z0-9._-]{3,30}$/i.test(un))throw new Error("Username: 3-30 letters, numbers, . _ -");const pp=passwordProblem(f.password);if(pp)throw new Error(pp);
  if((await q("SELECT 1 FROM users WHERE lower(username)=lower(?)",[un])).length)throw new Error("That username is already taken.");
- const h=await hashPw(f.password),r=await x("INSERT INTO users(username,full_name,role_id,pw_hash,pw_salt,pw_iter,must_change) VALUES(?,?,?,?,?,?,1)",[un,name,+f.role_id,h.hash,h.salt,h.iter]);await audit("create","user",r.lastInsertId,un);return r.lastInsertId}
+ const h=await hashPw(f.password),r=await x("INSERT INTO users(username,full_name,email,role_id,pw_hash,pw_salt,pw_iter,must_change) VALUES(?,?,?,?,?,?,?,1)",[un,name,email,+f.role_id,h.hash,h.salt,h.iter]);await audit("create","user",r.lastInsertId,un);return r.lastInsertId}
 export async function saveRolePerms(roleId:number,perms:string[]){const role=(await q("SELECT * FROM roles WHERE id=?",[roleId]))[0];if(!role||role.is_admin)throw new Error("The Admin role always has full access.");
  const before=(await q("SELECT perm FROM role_permissions WHERE role_id=?",[roleId])).map(r=>r.perm);await x("DELETE FROM role_permissions WHERE role_id=?",[roleId]);for(const p of perms)await x("INSERT INTO role_permissions(role_id,perm) VALUES(?,?)",[roleId,p]);await audit("update permissions","role",roleId,role.name,before,perms)}
 export async function addRole(name:string){if(!name.trim())throw new Error("Enter a role name.");const r=await x("INSERT INTO roles(name,description,is_admin,is_system) VALUES(?,?,0,0)",[name.trim(),"Custom role"]);await audit("create","role",r.lastInsertId,name);return r.lastInsertId}
@@ -112,6 +144,8 @@ async function loadImg(url:string,maxW:number):Promise<Img>{const k=url+maxW;con
  const r={d:c.toDataURL("image/png"),w:c.width,h:c.height};cache.set(k,r);return r}
 export const loadImgs=async():Promise<Imgs>=>({elx:await loadImg(elx,420),dng:await loadImg(dng,560),wise:await loadImg(wiseL,420),remitly:await loadImg(remL,420),mpesa:await loadImg(mpeL,420)});
 export const invoicePdf=async(S:any,inv:any,items:any[],snap:any)=>buildInvoice(S,inv,items,snap,await loadImgs());
+export const proposalPdf=async(S:any,p:any,items:any[],snap:any)=>buildProposal(S,p,items,snap,await loadImgs());
+export const agreementPdf=async(S:any,p:any,items:any[],snap:any)=>buildAgreement(S,p,items,snap,await loadImgs());
 export const receiptPdf=async(S:any,r:any,snap:any)=>buildReceipt(S,r,snap,await loadImgs());
 export const writeOffPdf=async(S:any,w:any,snap:any)=>buildWriteOff(S,w,snap,await loadImgs());
 export const payslipPdf=async(S:any,s:any,e:any)=>buildPayslip(S,s,e,await loadImgs());

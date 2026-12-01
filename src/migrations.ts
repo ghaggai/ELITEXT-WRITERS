@@ -1,6 +1,8 @@
 import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009,P3010,P3011} from "./security";
 import {WHT_DEFAULT,whtRows} from "./wht";
 import {DEFAULT_PARAMS,paramsToRows} from "./payroll";
+import {V310_MIGRATIONS} from "./v310-migrations";
+import {V311_MIGRATIONS} from "./v311-migrations";
 const q=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
 const seed=(keep:(p:string)=>boolean,roles:boolean)=>{const o:string[]=[];
  Object.entries(ROLE_DEFAULTS).forEach(([n,r])=>{if(roles)o.push(`INSERT OR IGNORE INTO roles(name,description,is_admin,is_system) VALUES(${q(n)},${q(r.d)},${n==="Admin"?1:0},1)`);
@@ -10,7 +12,8 @@ export const LEDGER_TRIGGERS:{name:string;sql:string}[]=[
  {name:"trg_jl_upd",sql:"CREATE TRIGGER IF NOT EXISTS trg_jl_upd BEFORE UPDATE ON journal_lines BEGIN SELECT RAISE(ABORT,'Journal lines cannot be edited'); END"},
  {name:"trg_jl_del",sql:"CREATE TRIGGER IF NOT EXISTS trg_jl_del BEFORE DELETE ON journal_lines WHEN (SELECT status FROM journal_entries WHERE id=OLD.entry_id)<>'pending' BEGIN SELECT RAISE(ABORT,'Posted journal lines cannot be deleted'); END"},
  {name:"trg_je_del",sql:"CREATE TRIGGER IF NOT EXISTS trg_je_del BEFORE DELETE ON journal_entries WHEN OLD.status<>'pending' BEGIN SELECT RAISE(ABORT,'Posted journal entries cannot be deleted; reverse them instead'); END"},
- {name:"trg_je_upd",sql:"CREATE TRIGGER IF NOT EXISTS trg_je_upd BEFORE UPDATE ON journal_entries WHEN NOT((OLD.status='pending' AND NEW.status='posted') OR (OLD.status='posted' AND NEW.status='reversed')) OR NEW.date<>OLD.date OR NEW.memo IS NOT OLD.memo OR NEW.ccy<>OLD.ccy OR NEW.rate<>OLD.rate OR NEW.source IS NOT OLD.source OR NEW.source_id IS NOT OLD.source_id OR NEW.number<>OLD.number BEGIN SELECT RAISE(ABORT,'Posted journal entries cannot be edited'); END"}];
+ {name:"trg_je_upd",sql:"CREATE TRIGGER IF NOT EXISTS trg_je_upd BEFORE UPDATE ON journal_entries WHEN NOT((OLD.status='pending' AND NEW.status='posted') OR (OLD.status='posted' AND NEW.status='reversed')) OR NEW.date<>OLD.date OR NEW.memo IS NOT OLD.memo OR NEW.ccy<>OLD.ccy OR NEW.rate<>OLD.rate OR NEW.source IS NOT OLD.source OR NEW.source_id IS NOT OLD.source_id OR NEW.number<>OLD.number BEGIN SELECT RAISE(ABORT,'Posted journal entries cannot be edited'); END"},
+];
 export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
 {version:3001,name:"V3 security foundation: users, roles, permissions, login history, tamper-evident audit",sql:[
  "CREATE TABLE IF NOT EXISTS roles(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,description TEXT,is_admin INTEGER NOT NULL DEFAULT 0,is_system INTEGER NOT NULL DEFAULT 0)",
@@ -29,6 +32,7 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "CREATE INDEX IF NOT EXISTS ix_orders_status ON orders(status,deadline)","CREATE INDEX IF NOT EXISTS ix_orders_writer ON orders(writer_id)","CREATE INDEX IF NOT EXISTS ix_events_order ON order_events(order_id)","CREATE INDEX IF NOT EXISTS ix_earn_writer ON writer_earnings(writer_id,status)",
  ...seed(p=>P3002.includes(p),false)]},
 {version:3003,name:"V3 accounting: chart of accounts, exchange rates, immutable double-entry journal",sql:[
+  "CREATE TABLE IF NOT EXISTS client_interactions(id INTEGER PRIMARY KEY,client_id INTEGER NOT NULL REFERENCES clients(id),kind TEXT NOT NULL,channel TEXT NOT NULL,subject TEXT,detail TEXT NOT NULL,by_user TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,code TEXT NOT NULL UNIQUE,name TEXT NOT NULL UNIQUE,type TEXT NOT NULL CHECK(type IN('Asset','Liability','Equity','Revenue','Cost of Sales','Expense')),ccy TEXT CHECK(ccy IN('USD','KES')),is_cash INTEGER NOT NULL DEFAULT 0,system INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1)",
  "CREATE TABLE IF NOT EXISTS exchange_rates(id INTEGER PRIMARY KEY,date TEXT NOT NULL UNIQUE,kes_per_usd REAL NOT NULL CHECK(kes_per_usd>0),note TEXT,created_by TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS journal_entries(id INTEGER PRIMARY KEY,number TEXT NOT NULL UNIQUE,date TEXT NOT NULL,memo TEXT,ccy TEXT NOT NULL CHECK(ccy IN('USD','KES')),rate REAL NOT NULL CHECK(rate>0),source TEXT NOT NULL,source_id TEXT,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','posted','reversed')),reverses_id INTEGER REFERENCES journal_entries(id),created_by INTEGER,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
@@ -197,4 +201,6 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2280','Dividend withholding tax payable','Liability',NULL,0,1)",
  ...seed(p=>P3011.includes(p),false)
 ]}
+,...V310_MIGRATIONS,
+...V311_MIGRATIONS
 ];

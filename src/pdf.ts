@@ -172,3 +172,88 @@ export function buildP9(S:any,d:any,im:Imgs){
   cols.forEach(([t,k,x0])=>doc.text(k==="month"?String(r.month):num(r[k]),k==="month"?x0:x0+19,y+5,k==="month"?undefined:{align:"right"},0));doc.setDrawColor(235,235,235).line(10,y+7,W-10,y+7);y+=7}
  doc.setFont("helvetica","normal").setFontSize(8).setTextColor(100,100,100).text(["All amounts in Kenya shillings (KES). Cash pay (A) is basic salary plus allowances, per-page pay, bonus and overtime. Non-cash benefits and value of quarters are not tracked by this system (zero).","The housing levy and SHIF are deducted before the chargeable pay, as in the payroll calculation. This card mirrors the P9 layout; check it against the current KRA form before filing."],12,y+8,{maxWidth:W-24});
  doc.setDrawColor(150,150,150).line(12,y+28,90,y+28);doc.text("Employer's signature and stamp",12,y+32);foot(doc,S,im);return doc}
+
+
+function proposalSection(doc:jsPDF,title:string,value:string,y:number){
+ if(!value||!String(value).trim())return y;
+ const lines=doc.splitTextToSize(String(value),186),h=7+lines.length*4.2;
+ if(y+h>260){doc.addPage();y=20}
+ doc.setFont("helvetica","bold").setFontSize(10);tc(doc,BL);doc.text(title,12,y);
+ doc.setFont("helvetica","normal").setFontSize(9).setTextColor(55,65,80).text(lines,12,y+5);
+ return y+5+lines.length*4.2+4;
+}
+function proposalItems(doc:jsPDF,items:any[],y:number){
+ const header=()=>{fc(doc,BL);doc.rect(12,y,186,8,"F");doc.setFont("helvetica","bold").setFontSize(8.5).setTextColor(255,255,255);doc.text("Description",15,y+5.5);doc.text("Qty",125,y+5.5,{align:"right"});doc.text("Rate (USD)",148,y+5.5,{align:"right"});doc.text("Disc.",172,y+5.5,{align:"right"});doc.text("Total (USD)",195,y+5.5,{align:"right"});y+=8};
+ header();
+ for(const item of items){
+  const lines=doc.splitTextToSize(String(item.description||""),98),h=Math.max(8,lines.length*4+4);
+  if(y+h>255){doc.addPage();y=20;header()}
+  doc.setFont("helvetica","normal").setFontSize(8.5).setTextColor(35,45,60).text(lines,15,y+5);
+  doc.text(String(item.qty)+" "+String(item.unit||"unit"),125,y+5,{align:"right"});
+  doc.text(usd(item.rate_usd),148,y+5,{align:"right"});
+  doc.text(String(Number(item.discount_pct||0))+"%",172,y+5,{align:"right"});
+  doc.text(usd(item.total_usd),195,y+5,{align:"right"});
+  y+=h;doc.setDrawColor(235,235,235).setLineWidth(.2).line(12,y-1,198,y-1);
+ }
+ return y+3;
+}
+function proposalTotals(doc:jsPDF,p:any,y:number){
+ if(y>245){doc.addPage();y=20}
+ const rows:[string,string,boolean][]=[
+  ["Subtotal",usd(p.subtotal_usd||0),false],
+  ["Discount","-"+usd(p.discount_usd||0),false],
+  ["Tax ("+Number(p.tax_rate||0)+"%)",usd(Math.max(0,(Number(p.subtotal_usd||0)-Number(p.discount_usd||0))*Number(p.tax_rate||0)/100)),false],
+  ["TOTAL (USD)",usd(p.amount_usd||0),true],
+ ];
+ for(const [label,value,bold] of rows){
+  doc.setFont("helvetica",bold?"bold":"normal").setFontSize(bold?11:9);
+  if(bold)tc(doc,BL);else doc.setTextColor(65,75,90);
+  doc.text(label,150,y,{align:"right"});doc.text(value,195,y,{align:"right"});y+=bold?8:5.5;
+ }
+ return y+3;
+}
+export function buildProposal(S:any,p:any,items:any[],snap:any,im:Imgs){
+ const doc=new jsPDF({unit:"mm",format:"a4"});
+ const title=p.kind==="Quotation"?"QUOTATION":"PROPOSAL";
+ const meta:[string,string][]=[["Reference",String(p.reference||"")],["Date",String(p.created_at||today()).slice(0,10)]];
+ if(p.valid_until)meta.push(["Valid until",p.valid_until]);
+ head(doc,S,im,title,meta);
+ let y=billTo(doc,snap,55)+2;
+ doc.setFont("helvetica","bold").setFontSize(15);tc(doc,BL);doc.text(p.title||title,12,y);y+=9;
+ y=proposalSection(doc,"OVERVIEW",p.overview,y);
+ y=proposalSection(doc,"SCOPE OF WORK",p.scope,y);
+ y=proposalSection(doc,"DELIVERABLES",p.deliverables,y);
+ y=proposalSection(doc,"TIMELINE",p.timeline,y);
+ if(items.length){if(y>235){doc.addPage();y=20}doc.setFont("helvetica","bold").setFontSize(10);tc(doc,BL);doc.text("PRICING",12,y);y+=4;y=proposalItems(doc,items,y)}
+ y=proposalTotals(doc,p,y);
+ y=proposalSection(doc,"PAYMENT TERMS",p.payment_terms,y);
+ y=proposalSection(doc,"TERMS AND CONDITIONS",p.terms,y);
+ if(p.valid_until)y=proposalSection(doc,"VALIDITY","This quotation / proposal is valid until "+p.valid_until+".",y);
+ if(y>260){doc.addPage();y=20}
+ doc.setFont("helvetica","bold").setFontSize(9.5);tc(doc,BL);doc.text("We look forward to working with you.",12,y+2);
+ foot(doc,S,im);return doc;
+}
+export function buildAgreement(S:any,p:any,items:any[],snap:any,im:Imgs){
+ const doc=new jsPDF({unit:"mm",format:"a4"});
+ const meta:[string,string][]=[["Agreement",String(p.reference||"")],["Effective",String(p.effective_date||"To be agreed")]];
+ if(p.end_date)meta.push(["End date",p.end_date]);
+ head(doc,S,im,"SERVICE AGREEMENT",meta);
+ let y=billTo(doc,snap,55)+2;
+ doc.setFont("helvetica","bold").setFontSize(15);tc(doc,BL);doc.text(p.title||"Service Agreement",12,y);y+=10;
+ y=proposalSection(doc,"1. PARTIES AND PURPOSE",p.overview||"This agreement records the services to be provided by "+S.business_name+" to the client named above.",y);
+ y=proposalSection(doc,"2. SCOPE OF SERVICES",p.scope,y);
+ y=proposalSection(doc,"3. DELIVERABLES",p.deliverables,y);
+ y=proposalSection(doc,"4. TIMELINE",p.timeline,y);
+ if(items.length){if(y>235){doc.addPage();y=20}doc.setFont("helvetica","bold").setFontSize(10);tc(doc,BL);doc.text("5. FEES AND SERVICES",12,y);y+=4;y=proposalItems(doc,items,y)}
+ y=proposalTotals(doc,p,y);
+ y=proposalSection(doc,"6. PAYMENT TERMS",p.payment_terms,y);
+ y=proposalSection(doc,"7. TERMS AND CONDITIONS",p.terms,y);
+ const term="This agreement takes effect on "+(p.effective_date||"the date of acceptance")+(p.end_date?" and continues until "+p.end_date:" until the services are completed or the agreement is terminated under the terms above")+".";
+ y=proposalSection(doc,"8. TERM",term,y);
+ if(y>225){doc.addPage();y=20}else y+=6;
+ doc.setFont("helvetica","bold").setFontSize(10);tc(doc,BL);doc.text("ACCEPTANCE AND SIGNATURES",12,y);y+=9;
+ const sign=(x:number,label:string)=>{doc.setDrawColor(120,130,145).setLineWidth(.3).line(x,y+22,x+82,y+22);doc.setFont("helvetica","bold").setFontSize(8.5).setTextColor(45,55,70).text(label,x,y+28);doc.setFont("helvetica","normal").setFontSize(8).setTextColor(90,100,115).text("Name: __________________________",x,y+35);doc.text("Date: ___________________________",x,y+42)};
+ sign(12,"For "+S.business_name);sign(112,"For the client");
+ doc.setFont("helvetica","italic").setFontSize(7.5).setTextColor(120,120,120).text("This PDF is a draft until signed by both parties. Electronic signatures are not collected by this system.",12,258,{maxWidth:186});
+ foot(doc,S,im);return doc;
+}

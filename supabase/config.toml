@@ -1,0 +1,37 @@
+project_id = "tcccvqwwpyecnoasoqmg"
+
+[functions.dispatch-message]
+verify_jwt = true
+
+[functions.scheduled-dispatch]
+verify_jwt = false
+
+[functions.queue-campaign]
+verify_jwt = true
+
+[functions.meta-webhook]
+verify_jwt = false
+
+[functions.brevo-webhook]
+verify_jwt = false
+
+[functions.create-onboarding-link]
+verify_jwt = true
+
+[functions.onboarding-form]
+verify_jwt = false
+
+[functions.submit-onboarding]
+verify_jwt = false
+
+[functions.onboarding-document]
+verify_jwt = true
+
+[functions.create-client-portal-invite]
+verify_jwt = true
+
+[functions.client-portal-data]
+verify_jwt = true
+
+[functions.retry-failed-message]
+verify_jwt = true
