@@ -16,6 +16,7 @@ export const NAV_GROUPS:NavGroup[]=[
   {key:"my",label:"My HR",icon:"user",perm:"self.service"}]},
  {key:"work",label:"Sales & Delivery",items:[
   {key:"sales",label:"Sales",icon:"funnel",perm:"sales.view"},
+  {key:"journey",label:"Client Journey",icon:"check",see:can=>can("workflow.view")},
   {key:"clients",label:"Clients",icon:"building",perm:"clients.view"},
   {key:"orders",label:"Orders",icon:"clipboard",perm:["orders.view","portal.writer"]},
   {key:"services",label:"Services & Pricing",icon:"tag",perm:"services.view"}]},
@@ -25,7 +26,8 @@ export const NAV_GROUPS:NavGroup[]=[
   {key:"expenses",label:"Expenses",icon:"receipt",perm:EXPENSES},
   /* Suppliers used to be a tab inside both Accounting and Expenses. Whoever could reach either tab can open it. */
   {key:"suppliers",label:"Suppliers",icon:"truck",see:can=>can("accounting.view")||(EXPENSES.some(can)&&(can("suppliers.view")||can("expenses.configure")))},
-  {key:"accounting",label:"Accounting",icon:"book",perm:"accounting.view"}]},
+  {key:"accounting",label:"Accounting",icon:"book",perm:"accounting.view"},
+  {key:"owner",label:"Owner's Pay",icon:"coins",perm:"owner.view"}]},
  {key:"people",label:"HR & Payroll",items:[
   {key:"hr",label:"Employees",icon:"users",perm:"hr.view"},
   {key:"writers",label:"Writers",icon:"pen",perm:"writers.view"},

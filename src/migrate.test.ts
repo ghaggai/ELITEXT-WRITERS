@@ -17,9 +17,9 @@ describe.skipIf(!DatabaseSync)("database upgrade safety",()=>{
  it("REPRODUCES THE REPORTED BUG: upgrade applied but not recorded (accounts 33 -> 34) now completes",async()=>{const {db,a}=mk();v21(db);
   db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");applyAll(db,3004);for(const v of [3001,3002,3003,3004])db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${v},'x')`);
   applyAll(db,3005);const accountsBefore=cnt(db,"accounts");expect(accountsBefore).toBe(34);
-  expect(await runMigrations(a,save)).toEqual([3005,3006,3007,3008,3009]);expect(cnt(db,"accounts")).toBe(37);expect(cnt(db,"clients")).toBe(2)});
+  expect(await runMigrations(a,save)).toEqual([3005,3006,3007,3008,3009,3010,3011]);expect(cnt(db,"accounts")).toBe(39);expect(cnt(db,"clients")).toBe(2)});
  it("also completes when nothing past 3003 was recorded (the V3.3 retry state)",async()=>{const {db,a}=mk();v21(db);db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");applyAll(db,3004);for(const v of [3001,3002,3003])db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${v},'x')`);
-  expect(await runMigrations(a,save)).toEqual([3004,3005,3006,3007,3008,3009])});
+  expect(await runMigrations(a,save)).toEqual([3004,3005,3006,3007,3008,3009,3010,3011])});
  it("a crash half-way through a migration is repaired on the next start",async()=>{const {db,a}=mk();v21(db);let n=0;const flaky:Db={...a,exec:async s=>{if(/CREATE TABLE IF NOT EXISTS employee_comp/.test(s)&&n++===0)throw new Error("disk full");return a.exec(s)}};
   await expect(runMigrations(flaky,save)).rejects.toThrow(/disk full/);expect(cnt(db,"clients")).toBe(2);expect((await runMigrations(a,save)).includes(3004)).toBe(true);expect(cnt(db,"schema_migrations")).toBe(MIGRATIONS.length)});
  it("the safety check still catches REAL data loss",async()=>{const {db,a}=mk();v21(db);const bad:Db={...a,exec:async s=>{await a.exec(s);if(/CREATE TABLE IF NOT EXISTS roles/.test(s))db.exec("DELETE FROM write_offs")}};
@@ -37,4 +37,20 @@ describe.skipIf(!DatabaseSync)("backup and restore",()=>{
  it("a failing restore puts the existing data back",async()=>{const {db,a}=mk();v21(db);await runMigrations(a,save);const bad=await dumpAll(a);bad.payments=[{id:99,client_id:1,invoice_id:12345,amount:5,date:"2026-01-01"}];
   await expect(restoreAll(a,bad)).rejects.toThrow(/existing data was put back/);expect(cnt(db,"clients")).toBe(2);expect(cnt(db,"invoices")).toBe(2);expect(cnt(db,"payments")).toBe(1);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5)});
  it("rejects files that are not Elitext backups",async()=>{const {a}=mk();await expect(restoreAll(a,{app:"other"})).rejects.toThrow(/not an Elitext/);await expect(restoreAll(a,{app:"elitext",clients:[]})).rejects.toThrow(/incomplete/)});
+
+ it("backs up and restores the owner identity and dividend history",async()=>{
+  const {db,a}=mk();v21(db);await runMigrations(a,save);
+  const role=db.prepare("SELECT id FROM roles WHERE name='Admin'").get().id;
+  db.prepare("INSERT INTO users(id,username,full_name,role_id,pw_hash,pw_salt,pw_iter) VALUES(1,'owner','Owner',?,'hash','salt',1000)").run(role);
+  db.prepare("INSERT INTO employees(id,emp_no,full_name,start_date,category,user_id) VALUES(1,'EMP-1','Owner','2024-12-01','Writer (employee)',1)").run();
+  db.prepare("INSERT INTO writers(id,user_id,full_name,employee_id,classification) VALUES(1,1,'Owner',1,'Employee paid per page')").run();
+  db.prepare("INSERT INTO owner_profiles(user_id,employee_id,writer_id) VALUES(1,1,1)").run();
+  db.prepare("INSERT INTO owner_distributions(owner_user_id,date,gross_cents,wht_cents,net_cents,ccy,paid_from,reference,recorded_by) VALUES(1,'2026-03-01',10000,1000,9000,'KES','1020','DIV-1','owner')").run();
+  const dump=await dumpAll(a);
+  db.exec("DELETE FROM owner_distributions");db.exec("DELETE FROM owner_profiles");db.exec("DELETE FROM writers");db.exec("DELETE FROM employees");
+  await restoreAll(a,dump);
+  expect(cnt(db,"owner_profiles")).toBe(1);expect(cnt(db,"owner_distributions")).toBe(1);
+  expect(db.prepare("SELECT net_cents FROM owner_distributions WHERE reference='DIV-1'").get().net_cents).toBe(9000);
+ });
+
 });

@@ -1,4 +1,4 @@
-import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009} from "./security";
+import {ROLE_DEFAULTS,P3002,P3003,P3004,P3005,P3006,P3007,P3008,P3009,P3010,P3011} from "./security";
 import {WHT_DEFAULT,whtRows} from "./wht";
 import {DEFAULT_PARAMS,paramsToRows} from "./payroll";
 const q=(s:string)=>"'"+s.replace(/'/g,"''")+"'";
@@ -175,4 +175,26 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "CREATE TABLE IF NOT EXISTS order_reviews(id INTEGER PRIMARY KEY,order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),writer_id INTEGER,rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),note TEXT,by_user TEXT,at TEXT DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS ix_orev_writer ON order_reviews(writer_id)",
  "CREATE INDEX IF NOT EXISTS ix_oev_order ON order_events(order_id,kind)",
- ...seed(p=>P3009.includes(p),true)]}];
+ ...seed(p=>P3009.includes(p),true)]},
+{version:3010,name:"V3.9 connected client journey",sql:[
+ "ALTER TABLE invoices ADD COLUMN order_id INTEGER REFERENCES orders(id)",
+ "UPDATE invoices SET order_id=(SELECT o.id FROM orders o WHERE o.invoice_id=invoices.id LIMIT 1) WHERE order_id IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.invoice_id=invoices.id)",
+ "UPDATE invoices SET order_id=(SELECT o.id FROM orders o WHERE o.client_id=invoices.client_id AND o.number=invoices.reference LIMIT 1) WHERE order_id IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.client_id=invoices.client_id AND o.number=invoices.reference)",
+ "UPDATE orders SET invoice_id=(SELECT i.id FROM invoices i WHERE i.order_id=orders.id LIMIT 1) WHERE invoice_id IS NULL AND EXISTS(SELECT 1 FROM invoices i WHERE i.order_id=orders.id)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS ux_invoice_order ON invoices(order_id) WHERE order_id IS NOT NULL",
+ "CREATE TABLE IF NOT EXISTS workflow_state(entity_type TEXT NOT NULL CHECK(entity_type IN ('lead','client','order')),entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,owner TEXT,updated_at TEXT NOT NULL,PRIMARY KEY(entity_type,entity_id))",
+ "CREATE TABLE IF NOT EXISTS workflow_events(id INTEGER PRIMARY KEY,entity_type TEXT NOT NULL,entity_id INTEGER NOT NULL,client_id INTEGER,stage TEXT NOT NULL,previous_stage TEXT,detail TEXT,by_user TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS ix_workflow_stage ON workflow_state(stage,updated_at)",
+ "CREATE INDEX IF NOT EXISTS ix_workflow_events ON workflow_events(entity_type,entity_id,id)",
+ ...seed(p=>P3010.includes(p),false)
+]},{version:3011,name:"V3.9b super user, super employee, owner-writer identity and owner distributions",sql:[
+ "UPDATE roles SET description='Super User / Owner: full access to every department, employee and writer role, finance and owner records' WHERE name='Admin' AND is_admin=1",
+ "CREATE TABLE IF NOT EXISTS owner_profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id),employee_id INTEGER NOT NULL UNIQUE REFERENCES employees(id),writer_id INTEGER NOT NULL UNIQUE REFERENCES writers(id),created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS owner_distributions(id INTEGER PRIMARY KEY,owner_user_id INTEGER NOT NULL REFERENCES owner_profiles(user_id),date TEXT NOT NULL,gross_cents INTEGER NOT NULL CHECK(gross_cents>0),wht_cents INTEGER NOT NULL DEFAULT 0 CHECK(wht_cents>=0 AND wht_cents<=gross_cents),net_cents INTEGER NOT NULL CHECK(net_cents>0 AND net_cents=gross_cents-wht_cents),ccy TEXT NOT NULL CHECK(ccy IN('KES','USD')),paid_from TEXT NOT NULL REFERENCES accounts(code),reference TEXT NOT NULL,note TEXT,recorded_by TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS ix_owner_dist_date ON owner_distributions(date,id)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS ux_owner_dist_ref ON owner_distributions(paid_from,reference)",
+ "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('3210','Dividends distributed','Equity',NULL,0,1)",
+ "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2280','Dividend withholding tax payable','Liability',NULL,0,1)",
+ ...seed(p=>P3011.includes(p),false)
+]}
+];
