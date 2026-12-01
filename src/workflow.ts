@@ -3,7 +3,7 @@ import {today,addDays} from "./calc";
 export const JOURNEY_STAGES=["Lead","Quotation","Onboarding","Order","Assignment","Production","Editing","Quality approval","Delivery","Invoice","Payment","Retention","Lost","Cancelled"] as const;
 type Stage=typeof JOURNEY_STAGES[number];
 type Kind="lead"|"client"|"order";
-const leadStage=(s:string):Stage=>s==="Lost"?"Lost":(["Proposal","Negotiation"].includes(s)?"Quotation":"Lead");
+const leadStage=(s:string):Stage=>s==="Lost"?"Lost":s==="Won"?"Onboarding":(["Proposal","Negotiation"].includes(s)?"Quotation":"Lead");
 const orderStage=(s:string):Stage=>({"New":"Order","Assigned":"Assignment","In progress":"Production","Submitted":"Editing","Revision requested":"Production","Approved":"Quality approval","Delivered":"Delivery","Cancelled":"Cancelled"}[s] as Stage)||"Order";
 const TASK:Partial<Record<Stage,{title:string;description:string;priority:string;days:number}>>={
  Lead:{title:"Qualify lead",description:"Review the enquiry and record the next follow-up in Sales.",priority:"High",days:1},
@@ -25,7 +25,7 @@ async function transition(kind:Kind,id:number,clientId:number|null,stage:Stage,d
  const old=(await q("SELECT stage FROM workflow_state WHERE entity_type=? AND entity_id=?",[kind,id]))[0]?.stage;
  if(old===stage)return;
  if(old&&TASK[old])await x("UPDATE tasks SET status='Done',done_at=? WHERE title=? AND link_type=? AND link_ref=? AND status IN ('Open','In progress')",[new Date().toISOString(),TASK[old]!.title,linkType,linkRef]);
- const task=TASK[stage];
+ const task=kind==="lead"&&stage==="Onboarding"?undefined:TASK[stage];
  if(task){
   const pending=(await q("SELECT id FROM tasks WHERE title=? AND link_type=? AND link_ref=? AND status IN ('Open','In progress')",[task.title,linkType,linkRef]))[0];
   if(!pending){
@@ -41,7 +41,7 @@ export async function reconcileJourneys(){
  if(!me())return;
  const all=allowed("sales.all"),u=me().username;
  if(allowed("sales.view")){
-  const leads=await q("SELECT id,number,stage,client_id,owner,next_follow_up FROM leads WHERE client_id IS NULL AND stage<>'Won' AND (?=1 OR owner=?)",[all?1:0,u]);
+  const leads=await q("SELECT id,number,stage,client_id,owner,next_follow_up FROM leads WHERE (?=1 OR owner=?)",[all?1:0,u]);
   for(const l of leads)await transition("lead",l.id,null,leadStage(l.stage),"Lead "+l.number+" · "+l.stage,"Lead",String(l.id),l.owner,l.next_follow_up||undefined);
  }
  const canClient=allowed("clients.view"),canSales=allowed("sales.view"),canOrders=allowed("orders.view")||allowed("portal.writer");
@@ -68,7 +68,7 @@ export async function reconcileJourneys(){
 }
 export async function journeyRows(){
  const out:any[]=[],show=allowed("clients.view"),all=allowed("sales.all"),u=me().username;
- if(allowed("sales.view"))out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,l.number record_number,l.name record_name,'Lead' kind FROM workflow_state s JOIN leads l ON s.entity_type='lead' AND s.entity_id=l.id WHERE l.client_id IS NULL AND (?=1 OR l.owner=?)",[all?1:0,u]));
+ if(allowed("sales.view"))out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,l.number record_number,l.name record_name,'Lead' kind FROM workflow_state s JOIN leads l ON s.entity_type='lead' AND s.entity_id=l.id WHERE (?=1 OR l.owner=?)",[all?1:0,u]));
  if(allowed("clients.view")||allowed("sales.view")){
   out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,c.client_code record_number,CASE WHEN ?=1 THEN c.name ELSE c.client_code END record_name,'Client' kind FROM workflow_state s JOIN clients c ON s.entity_type='client' AND s.entity_id=c.id WHERE c.archived=0 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.client_id=c.id) AND (?=1 OR c.owner=?)",[show?1:0,all?1:0,u]));
   out.push(...await q("SELECT s.entity_type,s.entity_id,s.stage,s.owner,s.updated_at,o.number record_number,CASE WHEN ?=1 THEN c.name||' · '||o.title ELSE c.client_code||' · '||o.number END record_name,'Order' kind FROM workflow_state s JOIN orders o ON s.entity_type='order' AND s.entity_id=o.id JOIN clients c ON c.id=o.client_id WHERE c.archived=0 AND (?=1 OR c.owner=?)",[show?1:0,all?1:0,u]));
