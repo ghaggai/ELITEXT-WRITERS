@@ -7,7 +7,7 @@ const sample:WebSession={
  accessToken:"access-token",refreshToken:"refresh-token",expiresAt:Math.floor(Date.now()/1000)+3600,
  user:{id:"user-1",email:"owner@example.com"},organizationId:"org-1",role:"owner"
 };
-afterEach(()=>{clearWebSession();vi.unstubAllGlobals();vi.unstubAllEnvs();});
+afterEach(()=>{clearWebSession();vi.unstubAllGlobals();});
 
 describe("browser session persistence",()=>{
  it("stores and restores an active owner session in the current browser tab",async()=>{
@@ -18,12 +18,10 @@ describe("browser session persistence",()=>{
  it("refreshes an expiring session and persists the rotated refresh token",async()=>{
   const expiring={...sample,expiresAt:Math.floor(Date.now()/1000)+10};
   saveWebSession(expiring);
-  vi.stubEnv("VITE_SUPABASE_URL","https://example.supabase.co");
-  vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY","test-publishable-key");
   vi.stubGlobal("fetch",vi.fn().mockResolvedValue({
    ok:true,json:async()=>({access_token:"new-access",refresh_token:"new-refresh",expires_in:3600})
   }));
-  const restored=await restoreWebSession();
+  const restored=await restoreWebSession({supabaseUrl:"https://example.supabase.co",publishableKey:"test-publishable-key"});
   expect(restored?.accessToken).toBe("new-access");
   expect(restored?.refreshToken).toBe("new-refresh");
   expect(JSON.parse(sessionStorage.getItem("elitext.web.session.v1")||"{}").refreshToken).toBe("new-refresh");
@@ -33,7 +31,7 @@ describe("browser session persistence",()=>{
   vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY","test-publishable-key");
   const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>null});
   vi.stubGlobal("fetch",fetchMock);
-  await requestWebPasswordReset("owner@example.com");
+  await requestWebPasswordReset("owner@example.com",{supabaseUrl:"https://example.supabase.co",publishableKey:"test-publishable-key"});
   expect(fetchMock).toHaveBeenCalledWith(
    "https://example.supabase.co/auth/v1/recover?redirect_to="+encodeURIComponent(window.location.origin+"/password-reset.html"),
    expect.objectContaining({method:"POST",body:JSON.stringify({email:"owner@example.com"})})
