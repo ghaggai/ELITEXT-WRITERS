@@ -56,6 +56,8 @@ describe("V3.11 secure client onboarding",()=>{
   expect(manager).toContain("Create secure link");
   expect(manager).toContain("Approve");
   expect(manager).toContain("Get download link");
+  expect(manager).toContain("Revoke");
+  expect(manager).toContain("webRevokeOnboardingForm");
   expect(vite).toContain('onboarding:page("onboard.html")');
  });
 });
