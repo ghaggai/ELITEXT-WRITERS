@@ -13,14 +13,16 @@
 - Version metadata and approval history, plus service-specific instruction templates and reusable checklists. Files themselves continue to use the existing order document storage.
 
 ### Client relationships
-- Client interaction history for calls, meetings, email, WhatsApp, complaints, referrals and other contact.
+- Client 360 view with interaction timeline, assignments, authorised invoice/payment history, complaints, revision requests and referrals.
 - Follow-up records with due dates, completion status and an overdue view.
-- Database foundations for client segments, campaigns, quotations, proposals, agreements, referrals and commissions.
+- Quotation, proposal and agreement metadata records, referral tracking and sales commission recording/approval.
+- Client segments and campaign tables are present but do not yet execute targeted campaigns.
 
 ### Talent management
 - Writer specialisations, eligible services, workload capacity, availability and active assignment count.
 - Separate employee profiles for editors and proofreaders.
 - Training records, recruitment pipeline, contractor document and expiry records.
+- Writer recommendations rank available capacity using specialisation/service match, reviewer ratings and recorded on-time history; recommendations do not auto-assign.
 
 ### Financial intelligence
 - Assignment-level contribution analysis by assignment, client and service, plus writer-level analysis for authorised roles.
@@ -30,7 +32,7 @@
 - Direct-cost allocations are management analytics only and do not post to the general ledger. Record the underlying expense through the normal Finance workflow.
 
 ## V3.10 permissions and navigation
-The **Production & Intelligence** section appears only for roles with relevant V3.10 permissions. The Admin / Super User retains full access. Separate permissions cover production, talent, CRM relationships, profitability and direct-cost entry.
+The **Production & Intelligence** section appears only for roles with relevant V3.10 permissions. The Admin / Super User retains full access. Separate permissions cover production, talent, CRM relationships, profitability and direct-cost entry. The Sales Manager role receives the client relationship workspace; Sales Representatives retain their existing restricted navigation.
 
 ## V3.10 upgrade and safety
 - App version: **3.10.0**.
@@ -40,7 +42,7 @@ The **Production & Intelligence** section appears only for roles with relevant V
 - Create a fresh backup before upgrading a production database.
 
 ## V3.10 limitations and next steps
-The V3.10 CRM currently records interactions and manual follow-up reminders; it does not send email or WhatsApp messages or execute automated multi-step follow-up sequences. Proposal/agreement generation, segmented campaigns, referral commission settlement, sales commission workflows and automatic writer recommendations remain schema foundations rather than completed end-to-end workflows. Cash-flow forecasting, pipeline-weighted revenue forecasting and acquisition-cost attribution are also not yet implemented.
+The V3.10 CRM currently records interactions and manual follow-up reminders; it does not send email or WhatsApp messages or execute automated multi-step follow-up sequences. Proposal/agreement PDF generation and signatures, segmented campaign execution, automated follow-up sequences, external email/WhatsApp delivery, referral commission settlement and sales commission payment processing are not yet end-to-end workflows. Pipeline-weighted revenue is estimated from lead stages; scheduled invoice receivables and recurring expenses are shown as an outlook, not a full cash-flow forecast. Acquisition-cost attribution is not yet implemented.
 
 Assignment contribution uses issued invoice revenue, approved/paid writer earnings converted using the stored KES/USD rate on the earnings date, and explicitly recorded USD editing, proofreading, payment and platform costs. It is a contribution measure, not full net profit; overhead, tax, all payment costs and unallocated direct expenses may remain outside it.
 
