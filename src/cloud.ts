@@ -68,11 +68,10 @@ export async function connectCloudAccount(email:string,password:string){
 /** Bind the authenticated cloud identity to the current local Elitext account. The mapping is local metadata, not a credential. */
 export async function bindCloudIdentity(localUserId:number){
  if(!session||!membership)throw new Error("Connect the cloud account first.");
- const existing=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
- const values=Object.fromEntries(existing.map((r:any)=>[r.key,String(r.value)]));
- if(values.cloud_user_id&&values.cloud_user_id!==session.user.id)throw new Error("This installation is already paired with a different Supabase account. Contact the administrator before changing the pairing.");
- if(values.cloud_organization_id&&values.cloud_organization_id!==membership.organization_id)throw new Error("This installation is already paired with a different organisation.");
- if(values.cloud_local_user_id&&values.cloud_local_user_id!==String(localUserId))throw new Error("This cloud identity is already paired with a different local Elitext user.");
+ const existingOrg=await q("SELECT value FROM sync_metadata WHERE key='cloud_organization_id'");
+ if(existingOrg[0]?.value&&String(existingOrg[0].value)!==membership.organization_id)throw new Error("This installation is already paired with a different organisation. An administrator must review the organisation change before switching.");
+ // A device has one active local session. Rebind its active identity only after
+ // the employee has successfully authenticated with Supabase. Organisation remains fixed.
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[session.user.id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_organization_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[membership.organization_id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_local_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(localUserId)]);
@@ -84,6 +83,11 @@ export async function disconnectCloudAccount(){
  if(current&&cloudConfigured()){
   try{await api("/auth/v1/logout?scope=local",{method:"POST"},current.access_token)}catch{/* Local session is cleared even if the network is unavailable. */}
  }
+}
+
+export async function updateCloudPassword(password:string){
+ if(!session||!membership)throw new Error("Connect the cloud account before changing its password.");
+ await api("/auth/v1/user",{method:"PUT",body:JSON.stringify({password})},await accessToken());
 }
 
 
