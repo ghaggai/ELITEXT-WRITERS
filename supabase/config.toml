@@ -5,3 +5,6 @@ verify_jwt = true
 
 [functions.scheduled-dispatch]
 verify_jwt = false
+
+[functions.queue-campaign]
+verify_jwt = true
