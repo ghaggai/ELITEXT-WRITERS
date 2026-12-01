@@ -183,47 +183,35 @@ create policy "members create local id mappings"
       and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')
   ));
 
-do $
-declare t text;
-begin
-  foreach t in array array['elitext_clients','elitext_services','elitext_leads','elitext_orders']
-  loop
-    execute format($policy$
-      create policy %I on public.%I for select to authenticated
-      using (exists (
-        select 1 from public.elitext_memberships m
-        where m.organization_id = %I.organization_id
-          and m.user_id = auth.uid() and m.active
-          and m.role in ('owner','admin')
-      ))
-    $policy$, t || '_owner_admin_select', t, t);
-    execute format($policy$
-      create policy %I on public.%I for insert to authenticated
-      with check (updated_by = auth.uid() and exists (
-        select 1 from public.elitext_memberships m
-        where m.organization_id = %I.organization_id
-          and m.user_id = auth.uid() and m.active
-          and m.role in ('owner','admin')
-      ))
-    $policy$, t || '_owner_admin_insert', t, t);
-    execute format($policy$
-      create policy %I on public.%I for update to authenticated
-      using (exists (
-        select 1 from public.elitext_memberships m
-        where m.organization_id = %I.organization_id
-          and m.user_id = auth.uid() and m.active
-          and m.role in ('owner','admin')
-      ))
-      with check (updated_by = auth.uid() and exists (
-        select 1 from public.elitext_memberships m
-        where m.organization_id = %I.organization_id
-          and m.user_id = auth.uid() and m.active
-          and m.role in ('owner','admin')
-      ))
-    $policy$, t || '_owner_admin_update', t, t, t);
-  end loop;
-end;
-$$;
+create policy "elitext_clients_owner_admin_select" on public.elitext_clients for select to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_clients.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_clients_owner_admin_insert" on public.elitext_clients for insert to authenticated
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_clients.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_clients_owner_admin_update" on public.elitext_clients for update to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_clients.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')))
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_clients.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_services_owner_admin_select" on public.elitext_services for select to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_services.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_services_owner_admin_insert" on public.elitext_services for insert to authenticated
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_services.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_services_owner_admin_update" on public.elitext_services for update to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_services.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')))
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_services.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_leads_owner_admin_select" on public.elitext_leads for select to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_leads.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_leads_owner_admin_insert" on public.elitext_leads for insert to authenticated
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_leads.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_leads_owner_admin_update" on public.elitext_leads for update to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_leads.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')))
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_leads.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_orders_owner_admin_select" on public.elitext_orders for select to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_orders.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_orders_owner_admin_insert" on public.elitext_orders for insert to authenticated
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_orders.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+create policy "elitext_orders_owner_admin_update" on public.elitext_orders for update to authenticated
+using (exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_orders.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')))
+with check (updated_by = auth.uid() and exists (select 1 from public.elitext_memberships m where m.organization_id = elitext_orders.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')));
+
 
 revoke all on public.elitext_local_id_map from anon, authenticated;
 revoke all on public.elitext_clients, public.elitext_services,
