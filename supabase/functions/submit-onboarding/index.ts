@@ -29,7 +29,7 @@ Deno.serve(async(request)=>{
  if(payload.phone&&!phonePattern.test(payload.phone))return respond({error:"Phone must use international E.164 format, for example +254700000000."},400);
  if(payload.whatsapp&&!phonePattern.test(payload.whatsapp))return respond({error:"WhatsApp must use international E.164 format."},400);
  if(!payload.email&&!payload.phone&&!payload.whatsapp)return respond({error:"Provide at least one email or phone contact."},400);
- if(payload.deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(payload.deadline))return respond({error:"Deadline must be a valid date."},400);
+ if(payload.deadline&&(!/^\d{4}-\d{2}-\d{2}$/.test(payload.deadline)||Number.isNaN(Date.parse(payload.deadline+"T00:00:00Z"))||new Date(payload.deadline+"T00:00:00Z").toISOString().slice(0,10)!==payload.deadline))return respond({error:"Deadline must be a valid date."},400);
  if(!["","email","phone","whatsapp"].includes(payload.preferred_contact))return respond({error:"Choose a valid preferred contact method."},400);
  if(payload.preferred_contact==="email"&&!payload.email)return respond({error:"Add an email address or choose another preferred contact method."},400);
  if(payload.preferred_contact==="phone"&&!payload.phone)return respond({error:"Add a phone number or choose another preferred contact method."},400);
