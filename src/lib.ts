@@ -39,7 +39,7 @@ export const pendingSyncEvents=()=>q("SELECT event_id,entity_type,entity_id,payl
 export async function markSyncEventSynced(eventId:string){
  await xs("UPDATE sync_outbox SET status='synced',synced_at=?,last_error=NULL WHERE event_id=? AND status='pending'",[new Date().toISOString(),eventId]);
 }
-export async function markSyncEventFailed(eventId:string,error:string){
+export async function recordSyncEventFailure(eventId:string,error:string){
  await xs("UPDATE sync_outbox SET attempt_count=attempt_count+1,last_error=? WHERE event_id=? AND status='pending'",[String(error).slice(0,1000),eventId]);
 }
 
