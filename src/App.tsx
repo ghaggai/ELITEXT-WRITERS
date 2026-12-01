@@ -33,6 +33,7 @@ import {openUrl} from "@tauri-apps/plugin-opener";
 import {Journey} from "./Journey";
 import {reconcileJourneys} from "./workflow";
 import {V310Page,CRM} from "./V310";
+import {ProposalForm,ProposalDetail} from "./Proposals";
 const {q,x,note,confirmBox}=L;
 
 function useQ(sql:string,a:any[]=[]){const {tick}=useC();const [r,setR]=useState<any[]>([]);useEffect(()=>{let ok=true;q(sql,a).then(x=>{if(ok)setR(x)}).catch(console.error);return()=>{ok=false}},[sql,JSON.stringify(a),tick]);return r}
@@ -688,7 +689,7 @@ function Sales(){const {open,tick}=useC();const mgr=A("sales.all");const tabs=["
  {tab==="Client relationships"&&A("crm.relationships")&&<CRM/>}{tab==="Team performance"&&mgr&&<div className="card"><table><thead><tr><th>Salesperson</th><th className="r">Leads</th><th className="r">Open</th><th className="r">Won</th><th className="r">Lost</th><th className="r">Win rate</th><th className="r">Pipeline</th><th className="r">Won value</th></tr></thead><tbody>{perf.map((p:any)=><tr key={p.owner}><td><b>{p.owner}</b></td><td className="r">{p.leads}</td><td className="r">{p.open}</td><td className="r">{p.won}</td><td className="r">{p.lost}</td><td className="r">{p.won+p.lost?Math.round(p.won/(p.won+p.lost)*100)+"%":"—"}</td><td className="r">{money0(p.pipeline)}</td><td className="r">{money0(p.won_value)}</td></tr>)}</tbody></table>{!perf.length&&<p className="mut">No data yet.</p>}</div>}</>}
 /* ---------- shell ---------- */
 /* ---------- shell ---------- */
-[InvoiceForm,InvoiceDetail,Profile,OrderDetail,EmployeeProfile,RunView,SupplierView,AssetView,JournalForm,EntryView,ClientAccount,LeadView,ReceiptPicker,ExpenseView].forEach(c=>wideModals.add(c));
+[InvoiceForm,InvoiceDetail,Profile,OrderDetail,EmployeeProfile,RunView,SupplierView,AssetView,JournalForm,EntryView,ClientAccount,LeadView,ReceiptPicker,ExpenseView,ProposalForm,ProposalDetail].forEach(c=>wideModals.add(c));
 const store={get:(k:string)=>{try{return localStorage.getItem(k)||""}catch{return ""}},set:(k:string,v:string)=>{try{localStorage.setItem(k,v)}catch{}}};
 /** Grouped menu. Which groups are folded and whether the bar is narrow are remembered on this computer. */
 function Sidebar({page,rail,go}:{page:string;rail:boolean;go:(p:string)=>void}){const [shut,setShut]=useState<string[]>(()=>store.get("elx.folded").split(",").filter(Boolean));
