@@ -36,23 +36,14 @@ export async function queueSyncEvent(entityType:"client_interaction",entityId:st
  return eventId;
 }
 export const pendingSyncEvents=()=>q("SELECT event_id,entity_type,entity_id,payload_json,attempt_count,created_at FROM sync_outbox WHERE status='pending' ORDER BY id LIMIT 100");
-/** Save a client interaction and its cloud event atomically. A committed local interaction can never be left without its outbox event. */
+/** Save a client interaction. SQLite migration 3014's AFTER INSERT trigger creates its outbox event in the same database statement. */
 export async function createClientInteraction(input:{clientId:number;kind:string;channel:string;subject:string;detail:string;nextFollowUp?:string}){
  if(!actor)throw new Error("Not signed in.");
- await xs("BEGIN IMMEDIATE");
- let interactionId:number;
- try{
-  const saved=await x("INSERT INTO client_interactions(client_id,kind,channel,subject,detail,by_user) VALUES(?,?,?,?,?,?)",
-   [input.clientId,input.kind,input.channel,input.subject,input.detail,actor.username]);
-  interactionId=saved.lastInsertId;
-  const payload=(await q("SELECT c.client_code,a.kind,a.channel,a.subject,a.detail,a.by_user,a.created_at FROM client_interactions a JOIN clients c ON c.id=a.client_id WHERE a.id=?",[interactionId]))[0];
-  if(!payload)throw new Error("The saved interaction could not be read back for synchronization.");
-  await xs("INSERT INTO sync_outbox(event_id,entity_type,entity_id,payload_json) VALUES(?,?,?,?)",
-   [crypto.randomUUID(),"client_interaction",String(interactionId),JSON.stringify(payload)]);
-  if(input.nextFollowUp)await x("INSERT INTO client_followups(client_id,due_date,detail,created_by) VALUES(?,?,?,?)",
-   [input.clientId,input.nextFollowUp,input.detail,actor.username]);
-  await xs("COMMIT");
- }catch(e){try{await xs("ROLLBACK")}catch{}throw e}
+ const saved=await x("INSERT INTO client_interactions(client_id,kind,channel,subject,detail,by_user) VALUES(?,?,?,?,?,?)",
+  [input.clientId,input.kind,input.channel,input.subject,input.detail,actor.username]);
+ const interactionId=saved.lastInsertId;
+ if(input.nextFollowUp)await x("INSERT INTO client_followups(client_id,due_date,detail,created_by) VALUES(?,?,?,?)",
+  [input.clientId,input.nextFollowUp,input.detail,actor.username]);
  await audit("create","client_interaction",interactionId,input.kind);
  return interactionId;
 }
