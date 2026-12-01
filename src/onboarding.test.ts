@@ -7,6 +7,7 @@ const form=read("../supabase/functions/onboarding-form/index.ts");
 const submit=read("../supabase/functions/submit-onboarding/index.ts");
 const document=read("../supabase/functions/onboarding-document/index.ts");
 const page=read("./web/onboard.tsx");
+const html=read("../onboard.html");
 const manager=read("./web/OnboardingManager.tsx");
 const vite=read("../vite.config.ts");
 
@@ -50,7 +51,7 @@ describe("V3.11 secure client onboarding",()=>{
  it("builds a standalone public onboarding page and owner/admin review workspace",()=>{
   expect(page).toContain("/functions/v1/onboarding-form");
   expect(page).toContain("/functions/v1/submit-onboarding");
-  expect(page).toContain("no-referrer");
+  expect(html).toContain("no-referrer");
   expect(page).toContain('data.append("documents"');
   expect(manager).toContain("Create secure link");
   expect(manager).toContain("Approve");
