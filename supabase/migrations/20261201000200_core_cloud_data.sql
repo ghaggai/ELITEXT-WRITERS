@@ -13,7 +13,7 @@ create table if not exists public.elitext_local_id_map (
   cloud_id uuid not null,
   created_at timestamptz not null default now(),
   primary key (organization_id, device_id, entity_type, local_id),
-  unique (organization_id, entity_type, cloud_id)
+  unique (organization_id, device_id, entity_type, cloud_id)
 );
 
 create table if not exists public.elitext_clients (
@@ -173,7 +173,7 @@ create policy "members read local id mappings"
   using (exists (
     select 1 from public.elitext_memberships m
     where m.organization_id = elitext_local_id_map.organization_id
-      and m.user_id = auth.uid() and m.active
+      and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')
   ));
 create policy "members create local id mappings"
   on public.elitext_local_id_map for insert to authenticated
@@ -189,7 +189,7 @@ begin
   foreach t in array array['elitext_clients','elitext_services','elitext_leads','elitext_orders']
   loop
     execute format(
-      'create policy %I on public.%I for select to authenticated using (exists (select 1 from public.elitext_memberships m where m.organization_id = %I.organization_id and m.user_id = auth.uid() and m.active))',
+      'create policy %I on public.%I for select to authenticated using (exists (select 1 from public.elitext_memberships m where m.organization_id = %I.organization_id and m.user_id = auth.uid() and m.active and m.role in ('owner','admin')))',
       t || '_member_select', t, t
     );
     execute format(
