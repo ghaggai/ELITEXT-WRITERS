@@ -924,6 +924,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncHrEmployees(token,limit,result);
  await syncFinanceSuppliersAndExpenses(token,limit,result);
  await syncAccountingMasterData(token,limit,result);
+ await syncAccountingJournals(token,limit,result);
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
@@ -1114,6 +1115,93 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
 
+}
+
+
+async function syncAccountingJournals(token:string,limit:number,result:SharedDesktopSyncResult){
+ const canPost=await cloudPermission("accounting.post",token),canView=await cloudPermission("accounting.view",token);
+ if(!canPost&&!canView)return;
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const localPayload=async(id:number)=>{
+  const heads=await q("SELECT * FROM journal_entries WHERE id=?",[id]);if(!heads.length)throw new Error("The local journal no longer exists.");
+  const lines=await q("SELECT jl.*,a.code AS account_code FROM journal_lines jl JOIN accounts a ON a.id=jl.account_id WHERE jl.entry_id=? ORDER BY jl.id",[id]);
+  if(lines.length<2)throw new Error("A posted journal must contain at least two lines.");
+  return {journal_number:String(heads[0].number),journal_date:String(heads[0].date),memo:String(heads[0].memo||""),currency:String(heads[0].ccy),kes_per_usd:Number(heads[0].rate),source:String(heads[0].source||"manual"),source_id:heads[0].source_id||null,lines:lines.map((l:any)=>({account_code:String(l.account_code),currency:String(l.ccy),debit_cents:Number(l.orig_debit||0),credit_cents:Number(l.orig_credit||0),memo:l.memo||null}))};
+ };
+ const remotePayload=async(r:any)=>{
+  const lines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(r.id)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
+  if(!Array.isArray(lines)||lines.length<2)throw new Error("The cloud journal has an incomplete line set.");
+  const mapped:any[]=[];
+  for(const line of lines){
+   const account=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=? AND sync_state='synced'",[org,device,line.account_id]);
+   if(!account.length)throw new Error("A journal account has not been downloaded to this device.");
+   const localAccount=await q("SELECT code FROM accounts WHERE id=?",[Number(account[0].local_key)]);
+   if(!localAccount.length)throw new Error("A journal account mapping points to a missing local account.");
+   mapped.push({id:String(line.id),account_code:String(localAccount[0].code),currency:String(line.currency),debit_cents:Number(line.debit_original_cents),credit_cents:Number(line.credit_original_cents),memo:line.memo||null});
+  }
+  return {journal_number:String(r.journal_number),journal_date:String(r.journal_date),memo:String(r.memo),currency:String(r.currency),kes_per_usd:Number(r.kes_per_usd),source:String(r.source),source_id:r.source_id||null,lines:mapped.map(({id,...line})=>line)};
+ };
+ if(canPost){
+  const localJournals=await q("SELECT id,status FROM journal_entries WHERE status IN('posted','reversed') ORDER BY id LIMIT ?",[limit]);
+  for(const row of localJournals){
+   const key=String(row.id),map=await sharedDomainMap("journal_entry",key);
+   try{
+    const payload=await localPayload(Number(row.id)),hash=await sharedDomainFingerprint(payload);
+    if(!map){
+     const existing=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status&organization_id=eq."+encodeURIComponent(org)+"&journal_number=eq."+encodeURIComponent(payload.journal_number),{method:"GET"},token) as any[];
+     if(!Array.isArray(existing))throw new Error("The cloud journal lookup is invalid.");
+     if(existing.length){
+      const remote=existing[0],remotePayloadValue=await remotePayload(remote),remoteHash=await sharedDomainFingerprint(remotePayloadValue);
+      await saveSharedDomainMap("journal_entry",key,String(remote.id),1,remoteHash);
+      if(remoteHash!==hash){await sharedDomainConflict("journal_entry",key,"A journal with this number already exists in the cloud with different lines. Both ledgers were preserved.");result.conflicts++;}
+     }else{
+      const remoteId=await api("/rest/v1/rpc/elitext_post_accounting_journal",{method:"POST",body:JSON.stringify({p_organization_id:org,p_journal_number:payload.journal_number,p_journal_date:payload.journal_date,p_memo:payload.memo,p_currency:payload.currency,p_kes_per_usd:payload.kes_per_usd,p_source:payload.source,p_source_id:payload.source_id,p_lines:payload.lines})},token) as string;
+      if(typeof remoteId!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(remoteId))throw new Error("The server-side journal posting workflow returned an invalid ID.");
+      const confirmed=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
+      if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="posted")throw new Error("The posted journal could not be confirmed in the cloud.");
+      const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
+      const localLines=await q("SELECT id FROM journal_lines WHERE entry_id=? ORDER BY id",[Number(row.id)]);
+      if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The posted journal line count does not match the local journal.");
+      await saveSharedDomainMap("journal_entry",key,remoteId,1,hash);
+      for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("journal_line",String(localLines[i].id),String(remoteLines[i].id),1,await sharedDomainFingerprint({journal:remoteId,line:i,payload:payload.lines[i]}));
+     }
+    }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
+     await sharedDomainConflict("journal_entry",key,"Posted journals are immutable. A local mismatch requires a correcting journal, not an overwrite.");result.conflicts++;
+    }
+   }catch(error){result.errors.push({entity:"journal_entry",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }
+ }
+ if(canView){
+  const remoteJournals=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&status=eq.posted&order=journal_date.asc,journal_number.asc&limit="+limit,{method:"GET"},token) as any[];
+  if(!Array.isArray(remoteJournals))throw new Error("The cloud posted-journal list is invalid.");
+  for(const remote of remoteJournals){
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='journal_entry' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+   try{
+    const payload=await remotePayload(remote),hash=await sharedDomainFingerprint(payload),duplicate=await q("SELECT id FROM journal_entries WHERE number=?",[remote.journal_number]);
+    if(duplicate.length){const localHash=await sharedDomainFingerprint(await localPayload(Number(duplicate[0].id)));if(localHash!==hash){result.errors.push({entity:"journal_entry",localId:String(duplicate[0].id),message:"A local journal has the same number but different content; manual ledger review is required."});continue;}await saveSharedDomainMap("journal_entry",String(duplicate[0].id),String(remote.id),1,hash);continue;}
+    const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_base_cents,credit_base_cents,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remote.id)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
+    if(!Array.isArray(remoteLines)||remoteLines.length!==payload.lines.length)throw new Error("The cloud journal lines could not be downloaded completely.");
+    await xs("BEGIN IMMEDIATE");
+    try{
+     await sharedApplyLocal(async()=>{
+      await xs("INSERT INTO journal_entries(number,date,memo,ccy,rate,source,source_id,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,'pending',?,?)",[remote.journal_number,remote.journal_date,remote.memo,remote.currency,remote.kes_per_usd,remote.source,remote.source_id,remote.created_by||"cloud",remote.created_at]);
+      const inserted=await q("SELECT last_insert_rowid() AS id"),localId=Number(inserted[0]?.id);if(!localId)throw new Error("Downloaded journal could not be created locally.");
+      for(let i=0;i<remoteLines.length;i++){
+       const line=remoteLines[i],account=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=? AND sync_state='synced'",[org,device,line.account_id]);
+       if(!account.length)throw new Error("A journal account is not mapped locally.");
+       const localAccountId=Number(account[0].local_key);
+       await xs("INSERT INTO journal_lines(entry_id,account_id,debit_kes,credit_kes,orig_debit,orig_credit,ccy,memo) VALUES(?,?,?,?,?,?,?,?)",[localId,localAccountId,line.debit_base_cents,line.credit_base_cents,line.debit_original_cents,line.credit_original_cents,line.currency,line.memo]);
+       const lineId=await q("SELECT last_insert_rowid() AS id");
+       await saveSharedDomainMap("journal_line",String(lineId[0].id),String(line.id),1,await sharedDomainFingerprint({journal:String(remote.id),line:i,payload:payload.lines[i]}));
+      }
+      await xs("UPDATE journal_entries SET status='posted' WHERE id=?",[localId]);
+      await saveSharedDomainMap("journal_entry",String(localId),String(remote.id),1,hash);
+     });
+     await xs("COMMIT");
+    }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
+   }catch(error){result.errors.push({entity:"journal_entry",localId:String(remote.id),message:String((error as Error)?.message||error).slice(0,500)});}
+  }
+ }
 }
 
 
