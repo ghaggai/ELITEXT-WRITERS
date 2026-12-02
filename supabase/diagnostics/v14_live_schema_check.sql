@@ -76,7 +76,8 @@ required_functions(function_name, signature, migration) as (
     ('elitext_post_accounting_journal', 'public.elitext_post_accounting_journal(uuid,text,date,text,text,numeric,text,text,jsonb)', '20261202095708'),
     ('elitext_match_bank_statement_line', 'public.elitext_match_bank_statement_line(uuid,uuid,uuid,uuid)', '20261202101433'),
     ('elitext_complete_bank_reconciliation', 'public.elitext_complete_bank_reconciliation(uuid,uuid)', '20261202101433'),
-    ('elitext_create_invoice_with_lines', 'public.elitext_create_invoice_with_lines(uuid,jsonb,jsonb)', '20261202100956')
+    ('elitext_create_invoice_with_lines', 'public.elitext_create_invoice_with_lines(uuid,jsonb,jsonb)', '20261202100956'),
+    ('elitext_replace_draft_invoice_lines', 'public.elitext_replace_draft_invoice_lines(uuid,uuid,bigint,jsonb,jsonb)', '20261202122000')
 )
 select
   'TABLE' as object_type,
