@@ -29,14 +29,20 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
     webPayrollRows(session,"elitext_payroll_runs"),webPayrollRows(session,"elitext_payroll_slips"),
     webPayrollRows(session,"elitext_payroll_approvals"),webPayrollRows(session,"elitext_payroll_remittances")
    ];
-   if(isAdmin||grants.includes("payroll.view")||grants.includes("payroll.prepare")||grants.includes("payroll.approve_l1")||grants.includes("payroll.config")){
-    baseTables.push(webPayrollRows(session,"elitext_hr_employees"),webPayrollRows(session,"elitext_payroll_tax_profiles"),
-     webPayrollRows(session,"elitext_payroll_compensation"),webPayrollRows(session,"elitext_payroll_parameters"));
-   }
+   const showNames=isAdmin||grants.includes("payroll.view")||grants.includes("payroll.prepare")||grants.includes("payroll.approve_l1")||grants.includes("payroll.pay");
+   const loadPrivate=isAdmin||grants.includes("payroll.prepare");
+   const loadParams=loadPrivate||isAdmin||grants.includes("payroll.config");
+   if(showNames)baseTables.push(webPayrollRows(session,"elitext_hr_employees"));
+   if(loadPrivate)baseTables.push(webPayrollRows(session,"elitext_payroll_tax_profiles"),webPayrollRows(session,"elitext_payroll_compensation"));
+   if(loadParams)baseTables.push(webPayrollRows(session,"elitext_payroll_parameters"));
    const data=await Promise.all(baseTables);
    setRuns(data[0]);setSlips(data[1]);setApprovals(data[2]);setRemittances(data[3]);
-   if(isAdmin||grants.includes("accounting.view")||grants.includes("accounting.post"))setLedgerJournals(await webPayrollRows(session,"elitext_payroll_run_journals"));
-   if(data.length>4){setEmployees(data[4]);setProfiles(data[5]);setComp(data[6]);setParamsRows(data[7]);}
+   let index=4;
+   setEmployees(showNames?data[index++]:[]);
+   setProfiles(loadPrivate?data[index++]:[]);
+   setComp(loadPrivate?data[index++]:[]);
+   setParamsRows(loadParams?data[index++]:[]);
+   if(isAdmin||grants.includes("accounting.view")||grants.includes("accounting.post"))setLedgerJournals(await webPayrollRows(session,"elitext_payroll_run_journals"));else setLedgerJournals([]);
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
  useEffect(()=>{void load()},[session]);
