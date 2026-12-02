@@ -29,7 +29,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
     webPayrollRows(session,"elitext_payroll_runs"),webPayrollRows(session,"elitext_payroll_slips"),
     webPayrollRows(session,"elitext_payroll_approvals"),webPayrollRows(session,"elitext_payroll_remittances")
    ];
-   const showNames=isAdmin||grants.includes("payroll.view")||grants.includes("payroll.prepare")||grants.includes("payroll.approve_l1")||grants.includes("payroll.pay");
+   const showNames=isAdmin||grants.includes("payroll.view")||grants.includes("payroll.prepare")||grants.includes("payroll.approve")||grants.includes("payroll.approve_l1")||grants.includes("payroll.pay");
    const loadPrivate=isAdmin||grants.includes("payroll.prepare");
    const loadParams=loadPrivate||isAdmin||grants.includes("payroll.config");
    if(showNames)baseTables.push(webPayrollRows(session,"elitext_hr_employees"));
