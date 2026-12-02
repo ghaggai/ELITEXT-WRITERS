@@ -1416,7 +1416,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
 const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteInvoices))throw new Error("The cloud invoice list is invalid.");
  for(const remote of remoteInvoices){
-  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.id]);
   try{
    const client=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='client' AND cloud_id=? AND sync_state='synced'",[org,device,remote.client_id]);
    if(!client.length)throw new Error("Download the invoice client before its invoice.");
@@ -1424,6 +1424,27 @@ const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id
    if(!Array.isArray(lines)||!lines.length)throw new Error("The cloud invoice has no readable line items.");
    const rates=[...new Set(lines.map((l:any)=>Number(l.tax_rate)))];if(rates.length>1)throw new Error("This invoice uses different tax rates per line, which the current desktop invoice editor cannot represent without losing detail.");
    const currency=String(remote.currency),status=remote.status==="Draft"?"draft":remote.status==="Void"?"cancelled":"sent";
+   const remotePayload={invoice:{invoice_number:String(remote.invoice_number),client_id:String(remote.client_id),issue_date:String(remote.issue_date),due_date:String(remote.due_date),currency,description:remote.description,notes:remote.notes||null},lines:lines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))};
+   const remoteHash=await invoiceHash(remotePayload);
+   if(found.length){
+    const localId=String(found[0].local_key),map=await sharedDomainMap("invoice",localId),localRows=await q("SELECT * FROM invoices WHERE id=?",[Number(localId)]);
+    if(!map||!localRows.length||map.sync_state==="conflict")continue;
+    const localPayloadValue=await invoicePayload(localRows[0]),localHash=await invoiceHash(localPayloadValue);
+    if(localHash===remoteHash){
+     if(String(localRows[0].status)!==status)await sharedApplyLocal(()=>xs("UPDATE invoices SET status=? WHERE id=?",[status,Number(localId)]));
+     await saveSharedDomainMap("invoice",localId,String(remote.id),Number(remote.version),remoteHash);continue;
+    }
+    if(localHash===map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint){
+     if(remote.status!=="Draft"){await sharedDomainConflict("invoice",localId,"An issued or void cloud invoice has content that differs from the local copy. Immutable invoice lines were not overwritten.");result.conflicts++;continue;}
+     await applyCloudDraftInvoice(Number(localId),remote,lines,remoteHash);
+     await sharedApplyLocal(()=>xs("UPDATE invoices SET status=? WHERE id=?",[status,Number(localId)]));
+     await saveSharedDomainMap("invoice",localId,String(remote.id),Number(remote.version),remoteHash);continue;
+    }
+    if(localHash!==map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint){
+     await sharedDomainConflict("invoice",localId,"Local and cloud invoice content changed independently. Both versions were preserved.");result.conflicts++;continue;
+    }
+    result.errors.push({entity:"invoice",localId,message:"Local invoice content changed but this account does not have invoices.edit permission to publish it."});continue;
+   }
    const clientRow=await q("SELECT * FROM clients WHERE id=?",[Number(client[0].local_id)]),snap=JSON.stringify({name:clientRow[0]?.name||"",email:clientRow[0]?.email||"",phone:clientRow[0]?.phone||"",currency,ccy:currency});
    const number=String(remote.invoice_number),duplicate=await q("SELECT id FROM invoices WHERE number=?",[number]);
    if(duplicate.length){result.errors.push({entity:"invoice",localId:String(duplicate[0].id),message:"A local invoice has this invoice number but no cloud mapping. Manual identity review is required."});continue;}
