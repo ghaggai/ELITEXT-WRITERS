@@ -338,3 +338,21 @@ describe("V14 sync issue view model",()=>{
   expect(cloud).toContain("attempts:Number(row.attempt_count||0)");
  });
 });
+
+describe("V14 supplier metadata and expense payment/cancellation sync",()=>{
+ it("synchronises all supported supplier fields in both directions",()=>{
+  expect(cloud).toContain("supplier_code:r.code");
+  expect(cloud).toContain("contact_name:r.contact");
+  expect(cloud).toContain("payment_terms_days:Number(r.terms_days");
+  expect(cloud).toContain("kra_pin:r.kra_pin");
+ });
+ it("preserves expense payment and cancellation evidence with authenticated actor checks",()=>{
+  expect(cloud).toContain("paid_from:r.paid_from");
+  expect(cloud).toContain("payment_reference:r.pay_ref");
+  expect(cloud).toContain("cancelled_at:r.cancelled_at");
+  expect(cloud).toContain("original payment or cancellation actor is not the currently authenticated cloud user");
+  expect(cloud).toContain("original expense approval or rejection was performed by a different user");
+  expect(cloud).toContain("paid_by:session!.user.id");
+  expect(cloud).toContain("cancelled_by:session!.user.id");
+ });
+});
