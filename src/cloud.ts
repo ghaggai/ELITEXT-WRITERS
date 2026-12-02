@@ -1701,6 +1701,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
    const localSlipIds=await q("SELECT id FROM payslips WHERE run_id=?",[Number(run.id)]);let hasPendingSlipEvent=false;
    for(const slip of localSlipIds){if(await sharedDomainDue("payslip",String(slip.id))){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlipEvent=true;break;}}}
    if(!runDue&&!hasPendingSlipEvent)continue;
+   if(map&&!pendingRunEvents.length&&!hasPendingSlipEvent)continue;
    const canPushRunStatus=runDue&&(!map||pendingRunEvents.length>0);
    try{
     let params=await sharedDomainMap("payroll_parameter",String(run.params_from)),parameterCloudId=params?.cloud_id||"";
