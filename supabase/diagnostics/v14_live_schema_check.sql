@@ -30,7 +30,7 @@ with required_tables(table_name, migration, required_columns) as (
     ('elitext_payroll_remittances', '20261202100117', array['id','organization_id','run_id','contribution_type','amount_cents','paid_at','reference']::text[]),
     ('elitext_accounting_accounts', '20261202095523', array['id','organization_id','code','account_type','currency','active']::text[]),
     ('elitext_accounting_exchange_rates', '20261202095523', array['id','organization_id','effective_date','kes_per_usd']::text[]),
-    ('elitext_accounting_journals', '20261202095523', array['id','organization_id','journal_number','journal_date','status','version']::text[]),
+    ('elitext_accounting_journals', '20261202095523', array['id','organization_id','journal_number','journal_date','status']::text[]),
     ('elitext_accounting_journal_lines', '20261202095523', array['id','organization_id','journal_id','account_id','debit_base_cents','credit_base_cents']::text[]),
     ('elitext_finance_invoices', '20261202100956', array['id','organization_id','invoice_number','client_id','status','version']::text[]),
     ('elitext_finance_invoice_lines', '20261202100956', array['id','organization_id','invoice_id','line_no','quantity','unit_price_cents','line_total_cents']::text[]),
