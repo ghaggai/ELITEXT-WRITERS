@@ -10,6 +10,7 @@ const team=read("./web/TeamAccess.tsx");
 const sales=read("./web/SalesWorkspace.tsx");
 const instructions=read("../supabase/migrations/20261202093700_order_instructions.sql");
 const instructionGuard=read("../supabase/migrations/20261202093800_order_instruction_membership_guard.sql");
+const financeHrAudit=read("../supabase/migrations/20261202093900_finance_hr_decision_audit.sql");
 
 describe("V14 browser finance and people operations",()=>{
  it("routes finance and HR through permission-aware browser sections",()=>{
@@ -32,6 +33,9 @@ describe("V14 browser finance and people operations",()=>{
   expect(migration).toContain("grant select,insert on public.elitext_finance_payments");
   expect(paymentFix).toContain("security definer");
   expect(paymentFix).toContain("revoke all on function");
+  expect(financeHrAudit).toContain("version bigint not null default 1");
+  expect(financeHrAudit).toContain("reviewed_by=auth.uid()");
+  expect(financeHrAudit).toContain("decided_by=auth.uid()");
  });
  it("provides invoices, payments, expenses, suppliers, employees and leave workflows",()=>{
   for(const name of ["elitext_finance_invoices","elitext_finance_payments","elitext_finance_expenses","elitext_finance_suppliers","elitext_hr_employees","elitext_hr_leave_requests"])expect(cloud).toContain(name);
