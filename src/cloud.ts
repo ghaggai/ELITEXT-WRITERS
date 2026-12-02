@@ -1825,8 +1825,8 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
       }
       const expectedLevel=remoteApprovals.length+1;
       if(level!==expectedLevel){await sharedDomainConflict("payroll_run",key,"Payroll approval level "+level+" cannot be replayed before level "+expectedLevel+" is recorded in the cloud.");result.conflicts++;break;}
-      const permissionForLevel=Number(run.required_levels||1)===2&&level===1?(canApproveL1||canApprove):canApprove;
-      if(!permissionForLevel){result.errors.push({entity:"payroll_approval",localId:key,message:level===1?"This approval needs payroll.approve_l1 or payroll.approve permission.":"Final payroll approval needs payroll.approve permission."});break;}
+      const permissionForLevel=Number(run.required_levels||1)===2&&level===1?canApproveL1:canApprove;
+      if(!permissionForLevel){result.errors.push({entity:"payroll_approval",localId:key,message:level===1?"This approval needs payroll.approve_l1 permission.":"Final payroll approval needs payroll.approve permission."});break;}
       const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
       if(!Array.isArray(remote)||remote.length!==1||remote[0].status!=="Reviewed"){result.errors.push({entity:"payroll_approval",localId:key,message:"The cloud payroll run is not awaiting this approval level. Synchronise its review and earlier approvals first."});break;}
       const approved=await api("/rest/v1/rpc/elitext_approve_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:remote[0].id,p_expected_version:remote[0].version,p_decision:decision,p_note:"Approval synced from desktop after verifying the original local approver"})},token) as any;
