@@ -578,3 +578,14 @@ export async function webMarkWriterEarningPaid(session:WebSession,earningId:stri
  if(!Array.isArray(rows)||rows.length!==1)throw new Error("Earning changed, is not approved, or you do not have payment permission.");
  return rows[0];
 }
+
+export async function webSubmitOrderWork(session:WebSession,order:any,pages:number,notes:string){
+ const token=await webToken(session);
+ if(!Number.isFinite(pages)||pages<=0||pages>Number(order.pages))throw new Error("Submitted pages must be positive and cannot exceed the order.");
+ return request("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_order_id:order.id,p_pages_submitted:pages,p_writer_notes:notes,p_expected_order_version:Number(order.version),p_expected_workflow_version:Number(order.workflow_version)})},token);
+}
+export async function webReviewOrderWork(session:WebSession,order:any,decision:"Approved"|"Revision",pagesApproved:number,note:string){
+ const token=await webToken(session);
+ if(!Number.isFinite(pagesApproved)||pagesApproved<0||pagesApproved>Number(order.pages_submitted||0))throw new Error("Approved pages cannot exceed the submitted pages.");
+ return request("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_order_id:order.id,p_decision:decision,p_pages_approved:pagesApproved,p_note:note,p_expected_order_version:Number(order.version),p_expected_workflow_version:Number(order.workflow_version)})},token);
+}
