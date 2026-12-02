@@ -2969,22 +2969,43 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
      map=await sharedDomainMap("writer_earning",key);
     }
     if(!remote)throw new Error("Mapped writer earning is missing from cloud.");
-    // Desktop approvals are replayed through the same atomic RPC used by the browser.
-    if((canEarningApprove||canEarningManage)&&["Approved","Rejected"].includes(local.status)){
-     const steps=await q("SELECT level,decision,note FROM approval_steps WHERE kind='earning' AND ref_id=? ORDER BY level",[local.id]);
-     let current=remote;
-     for(const step of steps){
-      if(Number(step.level)<=Number(current.current_level))continue;
-      if(current.status!=="Pending approval")break;
-      current=await api("/rest/v1/rpc/elitext_decide_writer_earning",{method:"POST",body:JSON.stringify({p_organization_id:org,p_earning_id:remote.id,p_decision:step.decision==="Rejected"?"Rejected":"Approved",p_note:step.note||"",p_expected_version:Number(current.version)})},token) as any;
-     }
-     remote=current;
-     localTransitionApplied=remote.status===local.status&&Number(remote.current_level)>=Number(local.current_level||0);
+    // First reconcile the monetary basis. An approval cannot be replayed against stale amounts.
+    const amountMatches=Number(remote.pages)===value.pages&&Number(remote.rate_cents)===value.rate_cents&&Number(remote.gross_cents)===value.gross_cents&&Number(remote.bonus_cents||0)===value.bonus_cents&&Number(remote.required_levels)===value.required_levels;
+    if(!amountMatches){
+     if(remote.status!=="Pending approval"||!canEarningManage||Number(remote.version)!==Number(map.base_remote_version))
+      throw new Error("Earning amounts differ from the cloud baseline. Resolve the conflict before approval or payment.");
+     const rows=await api("/rest/v1/elitext_writer_earnings?id=eq."+encodeURIComponent(remote.id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+remote.version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,updated_by:session.user.id})},token) as any[];
+     if(!Array.isArray(rows)||rows.length!==1)throw new Error("Earning amounts changed during upload.");
+     remote=rows[0];
+     await saveSharedDomainMap("writer_earning",key,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,order_id:remote.order_id,pages:remote.pages,rate_cents:remote.rate_cents,gross_cents:remote.gross_cents,bonus_cents:remote.bonus_cents,currency:remote.currency,required_levels:remote.required_levels,status:remote.status,current_level:remote.current_level,pay_ref:remote.pay_ref}));
+     map=await sharedDomainMap("writer_earning",key);
     }
-    if(local.status==="Paid"&&canEarningPay&&remote.status==="Approved"){
-     const rows=await api("/rest/v1/elitext_writer_earnings?id=eq."+encodeURIComponent(remote.id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+remote.version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Paid",paid_at:local.paid_at||new Date().toISOString(),pay_ref:local.pay_ref||null,updated_by:session.user.id})},token) as any[];
-     if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer payment update could not be confirmed.");
-     remote=rows[0];localTransitionApplied=true;
+    // Desktop approvals are replayed through the same atomic RPC used by the browser.
+    if(["Approved","Rejected"].includes(local.status)){
+     if(remote.status===local.status&&Number(remote.current_level)>=Number(local.current_level||0))localTransitionApplied=true;
+     else {
+      if(!canEarningApprove&&!canEarningManage)throw new Error("Approval permission is required to upload this desktop decision.");
+      const steps=await q("SELECT level,decision,note FROM approval_steps WHERE kind='earning' AND ref_id=? ORDER BY level",[local.id]);
+      if(!steps.length)throw new Error("The desktop approval history is missing; the decision was not uploaded.");
+      let current=remote;
+      for(const step of steps){
+       if(Number(step.level)<=Number(current.current_level))continue;
+       if(current.status!=="Pending approval")break;
+       current=await api("/rest/v1/rpc/elitext_decide_writer_earning",{method:"POST",body:JSON.stringify({p_organization_id:org,p_earning_id:remote.id,p_decision:String(step.decision).toLowerCase().includes("reject")?"Rejected":"Approved",p_note:step.note||"",p_expected_version:Number(current.version)})},token) as any;
+      }
+      remote=current;
+      localTransitionApplied=remote.status===local.status&&Number(remote.current_level)>=Number(local.current_level||0);
+      if(!localTransitionApplied)throw new Error("The complete desktop approval chain could not be reproduced in the cloud.");
+     }
+    }
+    if(local.status==="Paid"){
+     if(remote.status==="Paid"&&String(remote.pay_ref||"")===String(local.pay_ref||""))localTransitionApplied=true;
+     else {
+      if(!canEarningPay||remote.status!=="Approved")throw new Error("Payment permission is required and the cloud earning must be approved before marking it paid.");
+      const rows=await api("/rest/v1/elitext_writer_earnings?id=eq."+encodeURIComponent(remote.id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+remote.version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Paid",paid_at:local.paid_at||new Date().toISOString(),pay_ref:local.pay_ref||null,updated_by:session.user.id})},token) as any[];
+      if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer payment update could not be confirmed.");
+      remote=rows[0];localTransitionApplied=true;
+     }
     }
     const localValue={...value,status:local.status,current_level:Number(local.current_level||0),pay_ref:local.pay_ref||null};
     const localHash=await fp(localValue);
