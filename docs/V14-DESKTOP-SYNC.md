@@ -58,7 +58,7 @@ The existing operational protocol continues to synchronise clients, services, le
 
 ## Live Supabase verification
 
-The expanded read-only schema diagnostic was executed against the connected Supabase project. All 49 required table/column and workflow-function checks passed; every checked finance, HR, accounting and payroll table has RLS enabled. The database policy audit also identified and corrected the missing `payroll.approve_l1` update permission on payroll runs. The correction is recorded in migration history as `payroll_first_approver_update_access` and its deployed policy was re-queried successfully.
+The expanded read-only schema diagnostic was executed against the connected Supabase project. All 49 required table/column and workflow-function checks passed; every checked finance, HR, accounting and payroll table has RLS enabled. The database policy audit also identified and corrected the missing `payroll.approve_l1` update permission on payroll runs. The correction is recorded in migration history as `payroll_first_approver_update_access` and its deployed policy was re-queried successfully. A second live RLS review aligned expense cancellation with the desktop workflow: finance managers can now cancel approved but unpaid expenses, with cancellation actor and update actor still required to match the signed-in user.
 
 This validates deployed schema presence and policy definitions. It does not substitute for signed-in tests using separate accounts with different permissions.
 
