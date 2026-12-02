@@ -802,3 +802,14 @@ describe("V14 posted journal conflict recheck",()=>{
   expect(adapter).toContain("post a correcting journal rather than overwriting either ledger");
  });
 });
+
+describe("V14 payroll run conflict recheck",()=>{
+ it("clears a payroll run conflict only when every immutable payslip calculation matches the cloud run",()=>{
+  const start=cloud.indexOf("async function syncPayrollRuns");
+  const end=cloud.indexOf("async function syncPayrollParameters",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("const remoteHash=await fingerprint(String(run.period),String(remoteRun[0].parameters_id)");
+  expect(adapter).toContain("if(remoteHash===hash)await saveSharedDomainMap(\"payroll_run\"");
+  expect(adapter).toContain("create a correcting run rather than overwriting either record");
+ });
+});
