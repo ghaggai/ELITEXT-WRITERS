@@ -578,3 +578,23 @@ describe("V14 two-level payroll approval permission parity",()=>{
   expect(adapter).not.toContain("canApproveL1||canApprove");
  });
 });
+
+describe("V14 shared sync conflict retry isolation",()=>{
+ it("does not automatically retry records whose outbox event is already conflicted",()=>{
+  const start=cloud.indexOf("async function sharedDomainDue");
+  const end=cloud.indexOf("async function sharedApplyLocal",start);
+  const helper=cloud.slice(start,end);
+  expect(helper).toContain("status='conflict'");
+  expect(helper).toContain("if(conflict.length)return false");
+ });
+});
+describe("V14 resumable bank reconciliation upload",()=>{
+ it("reuses a cloud reconciliation with the same account and statement date after interrupted uploads",()=>{
+  const start=cloud.indexOf("async function syncBankReconciliations");
+  const end=cloud.indexOf("async function syncPayrollRuns",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("existingHeaders");
+  expect(adapter).toContain("const unused=[...existingLines]");
+  expect(adapter).toContain("A local bank statement line could not be matched to its canonical sync snapshot");
+ });
+});
