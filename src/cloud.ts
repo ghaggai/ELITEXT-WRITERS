@@ -2922,6 +2922,9 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
 async function syncWriterRatesAndEarnings(token:string,limit:number,result:SharedDesktopSyncResult){
  if(!session||!membership)return;
  const org=membership.organization_id,device=await cloudDeviceId();
+ const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
+ const localNameForCloud=async(id:string|null)=>{if(!id)return null;const p=profiles.find((x:any)=>x.user_id===id);if(!p?.display_name)return null;const u=await q("SELECT username FROM users WHERE active=1 AND lower(trim(full_name))=lower(trim(?))",[p.display_name]);return u.length===1?String(u[0].username):String(p.display_name)};
+ const importApprovals=async(earningId:string,localId:number)=>{const rows=await api("/rest/v1/elitext_writer_earning_approvals?select=level,decision,by_user,note,created_at&organization_id=eq."+encodeURIComponent(org)+"&earning_id=eq."+encodeURIComponent(earningId)+"&order=level.asc",{method:"GET"},token) as any[];for(const approval of rows||[]){const exists=await q("SELECT id FROM approval_steps WHERE kind='earning' AND ref_id=? AND level=?",[localId,approval.level]);if(exists.length)continue;const byUser=await localNameForCloud(approval.by_user);await sharedApplyLocal(()=>xs("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user,note,at) VALUES('earning',?,?,?,?,?,?)",[localId,approval.level,approval.decision,byUser||"Cloud approver",approval.note,approval.created_at]));}};
  const canRates=await cloudPermission("writers.rates",token)||await cloudPermission("writers.manage",token);
  const canEarningManage=await cloudPermission("writer_earnings.manage",token)&&allowed("earnings.approve");
  const canEarningApprove=await cloudPermission("writer_earnings.approve",token)&&allowed("earnings.approve");
@@ -3055,7 +3058,9 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
      await sharedDomainConflict("writer_earning",key,"Writer earning changed on desktop and cloud. Neither copy was overwritten.");continue;
     }
     if(Number(remote.version)>Number(map.base_remote_version)&&localHash===map.last_synced_fingerprint){
-     await sharedApplyLocal(()=>xs("UPDATE writer_earnings SET status=?,current_level=?,decided_by=?,decided_at=?,reject_reason=?,paid_at=?,pay_ref=? WHERE id=?",[remote.status,remote.current_level,remote.decided_by,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref,local.id]));
+     const decidedBy=await localNameForCloud(remote.decided_by);
+     await sharedApplyLocal(()=>xs("UPDATE writer_earnings SET status=?,current_level=?,decided_by=?,decided_at=?,reject_reason=?,paid_at=?,pay_ref=? WHERE id=?",[remote.status,remote.current_level,decidedBy,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref,local.id]));
+     await importApprovals(String(remote.id),Number(local.id));
     }
     await saveSharedDomainMap("writer_earning",key,String(remote.id),Number(remote.version),await fp(remoteValue));
     await ack("writer_earning",key);
@@ -3068,9 +3073,11 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
      const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);
      const order=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,remote.order_id]);
      if(!writer.length||!order.length)continue;
-     const inserted=await sharedApplyLocal(()=>xs("INSERT INTO writer_earnings(writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[Number(writer[0].local_key),Number(order[0].local_id),remote.pages,remote.rate_cents,remote.gross_cents,remote.bonus_cents,remote.status,remote.required_levels,remote.current_level,remote.decided_by,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref]));
+     const decidedBy=await localNameForCloud(remote.decided_by);
+     const inserted=await sharedApplyLocal(()=>xs("INSERT INTO writer_earnings(writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[Number(writer[0].local_key),Number(order[0].local_id),remote.pages,remote.rate_cents,remote.gross_cents,remote.bonus_cents,remote.status,remote.required_levels,remote.current_level,decidedBy,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref]));
      const localId=String((inserted as any).lastInsertId);
      await saveSharedDomainMap("writer_earning",localId,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,order_id:remote.order_id,pages:Number(remote.pages),rate_cents:Number(remote.rate_cents),gross_cents:Number(remote.gross_cents),bonus_cents:Number(remote.bonus_cents||0),currency:remote.currency,required_levels:Number(remote.required_levels),status:remote.status,current_level:Number(remote.current_level),pay_ref:remote.pay_ref||null}));
+     await importApprovals(String(remote.id),Number(localId));
     }catch(error){fail("writer_earning",String(remote.id),error)}
    }
   }
