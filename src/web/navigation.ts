@@ -1,5 +1,5 @@
 import type { WebSession } from "./cloud";
-export type WebSection="dashboard"|"journey"|"production"|"writers"|"writer-earnings"|"tasks"|"leads"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"people"|"attendance"|"payroll"|"billing-reports"|"users";
+export type WebSection="dashboard"|"my"|"journey"|"production"|"writers"|"writer-earnings"|"tasks"|"leads"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"people"|"attendance"|"payroll"|"billing-reports"|"users";
 export type WebNavItem={id:WebSection;label:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
@@ -10,7 +10,7 @@ const accounting=(s:WebSession,p:string[])=>admin(s)||has(p,["accounting.view","
 const payroll=(s:WebSession,p:string[])=>admin(s)||has(p,["payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config"]);
 /** Navigation follows the desktop information architecture. Every item routes to a working browser workspace. */
 export const WEB_NAV_GROUPS:WebNavGroup[]=[
-{id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true}]},
+{id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true},{id:"my",label:"My HR",visible:(s,p)=>admin(s)||p.includes("self.service")}]},
 {id:"work",label:"Sales & Delivery",items:[
 {id:"journey",label:"Client Journey",visible:(s,p)=>admin(s)||p.includes("workflow.view")||p.includes("orders.view")},{id:"leads",label:"Sales",table:"elitext_leads",visible:(s,p)=>admin(s)||p.includes("sales.view")},{id:"clients",label:"Clients",table:"elitext_clients",visible:(s,p)=>admin(s)||p.includes("clients.view")},{id:"orders",label:"Orders",table:"elitext_orders",visible:(s,p)=>admin(s)||p.includes("orders.view")||p.includes("portal.writer")},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:(s,p)=>admin(s)||p.includes("services.view")},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
 {id:"production",label:"Production & Quality",items:[{id:"production",label:"Production Board",visible:(s,p)=>admin(s)||p.includes("production.view")||p.includes("orders.view")||p.includes("orders.assign")},{id:"writers",label:"Writers & Rates",visible:(s,p)=>admin(s)||p.includes("writers.view")||p.includes("writers.manage")||p.includes("writers.rates")||p.includes("portal.writer")},{id:"writer-earnings",label:"Writer Earnings",visible:(s,p)=>admin(s)||p.some(x=>x.startsWith("writer_earnings."))||p.includes("portal.writer")},{id:"tasks",label:"Tasks",visible:()=>true}]},
