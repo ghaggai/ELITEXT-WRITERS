@@ -8,7 +8,7 @@ const sharedSyncTrigger=(table:string,entity:string,columns:string[],key="id",pa
  const condition=when?" WHEN ("+when+") AND "+guard:" WHEN "+guard;
  return `CREATE TRIGGER IF NOT EXISTS trg_shared_sync_${table}_${entity} AFTER INSERT ON ${table}${condition} BEGIN
   INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json)
-  VALUES((SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),' ${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
+  VALUES((SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
  END`;
 };
 const sharedSyncUpdateTrigger=(table:string,entity:string,columns:string[],key="id",parent?:string,when?:string)=>{
@@ -18,7 +18,7 @@ const sharedSyncUpdateTrigger=(table:string,entity:string,columns:string[],key="
  const condition=when?" WHEN ("+when+") AND "+guard:" WHEN "+guard;
  return `CREATE TRIGGER IF NOT EXISTS trg_shared_sync_${table}_${entity}_update AFTER UPDATE ON ${table}${condition} BEGIN
   INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json)
-  VALUES((SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),' ${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
+  VALUES((SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
  END`;
 };
 
