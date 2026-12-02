@@ -1036,8 +1036,18 @@ async function sharedDomainDue(entity:string,localKey:string):Promise<boolean>{
 }
 
 async function sharedApplyLocal(work:()=>Promise<unknown>){
- await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply','1') ON CONFLICT(key) DO UPDATE SET value='1'");
- try{await work()}finally{await xs("UPDATE sync_metadata SET value='0' WHERE key='cloud_sync_apply'");}
+ const previous=await q("SELECT value FROM sync_metadata WHERE key='cloud_sync_apply'"),previousValue=String(previous[0]?.value||"0");
+ await xs("SAVEPOINT shared_cloud_apply");
+ try{
+  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply','1') ON CONFLICT(key) DO UPDATE SET value='1'");
+  await work();
+  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[previousValue]);
+  await xs("RELEASE SAVEPOINT shared_cloud_apply");
+ }catch(error){
+  await xs("ROLLBACK TO SAVEPOINT shared_cloud_apply").catch(()=>{});
+  await xs("RELEASE SAVEPOINT shared_cloud_apply").catch(()=>{});
+  throw error;
+ }
 }
 async function cloudPermission(permission:string,token:string):Promise<boolean>{
  if(!session||!membership)return false;
