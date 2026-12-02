@@ -950,16 +950,17 @@ async function saveSharedDomainMap(entity:string,localKey:string,cloudId:string,
 }
 async function sharedDomainConflict(entity:string,localKey:string,message:string){
  await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
- await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE entity_type=? AND local_key=? AND status='pending'",[message.slice(0,500),entity,localKey]);
+ await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
 }
 async function sharedDomainFailure(entity:string,localKey:string,error:unknown){
  const message=String((error as Error)?.message||error).slice(0,500);
- await xs("UPDATE sync_shared_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+'||CASE WHEN attempt_count>=7 THEN 3600 ELSE 30*(1 << attempt_count) END||' seconds') WHERE entity_type=? AND local_key=? AND status='pending'",[message,entity,localKey]);
+ await xs("UPDATE sync_shared_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+'||CASE WHEN attempt_count>=7 THEN 3600 ELSE 30*(1 << attempt_count) END||' seconds') WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[message,membership!.organization_id,await cloudDeviceId(),entity,localKey]);
 }
 async function sharedDomainDue(entity:string,localKey:string):Promise<boolean>{
- const pending=await q("SELECT id FROM sync_shared_outbox WHERE entity_type=? AND local_key=? AND status='pending' LIMIT 1",[entity,localKey]);
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending' LIMIT 1",[org,device,entity,localKey]);
  if(!pending.length)return true;
- const due=await q("SELECT id FROM sync_shared_outbox WHERE entity_type=? AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[entity,localKey]);
+ const due=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,entity,localKey]);
  return due.length>0;
 }
 
