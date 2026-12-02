@@ -43,8 +43,9 @@ export default function AccountingWorkspace({session}:{session:WebSession}){
   const costOfSales=plRows.filter(a=>a.account_type==="Cost of Sales").reduce((n,a)=>n+a.amount,0);
   const expenses=plRows.filter(a=>a.account_type==="Expense").reduce((n,a)=>n+a.amount,0);
   const balanceRows=accounts.filter(a=>["Asset","Liability","Equity"].includes(a.account_type)).map(a=>{const t=totals(a,asOf);return {...a,balance:a.account_type==="Asset"?t.debit-t.credit:t.credit-t.debit}});
-  const allPl=accounts.filter(a=>["Revenue","Cost of Sales","Expense"].includes(a.account_type)).map(a=>{const t=totals(a,asOf);return a.account_type==="Revenue"?t.credit-t.debit:t.debit-t.credit});
-  const unclosedEarnings=allPl.filter((_,i)=>accounts.filter(a=>["Revenue","Cost of Sales","Expense"].includes(a.account_type))[i]).reduce((n,v)=>n+v,0);
+  const allRevenue=accounts.filter(a=>a.account_type==="Revenue").reduce((n,a)=>{const t=totals(a,asOf);return n+t.credit-t.debit},0);
+  const allCosts=accounts.filter(a=>["Cost of Sales","Expense"].includes(a.account_type)).reduce((n,a)=>{const t=totals(a,asOf);return n+t.debit-t.credit},0);
+  const unclosedEarnings=allRevenue-allCosts;
   const assetTotal=balanceRows.filter(a=>a.account_type==="Asset").reduce((n,a)=>n+a.balance,0);
   const liabilityTotal=balanceRows.filter(a=>a.account_type==="Liability").reduce((n,a)=>n+a.balance,0);
   const equityTotal=balanceRows.filter(a=>a.account_type==="Equity").reduce((n,a)=>n+a.balance,0);
