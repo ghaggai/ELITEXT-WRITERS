@@ -275,7 +275,21 @@ export async function webOrderEvents(session:WebSession,orderId:string){
 export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage"|"finance.view"|"finance.manage"|"hr.view"|"hr.manage";
 export async function webTeamMembers(session:WebSession){
  const token=await webToken(session);
- return allRows("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.asc,user_id.asc",token);
+ const [members,profiles]=await Promise.all([
+  allRows("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.asc,user_id.asc",token),
+  allRows("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(session.organizationId),token)
+ ]);
+ return members.map((member:any)=>({...member,display_name:profiles.find((p:any)=>p.user_id===member.user_id)?.display_name||""}));
+}
+export async function webSetMemberDisplayName(session:WebSession,userId:string,displayName:string){
+ const token=await webToken(session),name=displayName.trim();
+ if(!name||name.length>100)throw new Error("Enter a display name between 1 and 100 characters.");
+ const rows=await request("/rest/v1/elitext_member_profiles?on_conflict=organization_id,user_id",{
+  method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=representation"},
+  body:JSON.stringify({organization_id:session.organizationId,user_id:userId,display_name:name,updated_by:session.user.id})
+ },token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The team display name was not saved.");
+ return rows[0];
 }
 export async function webMemberPermissions(session:WebSession,userId?:string){
  const token=await webToken(session);
