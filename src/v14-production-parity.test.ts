@@ -4,6 +4,9 @@ const read=(p:string)=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
 const cloudMigration=read("supabase/migrations/20261202233000_shared_production_writers_tasks.sql");
 const paymentPolicy=read("supabase/migrations/20261202234500_writer_earning_payment_rls.sql");
 const taskGuard=read("supabase/migrations/20261202235000_production_least_privilege_hardening.sql");
+const orderProduction=read("supabase/migrations/20261202242000_shared_order_submission_review.sql");
+const orderEventGuard=read("supabase/migrations/20261202243000_order_workflow_event_guard.sql");
+const orderActivity=read("supabase/migrations/20261202244000_order_activity_from_workflow.sql");
 const localMigrations=read("src/v311-migrations.ts");
 const desktopSync=read("src/cloud.ts");
 const browserCloud=read("src/web/cloud.ts");
@@ -31,6 +34,10 @@ describe("V14 shared production schema",()=>{
  it("uses least-privilege policies for writer compensation and tasks",()=>{
   expect(paymentPolicy).toContain("writer_earnings.pay");
   expect(taskGuard).toContain("tasks.manage is required to reassign tasks");
+  expect(orderProduction).toContain("elitext_submit_order_work");
+  expect(orderProduction).toContain("elitext_review_order_work");
+  expect(orderEventGuard).toContain("work_submitted");
+  expect(orderActivity).toContain("elitext_capture_order_workflow_activity");
   expect(cloudMigration).toContain("writer_earnings.approve");
   expect(cloudMigration).toContain("tasks.manage");
   expect(cloudMigration).not.toMatch(/grant[^;]*delete/i);
@@ -51,6 +58,9 @@ describe("V14 desktop local capture and bidirectional adapters",()=>{
   expect(desktopSync).toContain("elitext_assign_order");
   expect(desktopSync).toContain("elitext_update_order_stage");
   expect(desktopSync).toContain("elitext_decide_writer_earning");
+  expect(desktopSync).toContain("elitext_submit_order_work");
+  expect(desktopSync).toContain("elitext_review_order_work");
+  expect(desktopSync).toContain("elitext_record_order_activity");
  });
  it("preserves conflicts and validates linked user and parent records",()=>{
   expect(desktopSync).toContain("sharedDomainConflict(\"task\"");
@@ -67,7 +77,7 @@ describe("V14 browser production workspaces",()=>{
   expect(browserCloud).toContain("webOrderWorkflows(session)");
  });
  it("supports version-checked updates, approvals, payments and task collaboration",()=>{
-  for(const fn of ["webUpdateWriter","webUpdateTask","webAddTaskComment","webDecideWriterEarning","webMarkWriterEarningPaid"])
+  for(const fn of ["webUpdateWriter","webUpdateTask","webAddTaskComment","webDecideWriterEarning","webMarkWriterEarningPaid","webSubmitOrderWork","webReviewOrderWork"])
    expect(browserCloud).toContain("function "+fn);
   expect(browserCloud).toContain("p_expected_version");
  });
@@ -75,6 +85,8 @@ describe("V14 browser production workspaces",()=>{
   for(const label of ["Production board","Writer directory","Writer rates","Writer earnings","Task board"])
    expect(browserUi).toContain(label);
   expect(browserUi).toContain("Create earning");
+  expect(browserUi).toContain("Submit work");
+  expect(browserUi).toContain("Request revision");
   expect(browserUi).toContain("Add a comment");
  });
  it("gates navigation for writer and earnings modules while retaining task self-service",()=>{
