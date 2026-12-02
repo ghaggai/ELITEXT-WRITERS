@@ -2964,7 +2964,16 @@ async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSy
  const org=membership.organization_id,device=await cloudDeviceId();
  const canManage=await cloudPermission("owner.manage",token),canView=await cloudPermission("owner.view",token)||canManage;
  if(!canView)return;
- const fp=(value:unknown)=>operationalFingerprint(value);
+ // Keep the owner-distribution journal link helper in this sync scope. It must
+ // be available for both locally uploaded distributions and records discovered
+ // during the reverse (cloud-to-desktop) pass.
+ const linkJournal=async(localId:number,cloudDistributionId:string)=>{
+  const journals=await q("SELECT id FROM journal_entries WHERE source='owner_distribution' AND source_id=? AND status='posted' ORDER BY id DESC LIMIT 1",[String(localId)]);
+  if(!journals.length)return;
+  const journalMap=await sharedDomainMap("journal_entry",String(journals[0].id));
+  if(journalMap?.cloud_id)await api("/rest/v1/rpc/elitext_link_owner_distribution_journal",{method:"POST",body:JSON.stringify({p_organization_id:org,p_distribution_id:cloudDistributionId,p_journal_id:journalMap.cloud_id})},token);
+ };
+ const fp=(value:Record<string,unknown>)=>operationalFingerprint(value);
  const memberProfiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
  const localUserForCloud=async(id:string|null)=>{if(!id)return null;const profile=memberProfiles.find((p:any)=>p.user_id===id);if(!profile?.display_name)return null;const users=await q("SELECT id,username,full_name FROM users WHERE active=1 AND lower(trim(full_name))=lower(trim(?))",[profile.display_name]);return users.length===1?users[0]:null};
  const cloudUserForLocal=async(username:string|null)=>{if(!username)return null;if(username===me()?.username)return session!.user.id;const users=await q("SELECT full_name FROM users WHERE lower(username)=lower(?) AND active=1",[username]);if(users.length!==1)return null;const matches=memberProfiles.filter((p:any)=>String(p.display_name||"").trim().toLowerCase()===String(users[0].full_name||"").trim().toLowerCase());return matches.length===1?String(matches[0].user_id):null};
