@@ -2,7 +2,7 @@ import React,{useEffect,useState} from "react";
 import {webTeamMembers,webMemberPermissions,webSetMemberPermission,type TeamPermission,type WebSession} from "./cloud";
 const permissionOptions:{id:TeamPermission;label:string;description:string}[]=[
  {id:"orders.view_all",label:"View all orders",description:"See every order header, not only assigned orders"},
- {id:"orders.assign",label:"Assign orders",description:"Assign and reassign production work to active members"},
+ {id:"orders.assign",label:"Assign orders",description:"Reassign orders currently assigned to you; owners and administrators can assign any order to an active member"},
  {id:"orders.update_stage",label:"Update production stages",description:"Move assigned orders through the production workflow"}
 ];
 export default function TeamAccess({session}:{session:WebSession}){
