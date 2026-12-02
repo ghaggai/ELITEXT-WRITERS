@@ -47,7 +47,7 @@ The desktop application remains a local-first SQLite application. Its business w
 Checked against project `tcccvqwwpyecnoasoqmg` on 2 December 2026:
 
 - Project status is healthy.
-- All 25 relevant finance, accounting, HR and payroll tables have row-level security enabled; none of those tables were found with RLS disabled.
+- All 49 public tables have row-level security enabled; no public table was found with RLS disabled.
 - The live refund guard locks the original payment row before checking cumulative refunds.
 - The live credit-note RPC permits Issued, Part Paid and Paid invoices and locks the invoice while checking the remaining credit allowance.
 - The Supabase security linter still reports leaked-password protection disabled and four callable SECURITY DEFINER functions. These are separate security-hardening items; they do not indicate that the 25 checked tables lack RLS and should be reviewed before production sign-off.
@@ -57,12 +57,13 @@ Checked against project `tcccvqwwpyecnoasoqmg` on 2 December 2026:
 All live workflow tests below used temporary rows inside explicit transactions and rolled back the transactions. No test clients, invoices, payments, employees, payroll runs, journals or bank reconciliations were retained.
 
 - Invoice lines → issue invoice → partial payment → credit note → refund: passed after applying `20261202195000_multiline_invoice_header_totals.sql`. The test verified invoice totals, payment balance, credit-adjusted paid status and refund-adjusted part-paid status.
+- Paid invoice → credit note: passed against the live RPC. The two earlier branch migrations that replace this RPC were also corrected to retain support for Issued, Part Paid and Paid invoices, with a regression test added.
 - Employee → compensation → approved leave → payroll preparation → review → approval → payslip payment → payroll journal → PAYE remittance: passed for one employee and one approval level. The resulting payroll journal balanced.
 - Posted journal → bank statement line → match → complete reconciliation: passed.
 
 ### Remaining web/desktop parity blocker
 
-The browser finance workspace currently writes invoices, payments, credit notes, refunds and expense approvals to their finance tables, but does not post those events to the shared accounting ledger. Its expense approval handler only updates the expense status. The desktop has a separate local automatic posting queue in `src/acct.ts`; the browser AdminWorkspace does not invoke an equivalent workflow. Consequently, the browser financial statements can omit transactions that exist in the browser finance screens. This remains a release blocker and requires a shared, idempotent finance-to-ledger posting workflow plus browser UI integration.
+The browser finance workspace currently writes invoices, payments, credit notes, refunds and expense approvals to their finance tables, but does not post those events to the shared accounting ledger. A rollback-only live test confirmed that approving an expense creates no ledger journal. Its expense approval handler only updates the expense status. The desktop has a separate local automatic posting queue in `src/acct.ts`; the browser AdminWorkspace does not invoke an equivalent workflow. Consequently, the browser financial statements can omit transactions that exist in the browser finance screens. This remains a release blocker and requires a shared, idempotent finance-to-ledger posting workflow plus browser UI integration.
 
 The full Vitest suite, TypeScript check and production build must be rerun after the latest migration and regression test commit. The prior automated-test result recorded below predates these changes.
 
