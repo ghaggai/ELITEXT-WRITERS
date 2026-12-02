@@ -923,6 +923,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  }
  await syncHrEmployees(token,limit,result);
  await syncHrLeaveAndCompensation(token,limit,result);
+ await syncSensitiveEmployeeProfiles(token,limit,result);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
  return result;
@@ -1110,6 +1111,64 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
 
+}
+
+
+async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!await cloudPermission("payroll.prepare",token))return;
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const employees=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
+ for(const employee of employees){
+  const employeeMap=await sharedDomainMap("employee",String(employee.id));
+  if(!employeeMap||employeeMap.sync_state!=="synced")continue;
+  const key=String(employee.id),map=await sharedDomainMap("employee_payroll_profile",key);
+  const value={employee_id:employeeMap.cloud_id,id_number:employee.id_number||null,kra_pin:employee.kra_pin||null,nssf_number:employee.nssf_no||null,shif_number:employee.shif_no||null,bank_name:null,bank_account:employee.bank_info||null,resident:!!Number(employee.resident),insurance_premiums_cents:Number(employee.insurance_cents||0),other_deductions_cents:Number(employee.other_ded_cents||0),paye_exemption:employee.paye_exempt||null,nssf_exemption:employee.nssf_exempt||null,shif_exemption:employee.shif_exempt||null,ahl_exemption:employee.ahl_exempt||null};
+  const hash=await sharedDomainFingerprint(value);
+  try{
+   if(!map){
+    const existing=await api("/rest/v1/elitext_payroll_tax_profiles?select=id,version,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption&organization_id=eq."+encodeURIComponent(org)+"&employee_id=eq."+encodeURIComponent(employeeMap.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The restricted payroll profile lookup is invalid.");
+    if(existing.length){
+     const r=existing[0],remoteValue={employee_id:employeeMap.cloud_id,id_number:r.id_number||null,kra_pin:r.kra_pin||null,nssf_number:r.nssf_number||null,shif_number:r.shif_number||null,bank_name:r.bank_name||null,bank_account:r.bank_account||null,resident:!!r.resident,insurance_premiums_cents:Number(r.insurance_premiums_cents||0),other_deductions_cents:Number(r.other_deductions_cents||0),paye_exemption:r.paye_exemption||null,nssf_exemption:r.nssf_exemption||null,shif_exemption:r.shif_exemption||null,ahl_exemption:r.ahl_exemption||null};
+     const remoteHash=await sharedDomainFingerprint(remoteValue);
+     await saveSharedDomainMap("employee_payroll_profile",key,String(r.id),Number(r.version),remoteHash);
+     if(remoteHash!==hash){await sharedDomainConflict("employee_payroll_profile",key,"A payroll profile already exists in the cloud and differs from this desktop. Both copies were preserved.");result.conflicts++;}
+    }else{
+     const created=await api("/rest/v1/elitext_payroll_tax_profiles?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The restricted payroll profile upload was not confirmed.");
+     await saveSharedDomainMap("employee_payroll_profile",key,String(created[0].id),Number(created[0].version),hash);
+    }
+   }else if(map.sync_state!=="conflict"){
+    const remote=await api("/rest/v1/elitext_payroll_tax_profiles?select=id,version,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(remote)||remote.length!==1)throw new Error("The restricted payroll profile is missing or inaccessible.");
+    const r=remote[0],remoteValue={employee_id:employeeMap.cloud_id,id_number:r.id_number||null,kra_pin:r.kra_pin||null,nssf_number:r.nssf_number||null,shif_number:r.shif_number||null,bank_name:r.bank_name||null,bank_account:r.bank_account||null,resident:!!r.resident,insurance_premiums_cents:Number(r.insurance_premiums_cents||0),other_deductions_cents:Number(r.other_deductions_cents||0),paye_exemption:r.paye_exemption||null,nssf_exemption:r.nssf_exemption||null,shif_exemption:r.shif_exemption||null,ahl_exemption:r.ahl_exemption||null},remoteHash=await sharedDomainFingerprint(remoteValue);
+    if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("employee_payroll_profile",key,"The restricted payroll profile changed on both devices. Neither copy was overwritten.");result.conflicts++;continue;}
+    if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
+     await sharedApplyLocal(()=>xs("UPDATE employees SET id_number=?,kra_pin=?,nssf_no=?,shif_no=?,bank_info=?,resident=?,insurance_cents=?,other_ded_cents=?,paye_exempt=?,nssf_exempt=?,shif_exempt=?,ahl_exempt=? WHERE id=?",[r.id_number,r.kra_pin,r.nssf_number,r.shif_number,r.bank_account,Number(r.resident),Number(r.insurance_premiums_cents),Number(r.other_deductions_cents),r.paye_exemption,r.nssf_exemption,r.shif_exemption,r.ahl_exemption,Number(employee.id)]));
+     await saveSharedDomainMap("employee_payroll_profile",key,map.cloud_id,Number(r.version),remoteHash);
+    }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
+     const updated=await api("/rest/v1/elitext_payroll_tax_profiles?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(updated)||updated.length!==1){await sharedDomainConflict("employee_payroll_profile",key,"The payroll profile changed in the cloud during the update.");result.conflicts++;continue;}
+     await saveSharedDomainMap("employee_payroll_profile",key,map.cloud_id,Number(updated[0].version),hash);
+    }
+   }
+  }catch(error){result.errors.push({entity:"employee_payroll_profile",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const remoteRows=await api("/rest/v1/elitext_payroll_tax_profiles?select=id,employee_id,version,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption&organization_id=eq."+encodeURIComponent(org)+"&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteRows))throw new Error("The restricted payroll profile list is invalid.");
+ for(const r of remoteRows){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee_payroll_profile' AND cloud_id=?",[org,device,r.id]);
+  if(found.length)continue;
+  const employee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=? AND sync_state='synced'",[org,device,r.employee_id]);
+  if(!employee.length)continue;
+  const localId=Number(employee[0].local_key),localRows=await q("SELECT * FROM employees WHERE id=?",[localId]);
+  if(!localRows.length)continue;
+  const local=localRows[0],remoteValue={employee_id:String(r.employee_id),id_number:r.id_number||null,kra_pin:r.kra_pin||null,nssf_number:r.nssf_number||null,shif_number:r.shif_number||null,bank_name:r.bank_name||null,bank_account:r.bank_account||null,resident:!!r.resident,insurance_premiums_cents:Number(r.insurance_premiums_cents||0),other_deductions_cents:Number(r.other_deductions_cents||0),paye_exemption:r.paye_exemption||null,nssf_exemption:r.nssf_exemption||null,shif_exemption:r.shif_exemption||null,ahl_exemption:r.ahl_exemption||null};
+  const localValue={employee_id:String(r.employee_id),id_number:local.id_number||null,kra_pin:local.kra_pin||null,nssf_number:local.nssf_no||null,shif_number:local.shif_no||null,bank_name:null,bank_account:local.bank_info||null,resident:!!Number(local.resident),insurance_premiums_cents:Number(local.insurance_cents||0),other_deductions_cents:Number(local.other_ded_cents||0),paye_exemption:local.paye_exempt||null,nssf_exemption:local.nssf_exempt||null,shif_exemption:local.shif_exempt||null,ahl_exemption:local.ahl_exempt||null};
+  const remoteHash=await sharedDomainFingerprint(remoteValue),localHash=await sharedDomainFingerprint(localValue);
+  if(localHash!==remoteHash){await result.errors.push({entity:"employee_payroll_profile",localId:String(localId),message:"A cloud payroll profile exists for this employee but the local profile differs. Resolve the identity before applying sensitive details."});continue;}
+  await saveSharedDomainMap("employee_payroll_profile",String(localId),String(r.id),Number(r.version),remoteHash);
+ }
 }
 
 
