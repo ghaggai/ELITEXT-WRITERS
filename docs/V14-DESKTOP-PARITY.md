@@ -104,4 +104,4 @@ The code and schema are not production-sign-off until all of the following are c
 6. Verify partial payroll payment, statutory remittance and payroll-to-ledger posting can be retried without duplicate payments, remittances or journals.
 7. Verify credit note issue and refund creation across two devices, including retry after an interrupted upload and cloud-to-desktop downloads.
 
-Latest CI is green on `e13ac07f237acf08f33d2bdd081e3f5353d5b964`: 42 test files and 509 tests passed; Supabase Edge Function type-check, TypeScript check and production build passed. V3.10 compatibility validation passed as well. Automated validation does not replace real two-install, signed-in role and user backup/restore acceptance.
+Latest CI is green on `84aa2c871fa13a40cd383136bedd202166fdc5e9`: 42 test files and 510 tests passed; Supabase Edge Function type-check, TypeScript check and production web build passed. V3.10 compatibility validation passed as well. Automated validation does not replace real two-install, signed-in role and user backup/restore acceptance.
