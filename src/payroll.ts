@@ -1,7 +1,7 @@
 /* Pure Kenyan payroll engine. All money in KES cents. Rates are DATA (see DEFAULT_PARAMS / payroll_params table), never hard-coded in calculations. */
-export type Params={bands:[number|null,number][];relief:number;nssfRate:number;nssfLel:number;nssfUel:number;nssfBase:"gross"|"basic";shifRate:number;shifMin:number;ahlEmp:number;ahlEr:number;nita:number;insRate:number;insCap:number;on:{paye:boolean;nssf:boolean;shif:boolean;ahl:boolean;nita:boolean}};
+export type Params={bands:[number|null,number][];relief:number;nssfRate:number;nssfLel:number;nssfUel:number;nssfBase:"gross"|"basic";shifRate:number;shifMin:number;ahlEmp:number;ahlEr:number;nita:number;insRate:number;insCap:number;prorationBasis:"calendar"|"working";deductUnpaidLeave:boolean;on:{paye:boolean;nssf:boolean;shif:boolean;ahl:boolean;nita:boolean}};
 /** Default statutory rates effective 1 Feb 2026: KRA PAYE bands and relief, NSSF Year 4 (LEL KES 9,000; UEL KES 108,000), SHIF 2.75% with KES 300 minimum, AHL 1.5% employee and employer, NITA KES 50. All parameters remain effective-dated and configurable; verify official notices before each payroll. */
-export const DEFAULT_PARAMS:Params={bands:[[2400000,10],[3233300,25],[50000000,30],[80000000,32.5],[null,35]],relief:240000,nssfRate:6,nssfLel:900000,nssfUel:10800000,nssfBase:"gross",shifRate:2.75,shifMin:30000,ahlEmp:1.5,ahlEr:1.5,nita:5000,insRate:15,insCap:500000,on:{paye:true,nssf:true,shif:true,ahl:true,nita:true}};
+export const DEFAULT_PARAMS:Params={bands:[[2400000,10],[3233300,25],[50000000,30],[80000000,32.5],[null,35]],relief:240000,nssfRate:6,nssfLel:900000,nssfUel:10800000,nssfBase:"gross",shifRate:2.75,shifMin:30000,ahlEmp:1.5,ahlEr:1.5,nita:5000,insRate:15,insCap:500000,prorationBasis:"calendar",deductUnpaidLeave:true,on:{paye:true,nssf:true,shif:true,ahl:true,nita:true}};
 export const paramsToRows=(p:Params)=>Object.entries(p).map(([k,v])=>[k,JSON.stringify(v)] as [string,string]);
 export const rowsToParams=(rows:{key:string;value:string}[]):Params=>{const o:any={...DEFAULT_PARAMS};for(const r of rows)o[r.key]=JSON.parse(r.value);return o};
 export function validateParams(p:Params){
@@ -9,7 +9,7 @@ export function validateParams(p:Params){
  let prev=0;for(const [u,r] of p.bands){if(r<0||r>100)return "PAYE rates must be between 0 and 100.";if(u!==null){if(u<=prev)return "PAYE band limits must increase.";prev=u}}
  for(const k of ["nssfRate","shifRate","ahlEmp","ahlEr","insRate"] as const)if(!(p[k]>=0&&p[k]<=100))return `${k} must be between 0 and 100.`;
  if(!(p.nssfUel>p.nssfLel&&p.nssfLel>=0))return "NSSF upper earnings limit must be above the lower limit.";
- for(const k of ["relief","shifMin","nita","insCap"] as const)if(!(p[k]>=0))return `${k} cannot be negative.`;
+ if(!["calendar","working"].includes(p.prorationBasis))return "Proration basis must be calendar or working days.";\n if(typeof p.deductUnpaidLeave!=="boolean")return "Unpaid leave deduction must be enabled or disabled.";\n for(const k of ["relief","shifMin","nita","insCap"] as const)if(!(p[k]>=0))return `${k} cannot be negative.`;
  return ""}
 export type Inp={basic:number;allowances:number;piece?:number;bonus:number;overtime:number;otherDed:number;insurance:number;resident:boolean;exempt:{paye?:string|null;nssf?:string|null;shif?:string|null;ahl?:string|null}};
 export function compute(i:Inp,p:Params){
@@ -54,3 +54,19 @@ export function prorate(i:ProrateIn):ProrateOut{
  if(ud>0)notes.push(`${ud} unpaid leave day(s) deducted.`);
  if(!full)notes.push("Personal relief is applied in full for a part month; confirm this treatment with your accountant.");
  return {basic:Math.round(basic),allow:Math.round(allow),paid,den,partial,employedWorking:ew,unpaidDays:ud,note:notes.join(" "),none:false}}
+
+/** Counts weekdays in an inclusive range. The cloud payroll contract uses the same weekend-only calendar on every platform. */
+export function workingDaysBetween(from:string,to:string):number {
+ if(!from||!to||from>to)return 0;let count=0;
+ for(let d=new Date(from+"T00:00:00Z");d<=new Date(to+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+1)){const day=d.getUTCDay();if(day!==0&&day!==6)count++}
+ return count;
+}
+/** Counts distinct approved unpaid-leave weekdays overlapping the employed part of a payroll month. */
+export function approvedUnpaidLeaveDays(from:string,to:string,requests:{from_date:string;to_date:string;status?:string;leave_type?:string}[]):number {
+ if(from>to)return 0;const days=new Set<string>();
+ for(const request of requests){if(request.status&&request.status!=="Approved")continue;if(request.leave_type&&request.leave_type!=="Unpaid")continue;
+  const a=request.from_date>from?request.from_date:from,b=request.to_date<to?request.to_date:to;if(a>b)continue;
+  for(let d=new Date(a+"T00:00:00Z");d<=new Date(b+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+1)){const day=d.getUTCDay();if(day!==0&&day!==6)days.add(d.toISOString().slice(0,10))}
+ }
+ return days.size;
+}
