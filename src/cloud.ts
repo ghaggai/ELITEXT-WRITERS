@@ -1233,7 +1233,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      const existing=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes&organization_id=eq."+encodeURIComponent(org)+"&invoice_number=eq."+encodeURIComponent(payload.invoice.invoice_number),{method:"GET"},token) as any[];
      if(!Array.isArray(existing))throw new Error("The cloud invoice identity lookup is invalid.");
      if(existing.length){
-      const r=existing[0],existingLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+      const r=existing[0],existingLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",limit,token) as any[];
       const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:existingLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
       await saveSharedDomainMap("invoice",key,String(r.id),Number(r.version),remoteHash);
       if(remoteHash!==hash){await sharedDomainConflict("invoice",key,"An invoice with this number exists in the cloud with different content. Both copies were preserved.");result.conflicts++;continue;}
@@ -1252,7 +1252,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      const remote=await api("/rest/v1/elitext_finance_invoices?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud invoice could not be confirmed.");
      await saveSharedDomainMap("invoice",key,created,Number(remote[0].version),hash);
-     const remoteLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(created)+"&order=line_no.asc",{method:"GET"},token) as any[];
+     const remoteLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(created)+"&order=line_no.asc",limit,token) as any[];
      const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
      if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The cloud invoice line count does not match the desktop invoice.");
      for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("invoice_line",String(localLines[i].id),String(remoteLines[i].id),1,await sharedDomainFingerprint(payload.lines[i]));
@@ -1264,7 +1264,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     }else if(map.sync_state!=="conflict"){
      const remote=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud invoice is missing or inaccessible.");
-     const r=remote[0],remoteLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+     const r=remote[0],remoteLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
      const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:remoteLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
      if(row.status==="sent"&&r.status==="Draft"){
       const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+Number(r.version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
@@ -1302,7 +1302,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   try{
    const client=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='client' AND cloud_id=? AND sync_state='synced'",[org,device,remote.client_id]);
    if(!client.length)throw new Error("Download the invoice client before its invoice.");
-   const lines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+   const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",limit,token) as any[];
    if(!Array.isArray(lines)||!lines.length)throw new Error("The cloud invoice has no readable line items.");
    const rates=[...new Set(lines.map((l:any)=>Number(l.tax_rate)))];if(rates.length>1)throw new Error("This invoice uses different tax rates per line, which the current desktop invoice editor cannot represent without losing detail.");
    const currency=String(remote.currency),status=remote.status==="Draft"?"draft":remote.status==="Void"?"cancelled":"sent";
@@ -1387,7 +1387,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     if(!Array.isArray(existing))throw new Error("The cloud credit note identity lookup is invalid.");
     let remoteId="",remoteVersion=1,remoteStatus="Draft";
     if(existing.length){
-     const r=existing[0],existingLines=await api("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+     const r=existing[0],existingLines=await apiPaged("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",limit,token) as any[];
      const remoteHash=await sharedDomainFingerprint({invoice_id:String(r.invoice_id),credit_number:String(r.credit_number),issue_date:String(r.issue_date),reason:String(r.reason),currency:String(r.currency),lines:existingLines.map((l:any)=>({line_no:Number(l.line_no),description:String(l.description),quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
      remoteId=String(r.id);remoteVersion=Number(r.version);remoteStatus=String(r.status);
      await saveSharedDomainMap("credit_note",key,remoteId,remoteVersion,remoteHash);
@@ -1452,7 +1452,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
  for(const remote of remoteCredits){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='credit_note' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
   const invoice=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.invoice_id]);if(!invoice.length)continue;
-  const lines=await api("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+  const lines=await apiPaged("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",limit,token) as any[];
   if(!Array.isArray(lines))throw new Error("Cloud credit note lines are invalid.");
   const status=remote.status==="Draft"?"draft":remote.status==="Void"?"void":"issued";
   await sharedApplyLocal(async()=>{
@@ -1538,7 +1538,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
    try{
     const account=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=? AND sync_state='synced'",[org,device,remote.account_id]);
     if(!account.length)throw new Error("The bank account for this reconciliation is not mapped locally.");
-    const lines=await api("/rest/v1/elitext_accounting_bank_statement_lines?select=id,statement_date,description,reference,amount_cents,matched_journal_line_id,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remote.id)+"&order=statement_date.asc,created_at.asc,id.asc",{method:"GET"},token) as any[];
+    const lines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,statement_date,description,reference,amount_cents,matched_journal_line_id,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remote.id)+"&order=statement_date.asc,created_at.asc,id.asc",limit,token) as any[];
     if(!Array.isArray(lines))throw new Error("The cloud bank statement lines are invalid.");
     const payload={account_id:String(remote.account_id),statement_date:String(remote.statement_date),opening_balance_cents:Number(remote.opening_balance_cents),closing_balance_cents:Number(remote.closing_balance_cents),currency:String(remote.currency),lines:[] as any[]};
     for(const line of lines){
@@ -1605,7 +1605,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status,required_approvals&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The prepared payroll run could not be confirmed.");
      await saveSharedDomainMap("payroll_run",key,created,Number(remote[0].version),hash);
-     const remoteSlips=await api("/rest/v1/elitext_payroll_slips?select=id,employee_id&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
+     const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,employee_id&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(created),limit,token) as any[];
      const localRows=await q("SELECT id,employee_id FROM payslips WHERE run_id=?",[Number(run.id)]);
      if(!Array.isArray(remoteSlips)||remoteSlips.length!==localRows.length)throw new Error("The prepared payroll slip count does not match the local run.");
      for(const local of localRows){const emp=await sharedDomainMap("employee",String(local.employee_id)),remoteSlip=remoteSlips.find((s:any)=>s.employee_id===emp?.cloud_id);if(!remoteSlip)throw new Error("A prepared payslip could not be mapped to its employee.");await saveSharedDomainMap("payslip",String(local.id),String(remoteSlip.id),1,await sharedDomainFingerprint({run:created,employee:emp!.cloud_id}));}
@@ -1642,7 +1642,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
     }
     if(run.status==="Paid"&&!canPay){await sharedDomainConflict("payroll_run",key,"Payroll payment history requires payroll.pay permission and has not been synchronised.");result.conflicts++;}
     if(run.status==="Paid"&&canPay){
-     const remoteSlips=await api("/rest/v1/elitext_payroll_slips?select=id,payment_status&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
+     const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,payment_status&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),limit,token) as any[];
      const localPaid=await q("SELECT id,pay_ref,status FROM payslips WHERE run_id=? AND status='Paid'",[Number(run.id)]);
      for(const local of localPaid){
       const slipMap=await sharedDomainMap("payslip",String(local.id)),remoteSlip=remoteSlips?.find((s:any)=>s.id===slipMap?.cloud_id);
@@ -1674,7 +1674,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
    try{
     const param=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND cloud_id=?",[org,device,remote.parameters_id]);
     if(!param.length)throw new Error("Download the statutory parameter set before the payroll run.");
-    const remoteSlips=await api("/rest/v1/elitext_payroll_slips?select=id,employee_id,basic_cents,allowances_cents,piece_cents,bonus_cents,overtime_cents,gross_cents,nssf_cents,nssf_employer_cents,shif_cents,ahl_cents,ahl_employer_cents,nita_cents,taxable_cents,tax_cents,relief_cents,paye_cents,other_deductions_cents,net_cents,employer_cost_cents,flags,payment_status,paid_at,payment_reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id),{method:"GET"},token) as any[];
+    const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,employee_id,basic_cents,allowances_cents,piece_cents,bonus_cents,overtime_cents,gross_cents,nssf_cents,nssf_employer_cents,shif_cents,ahl_cents,ahl_employer_cents,nita_cents,taxable_cents,tax_cents,relief_cents,paye_cents,other_deductions_cents,net_cents,employer_cost_cents,flags,payment_status,paid_at,payment_reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id),limit,token) as any[];
     if(!Array.isArray(remoteSlips)||!remoteSlips.length)throw new Error("The cloud payroll run has no readable payslips.");
     const employees:any[]=[];
     for(const slip of remoteSlips){const employee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=? AND sync_state='synced'",[org,device,slip.employee_id]);if(!employee.length)throw new Error("Download all employees before importing the payroll run.");employees.push(Number(employee[0].local_key));}
@@ -1783,7 +1783,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
   return {journal_number:String(heads[0].number),journal_date:String(heads[0].date),memo:String(heads[0].memo||""),currency:String(heads[0].ccy),kes_per_usd:Number(heads[0].rate),source:String(heads[0].source||"manual"),source_id:heads[0].source_id||null,lines:normalized};
  };
  const remotePayload=async(r:any)=>{
-  const lines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(r.id)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
+  const lines=await apiPaged("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(r.id)+"&order=created_at.asc,id.asc",limit,token) as any[];
   if(!Array.isArray(lines)||lines.length<2)throw new Error("The cloud journal has an incomplete line set.");
   const mapped:any[]=[];
   for(const line of lines){
@@ -1815,7 +1815,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
       if(typeof remoteId!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(remoteId))throw new Error("The server-side journal posting workflow returned an invalid ID.");
       const confirmed=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
       if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="posted")throw new Error("The posted journal could not be confirmed in the cloud.");
-      const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
+      const remoteLines=await apiPaged("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId),limit,token) as any[];
       const localLines=await q("SELECT jl.id,jl.account_id,a.code AS account_code,jl.ccy,jl.orig_debit,jl.orig_credit,jl.memo FROM journal_lines jl JOIN accounts a ON a.id=jl.account_id WHERE jl.entry_id=? ORDER BY jl.id",[Number(row.id)]);
       if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The posted journal line count does not match the local journal.");
       const unused=[...remoteLines];
@@ -1843,7 +1843,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
    try{
     const payload=await remotePayload(remote),hash=await sharedDomainFingerprint(payload),duplicate=await q("SELECT id FROM journal_entries WHERE number=?",[remote.journal_number]);
     if(duplicate.length){const localHash=await sharedDomainFingerprint(await localPayload(Number(duplicate[0].id)));if(localHash!==hash){result.errors.push({entity:"journal_entry",localId:String(duplicate[0].id),message:"A local journal has the same number but different content; manual ledger review is required."});continue;}await saveSharedDomainMap("journal_entry",String(duplicate[0].id),String(remote.id),1,hash);continue;}
-    const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_base_cents,credit_base_cents,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remote.id)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
+    const remoteLines=await apiPaged("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_base_cents,credit_base_cents,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remote.id)+"&order=created_at.asc,id.asc",limit,token) as any[];
     if(!Array.isArray(remoteLines)||remoteLines.length!==payload.lines.length)throw new Error("The cloud journal lines could not be downloaded completely.");
     await xs("BEGIN IMMEDIATE");
     try{
