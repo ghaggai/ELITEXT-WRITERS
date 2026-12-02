@@ -1057,6 +1057,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }catch(error){result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
+  if(await cloudPermission("payroll.prepare",token)){
   const remoteRows=await api("/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note,created_by&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud compensation history is invalid.");
   for(const remote of remoteRows){
