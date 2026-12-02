@@ -352,8 +352,8 @@ describe("V14 supplier metadata and expense payment/cancellation sync",()=>{
   expect(cloud).toContain("cancelled_at:r.cancelled_at");
   expect(cloud).toContain("original payment or cancellation actor is not the currently authenticated cloud user");
   expect(cloud).toContain("final expense approval or rejection was performed by a different user");
-  expect(cloud).toContain("paid_by:session!.user.id");
-  expect(cloud).toContain("cancelled_by:session!.user.id");
+  expect(cloud).toContain('paid_by:String(row.status)==="Paid"?session!.user.id:null');
+  expect(cloud).toContain('cancelled_by:String(row.status)==="Cancelled"?session!.user.id:null');
  });
 });
 
@@ -370,6 +370,6 @@ describe("V14 final queue acknowledgement and partial payroll payment sync",()=>
  it("does not upload payment, cancellation or approval decisions under another local user's cloud identity",()=>{
   expect(cloud).toContain("SELECT email FROM users WHERE username=?");
   expect(cloud).toContain("expense_approvals WHERE expense_id=?");
-  expect(cloud).toContain("original expense approval or rejection was performed by a different user");
+  expect(cloud).toContain("final expense approval or rejection was performed by a different user");
  });
 });
