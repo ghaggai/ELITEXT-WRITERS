@@ -937,9 +937,11 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await runAdapter("payroll_parameter",()=>syncPayrollParameters(token,limit,result));
  await runAdapter("payroll_run",()=>syncPayrollRuns(token,limit,result));
  if(adaptersSucceeded){
-  const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token);
+  const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token),canSelfLeave=allowed("self.service")&&membership!.role==="employee";
   const ack=async(types:string[],allowed:boolean)=>{if(allowed)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type IN("+types.map(()=>"?").join(",")+") AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,...types,org,device]);};
-  await ack(["employee","leave_request","employee_compensation"],canHr);
+  await ack(["employee"],canHr);
+  await ack(["leave_request"],canHr||canSelfLeave);
+  await ack(["employee_compensation"],canHr||canPayroll);
   await ack(["supplier","expense","invoice","invoice_line","payment","credit_note","credit_note_line","refund"],canFinance);
   await ack(["account","exchange_rate"],canAccounting);
   await ack(["journal_entry"],canPost);
