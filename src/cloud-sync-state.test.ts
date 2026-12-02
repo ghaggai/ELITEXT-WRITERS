@@ -771,3 +771,11 @@ describe("V14 manual domain conflict recheck",()=>{
   expect(cloud).toContain("status='conflict'");
  });
 });
+
+describe("V14 convergence after manual conflict recheck",()=>{
+ it("accepts identical independently edited leave requests and sensitive payroll profiles",()=>{
+  expect(cloud).toContain("if(remoteHash===hash&&hash!==map.last_synced_fingerprint)");
+  expect(cloud).toContain('saveSharedDomainMap("leave_request",key,map.cloud_id,Number(r.version),hash)');
+  expect(cloud).toContain('saveSharedDomainMap("employee_payroll_profile",key,map.cloud_id,Number(r.version),hash)');
+ });
+});
