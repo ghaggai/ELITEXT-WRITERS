@@ -644,3 +644,17 @@ describe("V14 read-only mapped supplier and expense refresh",()=>{
   expect(adapter).toContain("Local and cloud expense details changed independently");
  });
 });
+
+describe("V14 read-only mapped invoice refresh",()=>{
+ it("refreshes mapped cloud draft invoice edits when the desktop invoice remains unchanged",()=>{
+  const start=cloud.indexOf("const remoteInvoices=await apiPaged");
+  const end=cloud.indexOf("if(canEditPayments){",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(found.length)");
+  expect(adapter).toContain("localHash===map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint");
+  expect(adapter).toContain("applyCloudDraftInvoice(Number(localId),remote,lines,remoteHash)");
+ });
+ it("does not overwrite issued invoice lines when remote and local content diverge",()=>{
+  expect(cloud).toContain("An issued or void cloud invoice has content that differs from the local copy");
+ });
+});
