@@ -295,7 +295,7 @@ describe("V14 permission-aware retry and employee self-service sync",()=>{
  });
  it("does not let payroll-only access push employee master-data changes",()=>{
   expect(cloud).toContain("if(canManage){");
-  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canView&&!canSelf)return;");
+  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canPayrollApprove&&!canPayrollApproveL1&&!canView&&!canSelf)return;");
  });
 });
 
@@ -377,7 +377,7 @@ describe("V14 final queue acknowledgement and partial payroll payment sync",()=>
 describe("V14 read-only HR and payroll leave sync permissions",()=>{
  it("allows hr.view members to download employee and leave data without granting HR writes",()=>{
   expect(cloud).toContain('canView=await cloudPermission("hr.view"');
-  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canView&&!canSelf)return;");
+  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canPayrollApprove&&!canPayrollApproveL1&&!canView&&!canSelf)return;");
   expect(cloud).toContain("canManageHr||canViewHr||canPayrollPrepare||canSelfRequest");
  });
  it("keeps payroll-only leave access read-only and gated by payroll.prepare",()=>{
