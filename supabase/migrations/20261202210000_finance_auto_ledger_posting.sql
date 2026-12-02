@@ -110,7 +110,7 @@ begin
  elsif tg_table_name='elitext_finance_payments' then
   if tg_op<>'INSERT' then return new;end if;
   select * into v_payment from public.elitext_finance_payments where organization_id=v_org and id=new.id;
-  select currency,paid_at,invoice_number into v_currency,v_date,v_memo from public.elitext_finance_invoices where organization_id=v_org and id=new.invoice_id;
+  select currency into v_currency from public.elitext_finance_invoices where organization_id=v_org and id=new.invoice_id;
   if v_currency not in ('USD','KES') then raise exception 'Ledger posting currently supports KES and USD payments only';end if;
   v_id:=new.id;v_amount:=new.amount_cents;v_source:='payment';v_number:='FIN-PAY-'||substr(replace(v_id::text,'-',''),1,20);
   v_memo:='Payment '||new.reference;
