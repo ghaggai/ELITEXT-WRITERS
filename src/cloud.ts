@@ -1004,8 +1004,10 @@ async function cloudPermission(permission:string,token:string):Promise<boolean>{
  }catch{return false;}
 }
 async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyncResult){
- if(!await cloudPermission("hr.manage",token))return;
+ const canManage=await cloudPermission("hr.manage",token),canPayroll=await cloudPermission("payroll.prepare",token),canSelf=allowed("self.service")&&membership!.role==="employee";
+ if(!canManage&&!canPayroll&&!canSelf)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
+ if(canManage){
  const localRows=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
  for(const row of localRows){
   const key=String(row.id);if(!await sharedDomainDue("employee",key))continue;
@@ -1043,14 +1045,21 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
    }
   }catch(error){await sharedDomainFailure("employee",key,error);result.errors.push({entity:"employee",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
+ }
  const remoteRows=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteRows))throw new Error("The cloud employee list is invalid.");
  for(const r of remoteRows){
   const maps=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=?",[org,device,r.id]);
   if(maps.length)continue;
-  const duplicate=await q("SELECT id FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?)",[r.employee_number,r.full_name,r.start_date]);
-  if(duplicate.length){await sharedDomainConflict("employee",String(duplicate[0].id),"A matching local employee exists without a cloud mapping. Manual identity review is required.");result.conflicts++;continue;}
+  const duplicate=await q("SELECT * FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?)",[r.employee_number,r.full_name,r.start_date]);
   const value={employee_number:String(r.employee_number),full_name:String(r.full_name),work_email:r.work_email||null,phone:r.phone||null,job_title:r.job_title||null,department:r.department||null,start_date:String(r.start_date),employment_type:String(r.employment_type),status:String(r.status),end_date:r.end_date||null,notes:r.notes||null};
+  if(duplicate.length){
+   const local=duplicate[0],localValue={employee_number:String(local.emp_no),full_name:String(local.full_name),work_email:local.email||null,phone:local.phone||null,job_title:local.job_title||null,department:local.department||null,start_date:String(local.start_date),employment_type:String(local.emp_type||"Permanent"),status:String(local.status||"Active"),end_date:local.end_date||null,notes:local.notes||null};
+   if(String(local.email||"").toLowerCase()===String(r.work_email||"").toLowerCase()&&await sharedDomainFingerprint(localValue)===await sharedDomainFingerprint(value)){
+    await saveSharedDomainMap("employee",String(local.id),String(r.id),Number(r.version),await sharedDomainFingerprint(value));continue;
+   }
+   await sharedDomainConflict("employee",String(local.id),"A matching local employee exists without a cloud mapping and its details differ. Manual identity review is required.");result.conflicts++;continue;
+  }
   await sharedApplyLocal(async()=>{await xs("INSERT INTO employees(emp_no,full_name,email,phone,job_title,department,emp_type,start_date,end_date,status,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[value.employee_number,value.full_name,value.work_email,value.phone,value.job_title,value.department,value.employment_type,value.start_date,value.end_date,value.status,value.notes]);});
   const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
   if(!localId)throw new Error("The downloaded employee could not be mapped to a local record.");
