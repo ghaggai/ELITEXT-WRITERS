@@ -920,6 +920,8 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
    }
   }catch(error){result.errors.push({entity:"order_instruction",localId:String(remote.order_id),message:String((error as Error)?.message||error).slice(0,500)});}
  }
+ await syncHrEmployees(token,limit,result);
+ await syncHrLeaveAndCompensation(token,limit,result);
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
  return result;
 }
