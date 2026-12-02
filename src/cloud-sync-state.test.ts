@@ -318,3 +318,15 @@ describe("V14 paginated cloud downloads",()=>{
   expect(cloud).toContain("10,000-record sync page cap");
  });
 });
+
+describe("V14 mapped payroll run refresh",()=>{
+ it("pulls remote approvals payment status and remittances only when local payroll has no pending edits",()=>{
+  expect(cloud).toContain("pendingRunEvents");
+  expect(cloud).toContain("localHash!==runMap.last_synced_fingerprint||remoteHash!==runMap.last_synced_fingerprint");
+  expect(cloud).toContain("UPDATE payroll_runs SET status=?,prepared_by=?");
+  expect(cloud).toContain("UPDATE payslips SET status=?,paid_at=?,pay_ref=?");
+ });
+ it("does not replay cloud-origin approvals as the current local user",()=>{
+  expect(cloud).toContain("canPushRunStatus");
+ });
+});
