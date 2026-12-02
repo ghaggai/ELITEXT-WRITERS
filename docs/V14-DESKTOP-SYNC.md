@@ -35,6 +35,10 @@ The existing operational protocol continues to synchronise clients, services, le
 | Bank reconciliation | Resumable header/line upload, retry-safe identity matching, cloud matching/completion RPCs and mapped cross-device refresh | Complex ignored-line and live cross-device cases still need acceptance testing |
 | Payroll parameters | Effective-dated versioned sync; mapped parameters refresh for read-only payroll preparers | Conflicting statutory settings require manual review |
 | Payroll runs and payslips | Idempotent run creation by period/content; server-side preparation, review, tiered approvals, individual salary payments, remittances and payroll-to-ledger posting; mapped run/slip status refresh | Approvals are replayed only by the original approver; multi-user live acceptance testing remains |
+| Writers and rates | Bidirectional writer profiles and effective-dated writer rates; identity mapping prevents duplicate writer profiles | Name collisions require manual identity resolution |
+| Writer earnings | Bidirectional earning records, approval-step history, withholding and payment state; cloud decisions are replayed through permission-checked RPCs | Original approver identity is required; live multi-approver acceptance remains |
+| Tasks and comments | Versioned bidirectional task sync with conflict preservation; append-only comments use stable local/cloud maps and idempotent retry | Task assignee and creator must map to active cloud members |
+| Owner profiles and distributions | Bidirectional owner profile/distribution sync; original owner and recorder attribution is preserved; posted distribution journals are linked through the cloud RPC | Identity mapping and journal availability are required before distribution upload; live cross-device acceptance remains |
 
 ## Important safety rules
 
