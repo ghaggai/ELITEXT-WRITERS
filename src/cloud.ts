@@ -1669,7 +1669,43 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
   const remoteRuns=await apiPaged("/rest/v1/elitext_payroll_runs?select=id,period,parameters_id,status,required_approvals,gross_total_cents,net_total_cents,employer_cost_total_cents,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,paid_at,version,created_at,parameters_effective_from&organization_id=eq."+encodeURIComponent(org)+"&order=period.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRuns))throw new Error("The cloud payroll run list is invalid.");
   for(const remote of remoteRuns){
-   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND cloud_id=?",[org,device,remote.id]);
+   if(found.length){
+    const localKey=String(found[0].local_key),localRun=(await q("SELECT * FROM payroll_runs WHERE id=?",[Number(found[0].local_key)]))[0],runMap=await sharedDomainMap("payroll_run",localKey);
+    if(!localRun||!runMap||runMap.sync_state==="conflict")continue;
+    try{
+     const pendingRun=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND local_key=? AND status='pending' LIMIT 1",[org,device,localKey]);
+     if(pendingRun.length)continue;
+     const localSlipRows=await q("SELECT id FROM payslips WHERE run_id=?",[Number(localKey)]);let hasPendingSlip=false;
+     for(const slip of localSlipRows){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlip=true;break;}}
+     if(hasPendingSlip)continue;
+     const paramsMap=await sharedDomainMap("payroll_parameter",String(localRun.params_from));if(!paramsMap)throw new Error("The local payroll parameter mapping is missing.");
+     const localSlips=await localSlipPayload(Number(localKey)),localHash=await fingerprint(String(localRun.period),paramsMap.cloud_id,Number(localRun.required_levels||1),localSlips);
+     const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,employee_id,basic_cents,allowances_cents,piece_cents,bonus_cents,overtime_cents,gross_cents,nssf_cents,nssf_employer_cents,shif_cents,ahl_cents,ahl_employer_cents,nita_cents,taxable_cents,tax_cents,relief_cents,paye_cents,other_deductions_cents,net_cents,employer_cost_cents,flags,payment_status,paid_at,payment_reference,version&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id),limit,token) as any[];
+     if(!Array.isArray(remoteSlips)||!remoteSlips.length)throw new Error("The mapped cloud payroll run has no readable payslips.");
+     const remoteHash=await fingerprint(String(remote.period),String(remote.parameters_id),Number(remote.required_approvals),remoteSlips.map((s:any)=>({employee_id:String(s.employee_id),basic_cents:Number(s.basic_cents),allowances_cents:Number(s.allowances_cents),piece_cents:Number(s.piece_cents),bonus_cents:Number(s.bonus_cents),overtime_cents:Number(s.overtime_cents),gross_cents:Number(s.gross_cents),nssf_cents:Number(s.nssf_cents),nssf_employer_cents:Number(s.nssf_employer_cents),shif_cents:Number(s.shif_cents),ahl_cents:Number(s.ahl_cents),ahl_employer_cents:Number(s.ahl_employer_cents),nita_cents:Number(s.nita_cents),taxable_cents:Number(s.taxable_cents),tax_cents:Number(s.tax_cents),relief_cents:Number(s.relief_cents),paye_cents:Number(s.paye_cents),other_deductions_cents:Number(s.other_deductions_cents),net_cents:Number(s.net_cents),employer_cost_cents:Number(s.employer_cost_cents),flags:s.flags||[]})));
+     if(localHash!==runMap.last_synced_fingerprint||remoteHash!==runMap.last_synced_fingerprint){await sharedDomainConflict("payroll_run",localKey,"Payroll calculations changed on one side after initial sync. The run was preserved for manual review.");result.conflicts++;continue;}
+     const approvals=await apiPaged("/rest/v1/elitext_payroll_approvals?select=level,decision,note,decided_by,decided_at&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id)+"&order=level.asc",limit,token) as any[];
+     const remittances=await apiPaged("/rest/v1/elitext_payroll_remittances?select=paid_at,reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id)+"&order=paid_at.desc",limit,token) as any[];
+     const localStatus=remote.status==="Prepared"?"Draft":String(remote.status),currentLevel=approvals.length?Math.max(...approvals.map((a:any)=>Number(a.level))):0;
+     await sharedApplyLocal(async()=>{
+      await xs("UPDATE payroll_runs SET status=?,prepared_by=?,prepared_at=?,reviewed_by=?,reviewed_at=?,approved_by=?,approved_at=?,current_level=? WHERE id=?",[localStatus,remote.prepared_by,remote.prepared_at,remote.reviewed_by,remote.reviewed_at,remote.approved_by,remote.approved_at,currentLevel,Number(localKey)]);
+      for(const slip of remoteSlips){
+       const slipMap=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND cloud_id=? AND sync_state='synced'",[org,device,slip.id]);
+       if(!slipMap.length)throw new Error("A mapped payroll slip is missing its local identity.");
+       await xs("UPDATE payslips SET status=?,paid_at=?,pay_ref=? WHERE id=?",[slip.payment_status,slip.paid_at,slip.payment_reference,Number(slipMap[0].local_key)]);
+       await saveSharedDomainMap("payslip",String(slipMap[0].local_key),String(slip.id),Number(slip.version||1),await sharedDomainFingerprint({run:String(remote.id),employee:String(slip.employee_id)}));
+      }
+      for(const approval of approvals){
+       const exists=await q("SELECT id FROM approval_steps WHERE kind='payroll' AND ref_id=? AND level=? AND decision=? AND by_user=?",[Number(localKey),approval.level,approval.decision,String(approval.decided_by)]);
+       if(!exists.length)await xs("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user,note,at) VALUES('payroll',?,?,?,?,?,?)",[Number(localKey),approval.level,approval.decision,String(approval.decided_by),approval.note||null,approval.decided_at]);
+      }
+      if(remittances.length){const reference=String(remittances[0].reference||"").replace(/-(PAYE|NSSF|SHIF|AHL|NITA)$/,"");await xs("UPDATE payroll_runs SET remitted_at=?,remit_ref=? WHERE id=?",[remittances[0].paid_at,reference,Number(localKey)]);}
+     });
+     await saveSharedDomainMap("payroll_run",localKey,String(remote.id),Number(remote.version),remoteHash);
+    }catch(error){result.errors.push({entity:"payroll_run",localId:localKey,message:String((error as Error)?.message||error).slice(0,500)});}
+    continue;
+   }
    if(remote.status==="Cancelled"){result.errors.push({entity:"payroll_run",localId:String(remote.id),message:"Cancelled cloud payroll runs are retained in the cloud and are not imported into the local active payroll history."});continue;}
    try{
     const param=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND cloud_id=?",[org,device,remote.parameters_id]);
