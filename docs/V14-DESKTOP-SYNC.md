@@ -46,7 +46,7 @@ The existing operational protocol continues to synchronise clients, services, le
 - Sensitive employee payroll fields are never included in the ordinary employee payload.
 - Permission failures do not crash the rest of the sync cycle. Each domain adapter reports its own error.
 
-## Remaining work before Step 1 can be declared complete
+## Delivered draft invoice line reconciliation\n\nDraft invoice line edits now move in both directions. Local changes are sent through the version-checked `elitext_replace_draft_invoice_lines` RPC, which validates the invoice is still Draft, checks all lines and recalculates totals in one transaction. Cloud draft edits are downloaded transactionally, replacing local lines and rebuilding their mappings. Issued invoices remain immutable.\n\n## Remaining work before Step 1 can be declared complete
 
 1. Add the missing supplier fields to the cloud schema and sync them in both directions.
 2. Add controlled cloud payment/cancellation support for expenses, including verified actor identity and audit fields.
