@@ -45,7 +45,7 @@ describe("V14 shared production schema",()=>{
   expect(ownerMigration).toContain("elitext_record_owner_distribution");
   expect(ownerMigration).toContain("Owner drawings");
   expect(ownerImport).toContain("source_local_id");
-  expect(ownerWorkspace).toContain("Record an owner distribution");
+  expect(ownerWorkspace).toContain("Record owner distribution");
   expect(ownerWorkspace).toContain("posted to the equity ledger");
   expect(myHrWorkspace).toContain("Submit leave request");
   expect(myHrWorkspace).toContain("My payslips");
@@ -106,6 +106,6 @@ describe("V14 browser production workspaces",()=>{
   expect(nav).toContain('id:"writers"');
   expect(nav).toContain('id:"writer-earnings"');
   expect(nav).toContain('id:"tasks"');
-  expect(nav).toContain("writer_earnings.");
+  expect(nav).toContain('"earnings.view"');
  });
 });
