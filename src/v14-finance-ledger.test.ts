@@ -4,6 +4,7 @@ import fs from "node:fs";
 const migration=fs.readFileSync(new URL("../supabase/migrations/20261202210000_finance_auto_ledger_posting.sql",import.meta.url),"utf8");
 const admin=fs.readFileSync(new URL("./web/AdminWorkspace.tsx",import.meta.url),"utf8");
 const cloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
+const rls=fs.readFileSync(new URL("../supabase/migrations/20261202223000_finance_auto_post_rls.sql",import.meta.url),"utf8");
 
 describe("V14 browser finance automatic ledger posting",()=>{
  it("posts issued invoices and payments through source-keyed journals",()=>{
@@ -37,6 +38,13 @@ describe("V14 browser finance automatic ledger posting",()=>{
   expect(migration).toContain("Ledger posting currently supports KES and USD");
   expect(migration).toContain("lower(new.method) like '%m-pesa%'");
   expect(migration).toContain("finance.manage') or public.elitext_has_permission(p_organization_id,'accounting.post");
+ });
+ it("allows finance managers to post only source-generated journals under RLS",()=>{
+  expect(rls).toContain("source in ('invoice','payment','credit_note','refund','expense','expense_payment','expense_reversal')");
+  expect(rls).toContain("elitext_has_permission(organization_id,'finance.manage')");
+  expect(rls).toContain("elitext_has_permission(organization_id,'accounting.post')");
+  expect(rls).toContain("status='pending'");
+  expect(rls).toContain("status='posted'");
  });
  it("exposes expense payment in the browser and loads the payment reference",()=>{
   expect(admin).toContain("markExpensePaid");
