@@ -19,42 +19,42 @@ The existing operational protocol continues to synchronise clients, services, le
 
 | Domain | Current desktop sync behaviour | Remaining limitation |
 |---|---|---|
-| Employees | Bidirectional employee master-data sync; payroll preparers can download employee data without editing it | Full live role testing still required |
-| Leave | Bidirectional leave-request sync; employee self-service is restricted to the current employee identity | Legacy requests without a recorded requester are held; local approvals by another user are uploaded as Pending for cloud re-approval |
+| Employees | Bidirectional employee master-data sync; mapped records refresh for read-only HR/payroll users | Live role and privacy/RLS testing still required |
+| Leave | Bidirectional leave-request sync, requester identity checks, idempotent first upload and cloud decision refresh | Legacy requests without a recorded requester are held; local decisions by another user are not impersonated |
 | Compensation | Effective-dated compensation history sync | Conflicting histories require manual review |
-| Payroll profiles | Separate permission-gated sync for tax identifiers, bank details, statutory exemptions and deductions | Requires payroll.prepare and live privacy/RLS testing |
-| Suppliers | Bidirectional sync for supplier code, contact, email, phone, KRA PIN, currency, payment terms, notes and active state | Concurrent edits and identity collisions require manual review |
-| Expenses | Bidirectional sync for submitted, approved, rejected, paid and cancelled states, including payment account, reference, date, cancellation reason and actor | Terminal payment/cancellation and final approval sync require the original local actor to match the signed-in cloud identity; otherwise they are held as conflicts |
-| Invoices | Multi-line invoice push and pull; server-side total validation; version-guarded draft-to-issued transition; duplicate-safe first upload | Post-sync draft line edits are conflicts until safe line reconciliation is implemented; voiding uses the cloud workflow |
-| Payments | Immutable payment push and pull with unique references and invoice-currency validation | A payment without a reference is held for review |
-| Credit notes | Credit note header and line push/pull; issue transition uses a remote version guard | Desktop authoring UI is not yet available |
+| Payroll profiles | Separate permission-gated sync for tax identifiers, bank details, statutory exemptions and deductions | Requires payroll.prepare; live privacy/RLS testing remains |
+| Suppliers | Bidirectional sync for supplier code, contact, email, phone, KRA PIN, currency, payment terms, notes and active state; read-only mapped refresh | Concurrent edits and identity collisions require manual review |
+| Expenses | Bidirectional sync for submitted, approved, rejected, paid and cancelled states, including payment account, reference, date, cancellation reason and actor; reference-based retry recovery | Terminal payment/cancellation and final approval sync require the original local actor to match the signed-in cloud identity |
+| Invoices | Multi-line invoice push/pull, version-checked draft line replacement, mapped draft refresh, status refresh and duplicate-safe first upload | Issued invoice lines remain immutable; voiding must use the cloud workflow |
+| Payments | Immutable payment push/pull with unique references and invoice-currency validation | A payment without a reference is held for review |
+| Credit notes | Credit note header/line push/pull; mapped cloud issue/void status refresh after content verification | Desktop authoring UI is not yet available |
 | Refunds | Immutable refund push/pull, requiring mapped original payment and invoice | Desktop authoring UI is not yet available |
-| Chart of accounts | Bidirectional account sync | Concurrent edits are conflicts |
+| Chart of accounts | Bidirectional account sync, including mapped read-only refresh | Posted journal references prevent unsafe account deletion |
 | Exchange rates | Effective-dated sync; existing dates are append-only | Corrections require a new effective date |
 | Journals | Posted journals upload through the server-side balanced-journal RPC; cloud journals and lines download transactionally | Posted entries remain immutable; reversal linking needs further validation |
-| Bank reconciliation | Reconciliation headers and statement lines sync through mapped cash accounts and posted journal lines; matching/completion use server RPCs | Complex ignored-line and cross-device cases still need live testing |
-| Payroll parameters | Effective-dated parameter sets sync as versioned records | Conflicting statutory settings require manual review |
-| Payroll runs and payslips | Server-side payroll preparation, review, one-level approval, individual salary payments (including partial runs) and statutory remittance RPCs; mapped cloud run status and paid slip refresh | Multi-level/system approvals are not replayed as another user; full two-person testing remains |
+| Bank reconciliation | Resumable header/line upload, retry-safe identity matching, cloud matching/completion RPCs and mapped cross-device refresh | Complex ignored-line and live cross-device cases still need acceptance testing |
+| Payroll parameters | Effective-dated versioned sync; mapped parameters refresh for read-only payroll preparers | Conflicting statutory settings require manual review |
+| Payroll runs and payslips | Idempotent run creation by period/content; server-side preparation, review, tiered approvals, individual salary payments, remittances and payroll-to-ledger posting; mapped run/slip status refresh | Approvals are replayed only by the original approver; multi-user live acceptance testing remains |
 
 ## Important safety rules
 
 - The server revalidates payroll calculations. A desktop calculation rejected by the cloud is surfaced; the adapter does not bypass the validation.
-- Payroll approval identities are not impersonated. Each local approval level is sent only when the original local approver is signed in; prior cloud approvals are treated as authoritative, and a missing approver identity is held for review. First-level permission now matches the desktop rule: payroll.approve or payroll.approve_l1 may approve level one, while the final level requires payroll.approve. Approval-only devices can download the minimum employee identity data needed to map existing payslips and approve an already-prepared run; they cannot create runs or download compensation and tax profiles.
+- Payroll approval identities are not impersonated. Each local approval level is sent only when the original local approver is signed in; prior cloud approvals are treated as authoritative, and a missing approver identity is held for review. For a two-level run, level one requires `payroll.approve_l1`; final approval requires `payroll.approve`. Single-level runs require `payroll.approve`. Approval-only devices can download the minimum employee identity data needed to map existing payslips and approve an already-prepared run; they cannot create runs or download compensation and tax profiles.
 - Posted journals, payments and refunds are immutable. Corrections require new correcting records.
 - Invoice and credit-note totals are checked against line calculations before upload.
 - A first-upload collision with different content becomes a conflict. The adapter does not overwrite the other device's record.
 - Sensitive employee payroll fields are never included in the ordinary employee payload.
 - Permission failures do not crash the rest of the sync cycle. Each domain adapter reports its own error.
 
-## Delivered draft invoice line reconciliation\n\nDraft invoice line edits now move in both directions. Local changes are sent through the version-checked `elitext_replace_draft_invoice_lines` RPC, which validates the invoice is still Draft, checks all lines and recalculates totals in one transaction. Cloud draft edits are downloaded transactionally, replacing local lines and rebuilding their mappings. Issued invoices remain immutable.\n\n## Remaining work before Step 1 can be declared complete
+## Remaining work before Step 1 can be signed off
 
-1. Add the missing supplier fields to the cloud schema and sync them in both directions.
-2. Add controlled cloud payment/cancellation support for expenses, including verified actor identity and audit fields.
-3. Complete safe draft-invoice line reconciliation and cloud-to-desktop status refresh for mapped payroll runs.
-4. Add a general conflict review and resolution experience for finance, HR, accounting and payroll. The current Keep local / Use cloud UI is still limited to order instructions; non-instruction conflicts are preserved and reported but are not yet generally resolvable in the UI.
-5. Validate pagination against real datasets larger than one batch, including exact page-boundary sizes and datasets approaching the 10,000-record safety cap.
-6. Run real two-device tests for offline edits, concurrent changes, duplicate delivery, backoff/retry, reconnect, backup/restore and conflict resolution.
-7. Test RLS with owner, finance, HR, payroll preparer, payroll approver and ordinary employee accounts. Automated CI tests alone do not prove production RLS behaviour.
+The domain adapters are implemented, but the following acceptance work is still required before calling desktop synchronisation production-ready:
+
+1. Add record-specific resolution controls for finance, HR, accounting and payroll conflicts. The current Keep local / Use cloud buttons are available for order instructions; domain conflicts are safely held and shown in Settings, but require manual review rather than generic automatic resolution.
+2. Run two independent desktop installations against the same organisation and verify offline edits, reconnect, concurrent edits, duplicate delivery, interrupted uploads, exponential retry, conflict preservation and backup/restore.
+3. Run signed-in RLS tests with separate owner, finance, HR, payroll preparer, first-level approver, final approver and ordinary employee accounts. Automated tests do not prove production role isolation.
+4. Exercise pagination with real datasets larger than one batch, exact page boundaries and data approaching the configured safety cap.
+5. Verify partial payroll payment, remittance and payroll journal posting end-to-end using real test accounts and confirm that a failed step can be safely retried without duplicate financial records.
 
 ## Live Supabase verification
 
