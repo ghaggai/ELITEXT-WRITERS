@@ -180,6 +180,9 @@ begin
    (old.status='Pending approval' and new.status in ('Approved','Rejected')) or
    (old.status='Approved' and new.status='Paid')
   ) then raise exception 'Invalid writer earning status transition'; end if;
+  if new.status='Approved' and new.current_level < new.required_levels then
+   raise exception 'All required approval levels must be completed before approval';
+  end if;
   if new.status='Approved' and not public.elitext_has_permission(new.organization_id,'writer_earnings.approve') then
    raise exception 'Permission denied: writer_earnings.approve' using errcode='42501';
   end if;
@@ -279,3 +282,68 @@ revoke all on public.elitext_writers,public.elitext_writer_rates,public.elitext_
 grant select,insert,update on public.elitext_writers,public.elitext_writer_rates,
  public.elitext_writer_earnings,public.elitext_tasks to authenticated;
 grant select,insert on public.elitext_task_comments,public.elitext_writer_earning_approvals to authenticated;
+
+
+-- Approval is a single optimistic, atomic operation. The caller cannot skip levels
+-- or approve a stale copy from another device.
+create or replace function public.elitext_decide_writer_earning(
+ p_organization_id uuid,
+ p_earning_id uuid,
+ p_decision text,
+ p_note text,
+ p_expected_version bigint
+) returns public.elitext_writer_earnings
+language plpgsql
+set search_path=public,pg_temp
+as $$
+declare
+ v_old public.elitext_writer_earnings;
+ v_new public.elitext_writer_earnings;
+ v_level smallint;
+begin
+ if p_decision not in ('Approved','Rejected') then
+  raise exception 'Decision must be Approved or Rejected';
+ end if;
+ if not public.elitext_has_permission(p_organization_id,'writer_earnings.approve') then
+  raise exception 'Permission denied: writer_earnings.approve' using errcode='42501';
+ end if;
+ select * into v_old from public.elitext_writer_earnings
+  where organization_id=p_organization_id and id=p_earning_id for update;
+ if not found then raise exception 'Writer earning not found'; end if;
+ if p_expected_version is null or v_old.version<>p_expected_version then
+  raise exception 'Writer earning changed on another device. Refresh before deciding.';
+ end if;
+ if v_old.status<>'Pending approval' then
+  raise exception 'Only pending writer earnings can be decided';
+ end if;
+ if p_decision='Rejected' then
+  update public.elitext_writer_earnings
+   set status='Rejected',reject_reason=nullif(trim(coalesce(p_note,'')), ''),
+       decided_by=auth.uid(),decided_at=now()
+   where organization_id=p_organization_id and id=p_earning_id
+   returning * into v_new;
+  v_level:=greatest(1,v_old.current_level+1);
+ else
+  v_level:=v_old.current_level+1;
+  if v_level>v_old.required_levels then raise exception 'All approval levels have already been completed'; end if;
+  insert into public.elitext_writer_earning_approvals
+   (organization_id,earning_id,level,decision,by_user,note)
+   values(p_organization_id,p_earning_id,v_level,'Approved',auth.uid(),nullif(trim(coalesce(p_note,'')), ''));
+  update public.elitext_writer_earnings
+   set current_level=v_level,
+       status=case when v_level>=required_levels then 'Approved' else 'Pending approval' end,
+       decided_by=case when v_level>=required_levels then auth.uid() else decided_by end,
+       decided_at=case when v_level>=required_levels then now() else decided_at end
+   where organization_id=p_organization_id and id=p_earning_id
+   returning * into v_new;
+ end if;
+ if p_decision='Rejected' then
+  insert into public.elitext_writer_earning_approvals
+   (organization_id,earning_id,level,decision,by_user,note)
+   values(p_organization_id,p_earning_id,v_level,'Rejected',auth.uid(),nullif(trim(coalesce(p_note,'')), ''));
+ end if;
+ return v_new;
+end;
+$$;
+revoke all on function public.elitext_decide_writer_earning(uuid,uuid,text,text,bigint) from public,anon;
+grant execute on function public.elitext_decide_writer_earning(uuid,uuid,text,text,bigint) to authenticated;
