@@ -713,3 +713,20 @@ describe("V14 sensitive payroll profile field preservation",()=>{
   expect(adapter).toContain("...splitBankInfo(local.bank_info)");
  });
 });
+
+describe("V14 outbox acknowledgement permission isolation",()=>{
+ it("does not acknowledge employee edits for hr.approve-only members",()=>{
+  expect(cloud).toContain('await ack(["employee"],canHr&&allowed("hr.edit"))');
+ });
+ it("acknowledges finance records only under their own local module permission",()=>{
+  expect(cloud).toContain('await ack(["supplier"],canFinance&&allowed("suppliers.edit"))');
+  expect(cloud).toContain('await ack(["expense"],canFinance&&(allowed("expenses.submit")');
+  expect(cloud).toContain('await ack(["invoice","invoice_line","credit_note","credit_note_line"],canFinance&&allowed("invoices.edit"))');
+  expect(cloud).toContain('await ack(["payment","refund"],canFinance&&allowed("payments.edit"))');
+ });
+ it("separates payroll run acknowledgements from payslip payment acknowledgements",()=>{
+  expect(cloud).toContain('await ack(["payroll_run"],true)');
+  expect(cloud).toContain('await ack(["payslip"],true)');
+  expect(cloud).toContain('if(canPayrollPay)await ack(["payslip"],true)');
+ });
+});
