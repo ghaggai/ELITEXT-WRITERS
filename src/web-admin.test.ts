@@ -9,6 +9,7 @@ const migration=read("../supabase/migrations/20261202093000_web_finance_hr.sql")
 const paymentFix=read("../supabase/migrations/20261202093200_finance_payment_audit_trigger.sql");
 const team=read("./web/TeamAccess.tsx");
 const sales=read("./web/SalesWorkspace.tsx");
+const security=read("./security.ts");
 const instructions=read("../supabase/migrations/20261202093700_order_instructions.sql");
 const instructionGuard=read("../supabase/migrations/20261202093800_order_instruction_membership_guard.sql");
 const financeHrAudit=read("../supabase/migrations/20261202093900_finance_hr_decision_audit.sql");
@@ -46,7 +47,8 @@ describe("V14 browser finance and people operations",()=>{
   expect(workspace).toContain('decideLeave(row,"Approved")');
  });
  it("exposes finance and HR capabilities only through explicit staff permission grants",()=>{
-  for(const permission of ['"invoices.view"','"payments.view"','"expenses.view"','"hr.view"','"hr.edit"'])expect(team).toContain(permission);
+  for(const permission of ['"invoices.view"','"payments.view"','"expenses.view"','"hr.view"','"hr.edit"'])expect(security).toContain(permission);
+  expect(team).toContain("const options=PERMS.map");
   expect(cloud).toContain("elitext_member_profiles");
   expect(sales).toContain("m.display_name");
  });
