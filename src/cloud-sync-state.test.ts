@@ -22,3 +22,28 @@ describe("V3.11 durable cloud mapping migration",()=>{
   expect(backup).toContain('"sync_record_map"');
  });
 });
+
+describe("V14 desktop shared-record offline sync foundation",()=>{
+ it("creates durable shared-record mappings with optimistic versions and explicit conflict states",()=>{
+  expect(migrations).toContain("version:3020");
+  expect(migrations).toContain("sync_shared_record_map");
+  expect(migrations).toContain("base_remote_version INTEGER NOT NULL");
+  expect(migrations).toContain("last_synced_fingerprint TEXT NOT NULL");
+  expect(migrations).toContain("sync_state IN('pending','synced','conflict')");
+ });
+ it("queues local domain snapshots in SQLite transactions rather than relying on UI callbacks",()=>{
+  for(const table of ["suppliers","expenses","employees","employee_comp","leave_requests","invoices","invoice_items","payments","accounts","exchange_rates","journal_entries","journal_lines","payroll_params","payroll_runs","payslips","orders"])
+   expect(migrations).toContain("trg_shared_sync_"+table);
+  expect(migrations).toContain("sync_shared_outbox");
+  expect(migrations).toContain("json_object(");
+ });
+ it("backs up and restores the new sync queue and mapping state",()=>{
+  expect(backup).toContain('"sync_shared_record_map"');
+  expect(backup).toContain('"sync_shared_outbox"');
+ });
+ it("does not add destructive delete propagation for immutable financial and payroll records",()=>{
+  expect(migrations).toContain("operation TEXT NOT NULL CHECK(operation IN('upsert','delete'))");
+  expect(migrations).not.toContain("AFTER DELETE ON journal_entries");
+  expect(migrations).not.toContain("AFTER DELETE ON payslips");
+ });
+});
