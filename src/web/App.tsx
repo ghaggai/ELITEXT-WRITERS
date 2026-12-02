@@ -1,5 +1,7 @@
 import React,{useEffect,useState} from "react";
-import DashboardWorkspace from "./DashboardWorkspace";\nimport elitextLogo from "../assets/elitext-ui.png";\nimport dongaLogo from "../assets/donga-ui.png";
+import DashboardWorkspace from "./DashboardWorkspace";
+import elitextLogo from "../assets/elitext-ui.png";
+import dongaLogo from "../assets/donga-ui.png";
 import {WEB_SECTIONS,visibleWebGroups,type WebSection} from "./navigation";
 import {webRows,webSignIn,webSignOut,webOrganizationSummary,webTouchDevice,webDeviceRows,webMyPermissions,type WebSession} from "./cloud";
 import {clearWebSession,requestWebPasswordReset,restoreWebSession,saveWebSession} from "./session-store";
