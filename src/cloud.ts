@@ -1867,16 +1867,31 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
     if(!parameterCloudId)throw new Error("Synchronise the effective-dated statutory parameters before preparing a new payroll run.");
     const slips=await localSlipPayload(Number(run.id)),hash=await fingerprint(String(run.period),parameterCloudId,Number(run.required_levels||1),slips);
     if(!map){
-     const created=await api("/rest/v1/rpc/elitext_create_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_period:String(run.period),p_parameters_id:params.cloud_id,p_required_approvals:Math.max(1,Math.min(2,Number(run.required_levels||1))),p_slips:slips})},token) as string;
-     if(typeof created!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(created))throw new Error("The server-side payroll preparation workflow returned an invalid ID.");
-     cloudRunId=created;
-     const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status,required_approvals&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
-     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The prepared payroll run could not be confirmed.");
-     await saveSharedDomainMap("payroll_run",key,created,Number(remote[0].version),hash);
-     const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,employee_id&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(created),limit,token) as any[];
+     const existingRuns=await api("/rest/v1/elitext_payroll_runs?select=id,parameters_id,version,status,required_approvals&organization_id=eq."+encodeURIComponent(org)+"&period=eq."+encodeURIComponent(String(run.period)),{method:"GET"},token) as any[];
+     if(!Array.isArray(existingRuns)||existingRuns.length>1)throw new Error("The cloud payroll period has an ambiguous run identity.");
+     let remoteRun:any;
+     if(existingRuns.length){
+      remoteRun=existingRuns[0];
+      if(String(remoteRun.parameters_id)!==String(parameterCloudId)||Number(remoteRun.required_approvals)!==Math.max(1,Math.min(2,Number(run.required_levels||1)))){
+       await sharedDomainConflict("payroll_run",key,"A cloud payroll run already exists for this period with different statutory parameters or approval levels. Neither run was overwritten.");result.conflicts++;continue;
+      }
+      const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,employee_id,basic_cents,allowances_cents,piece_cents,bonus_cents,overtime_cents,gross_cents,nssf_cents,nssf_employer_cents,shif_cents,ahl_cents,ahl_employer_cents,nita_cents,taxable_cents,tax_cents,relief_cents,paye_cents,other_deductions_cents,net_cents,employer_cost_cents,flags&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remoteRun.id),limit,token) as any[];
+      const remoteHash=await fingerprint(String(run.period),String(remoteRun.parameters_id),Number(remoteRun.required_approvals),remoteSlips.map((s:any)=>({employee_id:String(s.employee_id),basic_cents:Number(s.basic_cents),allowances_cents:Number(s.allowances_cents),piece_cents:Number(s.piece_cents),bonus_cents:Number(s.bonus_cents),overtime_cents:Number(s.overtime_cents),gross_cents:Number(s.gross_cents),nssf_cents:Number(s.nssf_cents),nssf_employer_cents:Number(s.nssf_employer_cents),shif_cents:Number(s.shif_cents),ahl_cents:Number(s.ahl_cents),ahl_employer_cents:Number(s.ahl_employer_cents),nita_cents:Number(s.nita_cents),taxable_cents:Number(s.taxable_cents),tax_cents:Number(s.tax_cents),relief_cents:Number(s.relief_cents),paye_cents:Number(s.paye_cents),other_deductions_cents:Number(s.other_deductions_cents),net_cents:Number(s.net_cents),employer_cost_cents:Number(s.employer_cost_cents),flags:s.flags||[]})));
+      if(remoteHash!==hash){await sharedDomainConflict("payroll_run",key,"A cloud payroll run already exists for this period with different payslip calculations. The existing payroll was preserved.");result.conflicts++;continue;}
+      cloudRunId=String(remoteRun.id);
+     }else{
+      const created=await api("/rest/v1/rpc/elitext_create_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_period:String(run.period),p_parameters_id:params.cloud_id,p_required_approvals:Math.max(1,Math.min(2,Number(run.required_levels||1))),p_slips:slips})},token) as string;
+      if(typeof created!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(created))throw new Error("The server-side payroll preparation workflow returned an invalid ID.");
+      cloudRunId=created;
+      const confirmed=await api("/rest/v1/elitext_payroll_runs?select=id,parameters_id,version,status,required_approvals&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
+      if(!Array.isArray(confirmed)||confirmed.length!==1)throw new Error("The prepared payroll run could not be confirmed.");
+      remoteRun=confirmed[0];
+     }
+     await saveSharedDomainMap("payroll_run",key,cloudRunId,Number(remoteRun.version),hash);
+     const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,employee_id&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),limit,token) as any[];
      const localRows=await q("SELECT id,employee_id FROM payslips WHERE run_id=?",[Number(run.id)]);
      if(!Array.isArray(remoteSlips)||remoteSlips.length!==localRows.length)throw new Error("The prepared payroll slip count does not match the local run.");
-     for(const local of localRows){const emp=await sharedDomainMap("employee",String(local.employee_id)),remoteSlip=remoteSlips.find((s:any)=>s.employee_id===emp?.cloud_id);if(!remoteSlip)throw new Error("A prepared payslip could not be mapped to its employee.");await saveSharedDomainMap("payslip",String(local.id),String(remoteSlip.id),1,await sharedDomainFingerprint({run:created,employee:emp!.cloud_id}));}
+     for(const local of localRows){const emp=await sharedDomainMap("employee",String(local.employee_id)),remoteSlip=remoteSlips.find((s:any)=>s.employee_id===emp?.cloud_id);if(!remoteSlip)throw new Error("A prepared payslip could not be mapped to its employee.");await saveSharedDomainMap("payslip",String(local.id),String(remoteSlip.id),1,await sharedDomainFingerprint({run:cloudRunId,employee:emp!.cloud_id}));}
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("payroll_run",key,"Prepared payroll calculations are immutable. A changed local payroll requires a new run or an explicit correction.");result.conflicts++;
     }
