@@ -59,11 +59,9 @@ export default function ProductionWorkspace({session,section}:Props){
  const updateStage=(order:any,value:string)=>run(async()=>{const wf=workflow(order.id);if(!wf)throw new Error("Assign this order before changing its production stage.");await webUpdateOrderStage(session,order.id,value,Number(wf.version))},"Production stage updated.");
  const approve=(earning:any,decision:"Approved"|"Rejected")=>run(async()=>{await webDecideWriterEarning(session,earning.id,decision,decisionNotes[earning.id]||"",Number(earning.version));setDecisionNotes(x=>({...x,[earning.id]:""}))},decision==="Approved"?"Approval decision recorded.":"Earning rejected.");
  const pay=(earning:any)=>run(async()=>{const ref=(paymentRefs[earning.id]||"").trim();if(!ref)throw new Error("Enter a payment reference.");await webMarkWriterEarningPaid(session,earning.id,Number(earning.version),ref);setPaymentRefs(x=>({...x,[earning.id]:""}))},"Writer earning marked as paid.");
- const tabs=[["production","Production"],["writers","Writers & Rates"],["writer-earnings","Writer Earnings"],["tasks","Tasks"]];
  return <div className="workspace-stack">
   <section className="workspace-card">
    <div className="workspace-heading"><div><h2>Production & Operations</h2><p>Shared V14.0 workspace · changes are saved to the organisation cloud.</p></div><button className="secondary-action" onClick={()=>void load()} disabled={loading}>{loading?"Refreshing…":"Refresh"}</button></div>
-   <div className="workspace-tabs">{tabs.map(([id,label])=><button key={id} className={section===id?"active":""} onClick={()=>{if(id!==section)window.dispatchEvent(new CustomEvent("elitext:navigate",{detail:id}))}}>{label}</button>)}</div>
    {error&&<p className="workspace-alert">{error}</p>}{notice&&<p className="workspace-notice">{notice}</p>}
    <div className="workspace-toolbar"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search this workspace…"/><span>{loading?"Loading…":"Live cloud data"}</span></div>
   </section>

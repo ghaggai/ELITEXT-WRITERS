@@ -335,8 +335,8 @@ export async function webMyPermissions(session:WebSession):Promise<TeamPermissio
  const granted=rows.filter((row:any)=>row.allowed).map((row:any)=>String(row.permission));
  const aliases:Record<string,string[]>={
   "hr.edit":["hr.manage"],"hr.approve":["hr.manage"],"writers.edit":["writers.manage"],
-  "earnings.view":["writer_earnings.view"],"earnings.approve":["writer_earnings.approve"],"earnings.pay":["writer_earnings.pay"],
-  "orders.status":["orders.update_stage"],"orders.review":["orders.review"],"sales.all":["sales.view"]
+  "earnings.view":["writer_earnings.view"],"earnings.approve":["writer_earnings.approve"],"earnings.approve_final":["writer_earnings.approve"],"earnings.pay":["writer_earnings.pay"],
+  "orders.status":["orders.update_stage"],"orders.deliver":["orders.update_stage"],"orders.review":["orders.review"],"production.manage":["orders.assign","orders.update_stage","tasks.manage"],"talent.view":["writers.view"],"talent.manage":["writers.manage"],"accounting.close":["accounting.manage"],"accounting.yearend":["accounting.manage"],"sales.all":["sales.view"]
  };
  return [...new Set([...granted,...granted.flatMap(p=>aliases[p]||[])])];
 }
