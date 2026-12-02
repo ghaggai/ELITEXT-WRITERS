@@ -1743,8 +1743,6 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
      const confirmedLines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,status,matched_journal_line_id&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remoteId),limit,token) as any[];
      if(!Array.isArray(confirmedLines)||confirmedLines.length!==localLines.length)throw new Error("The complete cloud statement line set could not be confirmed.");
      await saveSharedDomainMap("bank_reconciliation",key,remoteId,Number(header.version||1),hash);
-    }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
-     await sharedDomainConflict("bank_reconciliation",key,"Bank reconciliation records are controlled by matching and completion workflows. A changed local reconciliation requires manual review.");result.conflicts++;
     }
    }catch(error){await sharedDomainFailure("bank_reconciliation",key,error);result.errors.push({entity:"bank_reconciliation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
