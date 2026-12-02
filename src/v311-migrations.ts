@@ -261,5 +261,20 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   sharedSyncUpdateTriggerScoped('refunds','refund',['id','payment_id','invoice_id','amount','ccy','date','method','reference','notes','created_at'])
  ]
 }
+,
+{
+ version:3025,
+ name:"V14 expense payment and cancellation actor fields",
+ sql:[
+  "ALTER TABLE expenses ADD COLUMN paid_by TEXT",
+  "ALTER TABLE expenses ADD COLUMN cancelled_by TEXT",
+  "ALTER TABLE expenses ADD COLUMN cancelled_at TEXT",
+  "ALTER TABLE expenses ADD COLUMN cancel_reason TEXT",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_expenses_expense",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_expenses_expense_update",
+  sharedSyncTriggerScoped('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','paid_by','cancelled_by','cancelled_at','cancel_reason','created_by','created_at','due_date','bill_ref']),
+  sharedSyncUpdateTriggerScoped('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','paid_by','cancelled_by','cancelled_at','cancel_reason','created_by','created_at','due_date','bill_ref'])
+ ]
+}
 
 ];
