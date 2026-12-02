@@ -7,6 +7,9 @@ const taskGuard=read("supabase/migrations/20261202235000_production_least_privil
 const orderProduction=read("supabase/migrations/20261202242000_shared_order_submission_review.sql");
 const orderEventGuard=read("supabase/migrations/20261202243000_order_workflow_event_guard.sql");
 const orderActivity=read("supabase/migrations/20261202244000_order_activity_from_workflow.sql");
+const ownerMigration=read("supabase/migrations/20261202260000_owner_distributions_shared.sql");
+const ownerImport=read("supabase/migrations/20261202263000_import_existing_owner_distributions.sql");
+const ownerWorkspace=read("src/web/OwnerPayWorkspace.tsx");
 const localMigrations=read("src/v311-migrations.ts");
 const desktopSync=read("src/cloud.ts");
 const browserCloud=read("src/web/cloud.ts");
@@ -38,6 +41,11 @@ describe("V14 shared production schema",()=>{
   expect(orderProduction).toContain("elitext_review_order_work");
   expect(orderEventGuard).toContain("work_submitted");
   expect(orderActivity).toContain("elitext_capture_order_workflow_activity");
+  expect(ownerMigration).toContain("elitext_record_owner_distribution");
+  expect(ownerMigration).toContain("Owner drawings");
+  expect(ownerImport).toContain("source_local_id");
+  expect(ownerWorkspace).toContain("Record an owner distribution");
+  expect(ownerWorkspace).toContain("posted to the equity ledger");
   expect(cloudMigration).toContain("writer_earnings.approve");
   expect(cloudMigration).toContain("tasks.manage");
   expect(cloudMigration).not.toMatch(/grant[^;]*delete/i);
@@ -61,6 +69,8 @@ describe("V14 desktop local capture and bidirectional adapters",()=>{
   expect(desktopSync).toContain("elitext_submit_order_work");
   expect(desktopSync).toContain("elitext_review_order_work");
   expect(desktopSync).toContain("elitext_record_order_activity");
+  expect(desktopSync).toContain("syncOwnerRecords");
+  expect(desktopSync).toContain("elitext_import_owner_distribution");
  });
  it("preserves conflicts and validates linked user and parent records",()=>{
   expect(desktopSync).toContain("sharedDomainConflict(\"task\"");
