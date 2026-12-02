@@ -507,3 +507,26 @@ describe("V14 payroll ledger posting sync",()=>{
   expect(adapter).toContain("posted.length!==1");
  });
 });
+
+describe("V14 local permission boundaries for shared desktop sync",()=>{
+ it("does not treat hr.approve as permission to edit employee records",()=>{
+  const start=cloud.indexOf("async function syncHrEmployees");
+  const end=cloud.indexOf("async function syncHrLeaveAndCompensation",start);
+  expect(cloud.slice(start,end)).toContain('cloudPermission("hr.manage",token)&&allowed("hr.edit")');
+ });
+ it("requires hr.approve before syncing non-pending leave decisions",()=>{
+  const start=cloud.indexOf("async function syncHrLeaveAndCompensation");
+  const end=cloud.indexOf("async function syncInvoicesPaymentsAndAdjustments",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain('allowed("hr.approve")');
+  expect(adapter).toContain('status||"Pending")!=="Pending"&&!canApproveLeave');
+ });
+ it("separates invoice, payment, supplier, expense submission, approval and payment permissions",()=>{
+  expect(cloud).toContain('canEditInvoices=canManage&&allowed("invoices.edit")');
+  expect(cloud).toContain('canEditPayments=canManage&&allowed("payments.edit")');
+  expect(cloud).toContain('canEditSuppliers=canManage&&allowed("suppliers.edit")');
+  expect(cloud).toContain('canSubmitExpenses=canManage&&allowed("expenses.submit")');
+  expect(cloud).toContain('canApproveExpenses=canManage&&(allowed("expenses.approve")||allowed("expenses.approve_final"))');
+  expect(cloud).toContain('canPayExpenses=canManage&&allowed("expenses.pay")');
+ });
+});
