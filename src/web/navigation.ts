@@ -12,12 +12,12 @@ const payroll=(s:WebSession,p:string[])=>admin(s)||has(p,["payroll.view","payrol
 export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true}]},
 {id:"work",label:"Sales & Delivery",items:[
-{id:"leads",label:"Sales",table:"elitext_leads",visible:()=>true},{id:"clients",label:"Clients",table:"elitext_clients",visible:()=>true},{id:"orders",label:"Orders",table:"elitext_orders",visible:()=>true},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:()=>true},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
+{id:"leads",label:"Sales",table:"elitext_leads",visible:(s,p)=>admin(s)||p.includes("sales.view")},{id:"clients",label:"Clients",table:"elitext_clients",visible:(s,p)=>admin(s)||p.includes("clients.view")},{id:"orders",label:"Orders",table:"elitext_orders",visible:(s,p)=>admin(s)||p.includes("orders.view")||p.includes("portal.writer")},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:(s,p)=>admin(s)||p.includes("services.view")},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
 {id:"finance",label:"Finance",items:[
 {id:"invoices",label:"Invoices",visible:finance},{id:"payments",label:"Payments",visible:finance},{id:"credit-notes",label:"Credit notes",visible:finance},{id:"refunds",label:"Refunds",visible:finance},{id:"expenses",label:"Expenses",visible:finance},{id:"suppliers",label:"Suppliers",visible:finance},{id:"accounting",label:"Accounting",visible:accounting}]},
 {id:"people",label:"HR & Payroll",items:[
 {id:"people",label:"Employees",visible:hr},{id:"attendance",label:"Attendance & Leave",visible:hr},{id:"payroll",label:"Payroll",visible:payroll}]},
-{id:"reports",label:"Reports",items:[{id:"billing-reports",label:"Billing Reports",visible:accounting}]},
+{id:"reports",label:"Reports",items:[{id:"billing-reports",label:"Billing Reports",visible:(s,p)=>admin(s)||p.includes("reports.view")}]},
 {id:"admin",label:"Administration",items:[{id:"users",label:"Users & Roles",visible:s=>admin(s)}]}
 ];
 export const WEB_SECTIONS:WebNavItem[]=WEB_NAV_GROUPS.flatMap(g=>g.items);
