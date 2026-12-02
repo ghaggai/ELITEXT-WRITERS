@@ -1098,9 +1098,24 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
  if(!Array.isArray(remoteRows))throw new Error("The cloud employee list is invalid.");
  for(const r of remoteRows){
   const maps=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=?",[org,device,r.id]);
-  if(maps.length)continue;
-  const duplicate=await q("SELECT * FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?) OR (email IS NOT NULL AND lower(email)=lower(?))",[r.employee_number,r.full_name,r.start_date,r.work_email||""]);
   const value={employee_number:String(r.employee_number),full_name:String(r.full_name),work_email:r.work_email||null,phone:r.phone||null,job_title:r.job_title||null,department:r.department||null,start_date:String(r.start_date),employment_type:String(r.employment_type),status:String(r.status),end_date:r.end_date||null,notes:r.notes||null};
+  if(maps.length){
+   const localId=String(maps[0].local_key),map=await sharedDomainMap("employee",localId);if(!map||map.sync_state==="conflict")continue;
+   const localRows=await q("SELECT * FROM employees WHERE id=?",[Number(localId)]);if(!localRows.length){result.errors.push({entity:"employee",localId,message:"The mapped local employee no longer exists; the cloud record was not duplicated."});continue;}
+   const local=localRows[0],localValue={employee_number:String(local.emp_no),full_name:String(local.full_name),work_email:local.email||null,phone:local.phone||null,job_title:local.job_title||null,department:local.department||null,start_date:String(local.start_date),employment_type:String(local.emp_type||"Permanent"),status:String(local.status||"Active"),end_date:local.end_date||null,notes:local.notes||null};
+   const localHash=await sharedDomainFingerprint(localValue),remoteHash=await sharedDomainFingerprint(value);
+   if(localHash===remoteHash){await saveSharedDomainMap("employee",localId,String(r.id),Number(r.version),remoteHash);continue;}
+   if(localHash===map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint){
+    await sharedApplyLocal(()=>xs("UPDATE employees SET emp_no=?,full_name=?,email=?,phone=?,job_title=?,department=?,start_date=?,emp_type=?,status=?,end_date=?,notes=? WHERE id=?",[r.employee_number,r.full_name,r.work_email,r.phone,r.job_title,r.department,r.start_date,r.employment_type,r.status,r.end_date,r.notes,Number(localId)]));
+    await saveSharedDomainMap("employee",localId,String(r.id),Number(r.version),remoteHash);continue;
+   }
+   if(localHash!==map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("employee",localId,"Local and cloud employee details changed independently. Both copies were preserved.");result.conflicts++;continue;
+   }
+   result.errors.push({entity:"employee",localId,message:"Local employee details changed but this account does not have hr.edit permission to publish them."});
+   continue;
+  }
+  const duplicate=await q("SELECT * FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?) OR (email IS NOT NULL AND lower(email)=lower(?))",[r.employee_number,r.full_name,r.start_date,r.work_email||""]);
   if(duplicate.length){
    const local=duplicate[0],localValue={employee_number:String(local.emp_no),full_name:String(local.full_name),work_email:local.email||null,phone:local.phone||null,job_title:local.job_title||null,department:local.department||null,start_date:String(local.start_date),employment_type:String(local.emp_type||"Permanent"),status:String(local.status||"Active"),end_date:local.end_date||null,notes:local.notes||null};
    if(String(local.email||"").toLowerCase()===String(r.work_email||"").toLowerCase()&&await sharedDomainFingerprint(localValue)===await sharedDomainFingerprint(value)){
