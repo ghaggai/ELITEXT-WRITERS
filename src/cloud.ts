@@ -1646,7 +1646,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
      const remoteId=String(header.id),localLines=await q("SELECT * FROM statement_lines WHERE recon_id=? ORDER BY date,ref,id",[Number(row.id)]);
      const existingLines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,statement_date,description,reference,amount_cents,matched_journal_line_id,status&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remoteId),limit,token) as any[];
      if(!Array.isArray(existingLines))throw new Error("The existing cloud statement lines are invalid.");
-     const unused=[...existingLines];
+     const unused=[...existingLines];let lineConflict=false;
      for(let i=0;i<localLines.length;i++){
       const localLine=localLines[i],remoteValue=payload.lines[i],description=remoteValue.description||"Statement transaction";
       const matchIndex=unused.findIndex((line:any)=>String(line.statement_date)===remoteValue.date&&String(line.description)===description&&String(line.reference||"")===String(remoteValue.reference||"")&&Number(line.amount_cents)===remoteValue.amount_cents);
@@ -1659,18 +1659,20 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
        remoteLine=createdLine[0];
       }
       if(remoteLine.status==="Matched"){
-       if(remoteValue.status!=="Matched"||String(remoteLine.matched_journal_line_id)!==String(remoteValue.matched_journal_line_id)){await sharedDomainConflict("bank_reconciliation",key,"A cloud statement line is already matched differently from the desktop. The match was not changed.");result.conflicts++;continue;}
+       if(remoteValue.status!=="Matched"||String(remoteLine.matched_journal_line_id)!==String(remoteValue.matched_journal_line_id)){await sharedDomainConflict("bank_reconciliation",key,"A cloud statement line is already matched differently from the desktop. The match was not changed.");result.conflicts++;lineConflict=true;continue;}
       }else if(remoteValue.status==="Matched"){
        if(!remoteValue.matched_journal_line_id)throw new Error("A matched bank statement line has no mapped posted journal line.");
        await api("/rest/v1/rpc/elitext_match_bank_statement_line",{method:"POST",body:JSON.stringify({p_organization_id:org,p_reconciliation_id:remoteId,p_statement_line_id:remoteLine.id,p_journal_line_id:remoteValue.matched_journal_line_id})},token);
       }else if(remoteValue.status==="Excluded"&&remoteLine.status==="Unmatched"){
-       const excluded=await api("/rest/v1/elitext_accounting_bank_statement_lines?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteLine.id)+"&status=eq.Unmatched",{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:"Excluded"})},token);
-       void excluded;
+       await api("/rest/v1/elitext_accounting_bank_statement_lines?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteLine.id)+"&status=eq.Unmatched",{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:"Excluded"})},token);
+       const confirmedExcluded=await api("/rest/v1/elitext_accounting_bank_statement_lines?select=id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteLine.id),{method:"GET"},token) as any[];
+       if(!Array.isArray(confirmedExcluded)||confirmedExcluded.length!==1||confirmedExcluded[0].status!=="Excluded")throw new Error("The cloud did not confirm the excluded statement line.");
       }else if(remoteValue.status==="Unmatched"&&remoteLine.status==="Excluded"){
-       await sharedDomainConflict("bank_reconciliation",key,"The cloud statement line is excluded while the desktop still marks it unmatched. Manual review is required.");result.conflicts++;continue;
+       await sharedDomainConflict("bank_reconciliation",key,"The cloud statement line is excluded while the desktop still marks it unmatched. Manual review is required.");result.conflicts++;lineConflict=true;continue;
       }
       await saveSharedDomainMap("bank_statement_line",String(localLine.id),String(remoteLine.id),1,await sharedDomainFingerprint(remoteValue));
      }
+     if(lineConflict)continue;
      if(unused.length){await sharedDomainConflict("bank_reconciliation",key,"The cloud reconciliation contains statement lines that are absent from the desktop copy. Both statement histories were preserved.");result.conflicts++;continue;}
      if(row.status==="Done"&&header.status==="Draft"){
       if(payload.lines.some((line:any)=>line.status!=="Matched")){await sharedDomainConflict("bank_reconciliation",key,"The local reconciliation is complete but contains ignored or unmatched lines; the cloud requires every line to be matched.");result.conflicts++;continue;}
