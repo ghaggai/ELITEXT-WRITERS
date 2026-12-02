@@ -15,6 +15,16 @@ describe("browser session persistence",()=>{
   const restored=await restoreWebSession();
   expect(restored).toEqual(sample);
  });
+ it("restores an active staff session for the read-only browser workspace",async()=>{
+  const staff={...sample,role:"staff"};
+  saveWebSession(staff);
+  expect(await restoreWebSession()).toEqual(staff);
+ });
+ it("rejects unsupported membership roles",async()=>{
+  saveWebSession({...sample,role:"client"});
+  expect(await restoreWebSession()).toBeNull();
+  expect(sessionStorage.getItem("elitext.web.session.v1")).toBeNull();
+ });
  it("refreshes an expiring session and persists the rotated refresh token",async()=>{
   const expiring={...sample,expiresAt:Math.floor(Date.now()/1000)+10};
   saveWebSession(expiring);
