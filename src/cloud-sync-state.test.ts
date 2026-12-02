@@ -605,3 +605,14 @@ describe("V14 identical concurrent bank changes",()=>{
   expect(cloud).toContain('saveSharedDomainMap("bank_reconciliation",String(localId),String(remote.id),Number(remote.version),hash)');
  });
 });
+
+describe("V14 read-only payroll parameter refresh",()=>{
+ it("pulls mapped statutory parameters for payroll preparers without granting payroll.config writes",()=>{
+  const start=cloud.indexOf("async function syncPayrollParameters");
+  const end=cloud.indexOf("async function syncAccountingJournals",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(found.length)");
+  expect(adapter).toContain("localHash===map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint");
+  expect(adapter).toContain("Local statutory settings changed but this account does not have payroll.config permission");
+ });
+});
