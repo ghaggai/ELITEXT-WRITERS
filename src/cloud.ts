@@ -2892,7 +2892,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      const order=await localCloudRecordMap("order",Number(event.order_id));
      if(!order||order.sync_state!=="synced")throw new Error("Synchronise the parent order before its activity.");
      const actor=await cloudUserForLocal(String(event.username||""));
-     if(actor!==session!.user.id)throw new Error("Historical activity belongs to another local user. It was preserved rather than uploaded under the current cloud identity.");
+     if(actor!==session!.user.id){await sharedDomainConflict("order_activity",key,"Historical activity belongs to another local user. It was preserved rather than uploaded under the current cloud identity.");continue;}
      const detail="["+String(event.kind||"Activity")+"] "+String(event.detail||"");
      const created=await api("/rest/v1/rpc/elitext_record_order_activity",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:order.cloud_id,p_detail:detail,p_occurred_at:event.at||null})},token) as any;
      if(!created?.id)throw new Error("Order activity upload could not be confirmed.");
