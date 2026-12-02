@@ -2981,8 +2981,9 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
      map=await sharedDomainMap("writer_earning",key);
     }
     // Desktop approvals are replayed through the same atomic RPC used by the browser.
-    if(["Approved","Rejected"].includes(local.status)){
-     if(remote.status===local.status&&Number(remote.current_level)>=Number(local.current_level||0))localTransitionApplied=true;
+    if(["Approved","Rejected","Paid"].includes(local.status)){
+     const targetDecisionStatus=local.status==="Paid"?"Approved":local.status;
+     if(local.status!=="Paid"&&remote.status===targetDecisionStatus&&Number(remote.current_level)>=Number(local.current_level||0))localTransitionApplied=true;
      else {
       if(!canEarningApprove&&!canEarningManage)throw new Error("Approval permission is required to upload this desktop decision.");
       const steps=await q("SELECT level,decision,note FROM approval_steps WHERE kind='earning' AND ref_id=? ORDER BY level",[local.id]);
@@ -2994,7 +2995,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
        current=await api("/rest/v1/rpc/elitext_decide_writer_earning",{method:"POST",body:JSON.stringify({p_organization_id:org,p_earning_id:remote.id,p_decision:String(step.decision).toLowerCase().includes("reject")?"Rejected":"Approved",p_note:step.note||"",p_expected_version:Number(current.version)})},token) as any;
       }
       remote=current;
-      localTransitionApplied=remote.status===local.status&&Number(remote.current_level)>=Number(local.current_level||0);
+      localTransitionApplied=remote.status===targetDecisionStatus&&Number(remote.current_level)>=Number(local.current_level||0);
       if(!localTransitionApplied)throw new Error("The complete desktop approval chain could not be reproduced in the cloud.");
      }
     }
