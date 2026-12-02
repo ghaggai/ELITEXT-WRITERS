@@ -37,6 +37,9 @@ The existing V14 desktop adapters already synchronise these domains to the organ
 - Chart of accounts, exchange rates, posted journals and journal lines.
 - Bank reconciliations and statement lines.
 - Payroll parameters, runs, payslips, approval steps, payments, remittances and payroll ledger posting.
+- Writers, effective-dated writer rates, writer earnings, approval decisions and payment status.
+- Tasks and append-only task comments, with version-aware task updates and conflict preservation.
+- Owner profiles and owner distributions, preserving owner/recorder attribution and linking posted distribution journals.
 
 See docs/V14-DESKTOP-SYNC.md for the detailed protocol, permission rules and outstanding live acceptance tests.
 
@@ -45,12 +48,12 @@ See docs/V14-DESKTOP-SYNC.md for the detailed protocol, permission rules and out
 A full inventory of the desktop migration definitions identifies additional local tables that are not currently represented by a complete bidirectional Supabase adapter. These must not be treated as migrated merely because the desktop account is connected.
 
 ### Production, talent and quality
-- writers, writer_rates, writer_earnings, contractor_documents
+- contractor_documents
 - editorial_reviews, editorial_staff_profiles, editorial_stage_events, editorial_versions, editorial_workflows
 - talent_profiles, talent_performance_events, talent_performance_plans, talent_training
 
 ### Tasks, HR history and attendance
-- tasks, task_comments, attendance, performance_reviews
+- attendance, performance_reviews
 - employee_contracts, employee_docs, employment_history, leave_types, public_holidays, recruitment_candidates
 
 ### CRM and client journey
@@ -60,7 +63,7 @@ A full inventory of the desktop migration definitions identifies additional loca
 
 ### Accounting, assets and owner operations
 - assets, asset_dep, budgets, recurring_journals, recurring_journal_lines, fiscal_years
-- owner_profiles, owner_distributions, wht_certificates, wht_remit, tax_params, hr_settings, approval_policy, approval_rules, approval_steps, order_approval_rules, order_action_requests, order_reviews, order_service_templates, project_instruction_templates, workflow_events, workflow_state, recon_items, recurring_expenses, payment_reminder_log, documents
+- wht_certificates, wht_remit, tax_params, hr_settings, approval_policy, approval_rules, approval_steps, order_approval_rules, order_action_requests, order_reviews, order_service_templates, project_instruction_templates, workflow_events, workflow_state, recon_items, recurring_expenses, payment_reminder_log, documents
 
 Some of these tables contain sensitive employee, contractor, tax, payroll or financial information. They need domain-specific schemas, permission rules, immutable workflow handling and reference mapping. A generic JSON dump into a public table would not be a safe migration.
 
