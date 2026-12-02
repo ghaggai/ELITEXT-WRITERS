@@ -272,7 +272,7 @@ export async function webOrderEvents(session:WebSession,orderId:string){
 }
 
 
-export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage";
+export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage"|"finance.view"|"finance.manage"|"hr.view"|"hr.manage";
 export async function webTeamMembers(session:WebSession){
  const token=await webToken(session);
  return allRows("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.asc,user_id.asc",token);
@@ -293,7 +293,7 @@ export async function webSetMemberPermission(session:WebSession,userId:string,pe
  return rows[0];
 }
 export async function webMyPermissions(session:WebSession):Promise<TeamPermission[]>{
- if(["owner","admin"].includes(session.role))return ["orders.view_all","orders.assign","orders.update_stage"];
+ if(["owner","admin"].includes(session.role))return ["orders.view_all","orders.assign","orders.update_stage","finance.view","finance.manage","hr.view","hr.manage"];
  const rows=await webMemberPermissions(session,session.user.id);
  return rows.filter((row:any)=>row.allowed).map((row:any)=>row.permission);
 }
@@ -316,4 +316,39 @@ export async function webUpdateOrderStage(session:WebSession,orderId:string,stag
  return request("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({
   p_organization_id:session.organizationId,p_order_id:orderId,p_stage:stage,p_expected_version:expectedVersion
  })},token);
+}
+
+export type AdminTable="elitext_finance_suppliers"|"elitext_finance_invoices"|"elitext_finance_payments"|"elitext_finance_expenses"|"elitext_hr_employees"|"elitext_hr_leave_requests";
+const adminFields:Record<AdminTable,string>={
+ elitext_finance_suppliers:"id,name,email,phone,address,notes,active,created_at,updated_at",
+ elitext_finance_invoices:"id,invoice_number,client_id,issue_date,due_date,currency,description,quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents,status,notes,version,created_at,updated_at",
+ elitext_finance_payments:"id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at",
+ elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,created_at,updated_at",
+ elitext_hr_employees:"id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at,updated_at",
+ elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,created_at,updated_at"
+};
+export async function webAdminRows(session:WebSession,table:AdminTable){
+ const token=await webToken(session);
+ return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(adminFields[table])+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.desc,id.desc",token);
+}
+export async function webAdminCreate(session:WebSession,table:AdminTable,input:any){
+ const token=await webToken(session),actor=session.user.id;
+ const payload={...input,organization_id:session.organizationId,
+  ...(table==="elitext_finance_invoices"?{created_by:actor,updated_by:actor}:{}),
+  ...(table==="elitext_finance_suppliers"||table==="elitext_finance_expenses"||table==="elitext_hr_employees"?{created_by:actor}:{}),
+  ...(table==="elitext_hr_employees"?{updated_by:actor}:{}),
+  ...(table==="elitext_finance_payments"?{recorded_by:actor}:{}),
+  ...(table==="elitext_hr_leave_requests"?{requested_by:actor}:{})};
+ const rows=await request("/rest/v1/"+table,{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The record was not saved.");
+ return rows[0];
+}
+export async function webAdminUpdate(session:WebSession,table:AdminTable,id:string,input:any){
+ const token=await webToken(session);
+ const payload={...input,...(table==="elitext_finance_invoices"?{updated_by:session.user.id}:{}),...(table==="elitext_hr_employees"?{updated_by:session.user.id}:{})};
+ const rows=await request("/rest/v1/"+table+"?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId),{
+  method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)
+ },token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The record was not updated. Refresh and check your access.");
+ return rows[0];
 }
