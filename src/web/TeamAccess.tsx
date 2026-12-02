@@ -7,7 +7,15 @@ const permissionOptions:{id:TeamPermission;label:string;description:string}[]=[
  {id:"finance.view",label:"View finance",description:"Read invoices, payments, suppliers and expenses"},
  {id:"finance.manage",label:"Manage finance",description:"Create invoices, record payments and manage expenses"},
  {id:"hr.view",label:"View HR",description:"Read the employee directory and leave requests"},
- {id:"hr.manage",label:"Manage HR",description:"Manage employee records and approve leave requests"},\n {id:"accounting.view",label:"View accounting",description:"Read the general ledger and financial statements"},\n {id:"accounting.post",label:"Post journals",description:"Create balanced, immutable accounting journal entries"},\n {id:"accounting.manage",label:"Manage accounting",description:"Manage the chart of accounts, exchange rates and accounting periods"},\n {id:"payroll.view",label:"View payroll",description:"View approved payroll runs and payslips"},\n {id:"payroll.prepare",label:"Prepare payroll",description:"Prepare and review payroll runs"},\n {id:"payroll.approve",label:"Approve payroll",description:"Approve payroll runs"},\n {id:"payroll.pay",label:"Record payroll payments",description:"Record salary payments and statutory remittances"},\n {id:"payroll.config",label:"Configure payroll",description:"Manage statutory parameters and effective dates"}
+ {id:"hr.manage",label:"Manage HR",description:"Manage employee records and approve leave requests"},
+ {id:"accounting.view",label:"View accounting",description:"Read the general ledger and financial statements"},
+ {id:"accounting.post",label:"Post journals",description:"Create balanced, immutable accounting journal entries"},
+ {id:"accounting.manage",label:"Manage accounting",description:"Manage the chart of accounts, exchange rates and accounting periods"},
+ {id:"payroll.view",label:"View payroll",description:"View approved payroll runs and payslips"},
+ {id:"payroll.prepare",label:"Prepare payroll",description:"Prepare and review payroll runs"},
+ {id:"payroll.approve",label:"Approve payroll",description:"Approve payroll runs"},
+ {id:"payroll.pay",label:"Record payroll payments",description:"Record salary payments and statutory remittances"},
+ {id:"payroll.config",label:"Configure payroll",description:"Manage statutory parameters and effective dates"}
 ];
 export default function TeamAccess({session}:{session:WebSession}){
  const [members,setMembers]=useState<any[]>([]),[permissions,setPermissions]=useState<any[]>([]);
