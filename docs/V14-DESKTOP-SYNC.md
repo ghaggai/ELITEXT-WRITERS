@@ -1,0 +1,62 @@
+# V14 desktop synchronisation
+
+## Current implementation boundary
+
+V14 extends the existing offline-first desktop sync without changing the local SQLite business tables. The local database remains usable while disconnected. Supabase requests run only after a local user has paired the installation with the same organisation and cloud identity.
+
+### Existing operational sync
+
+The existing protocol synchronises clients, services, leads and order headers. It uses durable local-to-cloud mappings, remote version checks, local fingerprints, conflict states and explicit owner/admin conflict resolution.
+
+### Shared-record local queue
+
+Migration 3020 adds:
+
+- `sync_shared_record_map`: per-organisation, per-device local keys, cloud UUIDs, last acknowledged remote versions, fingerprints and conflict state.
+- `sync_shared_outbox`: durable local snapshots, retry schedule, attempt count and last error.
+- SQLite triggers that queue changes to supplier, expense, employee, compensation, leave, invoice, invoice-line, payment, account, exchange-rate, journal, payroll parameter, payroll-run and payslip records.
+- A dedicated instruction trigger for order creation and instruction edits.
+- A one-time backfill of existing non-empty order instructions.
+
+Queue triggers run in the same SQLite statement as the business write. No network call is made from a SQLite trigger.
+
+### Implemented shared-record network adapter
+
+Order instructions are now bidirectional:
+
+1. The desktop order must already have a confirmed cloud order mapping.
+2. New instruction records are inserted only when no cloud record exists.
+3. Updates use the cloud instruction version as an optimistic concurrency guard.
+4. Cloud-originated edits are applied locally only if the local fingerprint is unchanged and no local edit is pending.
+5. Simultaneous edits, stale versions and first-upload collisions are preserved as conflicts. Neither copy is silently overwritten.
+6. Conflict resolution is explicit in Settings > Cloud sync.
+7. The order-instruction table's Supabase RLS policies remain the final permission boundary; desktop sync does not use a service-role key.
+
+The desktop runs this adapter during its normal cloud sync cycle, when the user requests a manual sync, and after the browser/device comes online.
+
+### Backup and restore
+
+The new mapping and queue tables are included in JSON backups. Restore suspends shared sync triggers while replacing domain rows, then restores the saved queue and mappings. This prevents a restore from manufacturing duplicate upload events.
+
+## Remaining adapter work
+
+The SQLite triggers intentionally capture changes for the other listed domains, but those event types are not yet uploaded or downloaded by the shared-record network adapter. The manual sync screen reports them as **Other queued** rather than pretending they have synchronised.
+
+The remaining adapters must be implemented with table-specific relationships and permission checks:
+
+- Suppliers and expenses, including approval and payment state.
+- Employees, compensation, leave, and restricted payroll tax/bank profiles.
+- Multi-line invoices, payments, credit notes and refunds.
+- Chart of accounts, journals, reconciliation records and statement lines.
+- Payroll parameters, prepared runs, approvals, payslips, payment status and remittances.
+
+Payroll uploads must go through the server-side payroll validation workflow, not direct table writes. Posted journals and payment/refund records must remain append-only. Cloud-to-desktop pulls must preserve local edits and never downgrade immutable accounting or payroll states.
+
+## Validation requirements before declaring parity
+
+- Fresh install and upgrade migration tests, including existing-record backfill.
+- Backup/restore tests with queued events and mapping state.
+- TypeScript and production build.
+- Automated adapter tests for each entity, relationship and permission.
+- Two-device tests for offline edits, concurrent updates, retry after network loss, duplicate delivery and conflict resolution.
+- Owner, finance, HR, payroll preparer, approver and assigned-staff account tests.
