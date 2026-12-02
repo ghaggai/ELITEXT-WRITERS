@@ -2058,10 +2058,19 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
    let actorMatches=false;
    if(actor){const identity=await q("SELECT email FROM users WHERE username=?",[actor]);actorMatches=!!identity.length&&String(identity[0].email||"").toLowerCase()===String(session!.user.email||"").toLowerCase();}
    if(terminal&&!actorMatches){await sharedDomainConflict("expense",key,"The original payment or cancellation actor is not the currently authenticated cloud user. The terminal expense state was not attributed to another person.");result.conflicts++;continue;}
+   let reviewActor="";
+   if(["Approved","Rejected"].includes(String(row.status))){
+    const decisions=await q("SELECT by_user FROM expense_approvals WHERE expense_id=? AND decision IN('Approved','Rejected') ORDER BY id DESC LIMIT 1",[Number(row.id)]);
+    reviewActor=String(decisions[0]?.by_user||"");
+    const identity=reviewActor?await q("SELECT email FROM users WHERE username=?",[reviewActor]):[];
+    if(!identity.length||String(identity[0].email||"").toLowerCase()!==String(session!.user.email||"").toLowerCase()){
+     await sharedDomainConflict("expense",key,"The final expense approval or rejection was performed by a different user. The cloud record was not attributed to the current user.");result.conflicts++;continue;
+    }
+   }
    const value=expenseValue(row,supplier?.cloud_id||null),hash=await sharedDomainFingerprint(value);
    const cloudValue={...value,paid_by:String(row.status)==="Paid"?session!.user.id:null,cancelled_by:String(row.status)==="Cancelled"?session!.user.id:null,updated_by:session!.user.id};
    if(!map){
-    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...cloudValue,created_by:session!.user.id,reviewed_by:["Approved","Rejected","Paid"].includes(String(row.status))?session!.user.id:null})},token) as any[];
+    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...cloudValue,created_by:session!.user.id,reviewed_by:reviewActor?session!.user.id:null})},token) as any[];
     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the expense.");
     await saveSharedDomainMap("expense",key,String(created[0].id),timestampVersion(created[0].updated_at),hash);
    }else if(map.sync_state!=="conflict"){
@@ -2075,7 +2084,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
      await sharedApplyLocal(()=>xs("UPDATE expenses SET supplier_id=?,description=?,category=?,amount_cents=?,ccy=?,date=?,status=?,bill_ref=?,reject_reason=?,paid_from=?,paid_at=?,pay_ref=?,paid_by=?,cancelled_by=?,cancelled_at=?,cancel_reason=? WHERE id=?",[localSupplier.length?Number(localSupplier[0].local_key):null,r.description,r.category,r.amount_cents,r.currency,r.expense_date,expenseStatus(r.status),r.reference,r.notes,r.paid_from,r.paid_at,r.payment_reference,r.paid_by,r.cancelled_by,r.cancelled_at,r.cancel_reason,Number(row.id)]));
      await saveSharedDomainMap("expense",key,map.cloud_id,timestampVersion(r.updated_at),remoteHash);
     }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
-     const patched=await api("/rest/v1/elitext_finance_expenses?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&updated_at=eq."+encodeURIComponent(String(r.updated_at)),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...cloudValue,reviewed_by:["Approved","Rejected","Paid"].includes(String(row.status))?session!.user.id:null})},token) as any[];
+     const patched=await api("/rest/v1/elitext_finance_expenses?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&updated_at=eq."+encodeURIComponent(String(r.updated_at)),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...cloudValue,reviewed_by:reviewActor?session!.user.id:null})},token) as any[];
      if(!Array.isArray(patched)||patched.length!==1){await sharedDomainConflict("expense",key,"The expense changed in the cloud during the update.");result.conflicts++;continue;}
      await saveSharedDomainMap("expense",key,map.cloud_id,timestampVersion(patched[0].updated_at),hash);
     }
