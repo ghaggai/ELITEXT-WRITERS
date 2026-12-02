@@ -60,6 +60,11 @@ describe("V14 browser finance and people operations",()=>{
   expect(instructionGuard).toContain("m.active");
   expect(instructionGuard).toContain("char_length(instructions)<=12000");
  });
+ it("registers Owner's Pay once and clears its browser state on sign-out",()=>{
+  expect((app.match(/import OwnerPayWorkspace/g)||[])).toHaveLength(1);
+  expect(app).toContain("owner:[]");
+  expect(app).toContain('active!=="owner"');
+ });
  it("limits finance summary totals to staff with the complete read permissions",()=>{
   for(const permission of ['permissions.includes("invoices.view")','permissions.includes("payments.view")','permissions.includes("expenses.view")'])expect(workspace).toContain(permission);
   expect(workspace).toContain("financeSummary");
