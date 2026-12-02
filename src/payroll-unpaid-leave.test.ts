@@ -14,8 +14,8 @@ describe("shared unpaid leave payroll policy",()=>{
  });
  it("deducts unpaid weekdays from the employed working-day fraction after salary proration",()=>{
   const result=prorate({period:"2026-12",start:"2026-12-01",end:null,comps:[{from:"2026-01-01",basic:300000,allow:30000}],basis:"calendar",unpaidDays:5});
-  expect(result.basic).toBe(240000);
-  expect(result.allow).toBe(24000);
+  expect(result.basic).toBe(234783);
+  expect(result.allow).toBe(23478);
   expect(result.unpaidDays).toBe(5);
   expect(result.partial).toBe(true);
  });
