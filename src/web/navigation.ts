@@ -1,5 +1,5 @@
 import type { WebSession } from "./cloud";
-export type WebSection="clients"|"services"|"leads"|"orders"|"campaigns"|"consent"|"onboarding"|"team"|"finance"|"people"|"accounting"|"payroll";
+export type WebSection="dashboard"|"clients"|"services"|"leads"|"orders"|"campaigns"|"consent"|"onboarding"|"team"|"finance"|"people"|"accounting"|"payroll";
 export type WebNavItem={id:WebSection;label:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
