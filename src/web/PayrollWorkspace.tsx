@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from "react";
-import {compute,prorate,validateParams,type Params} from "../payroll";
+import {compute,lastDay,prorate,validateParams,type Params} from "../payroll";
 import {webPayrollRows,webSeedPayrollParameters,webSavePayrollProfile,webSavePayrollCompensation,webSavePayrollParameters,webCreatePayrollRun,webReviewPayrollRun,webApprovePayrollRun,webMarkPayrollSlipPaid,webRecordPayrollRemittance,webPostPayrollLedger,webMyPermissions,type WebSession} from "./cloud";
 
 type Tab="runs"|"employees"|"settings";
@@ -57,7 +57,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
   try{
    if(!selectedParams)throw new Error("No statutory parameter set is effective for this payroll period.");
    const p=selectedParams.parameters as Params;const invalid=validateParams(p);if(invalid)throw new Error(invalid);
-   const monthEnd=new Date(Number(period.slice(0,4)),Number(period.slice(5,7)),0).toISOString().slice(0,10);
+   const monthEnd=lastDay(period);
    const slipsOut:any[]=[];
    for(const employee of employees.filter(e=>["Active","On leave"].includes(e.status)&&e.start_date<=monthEnd&&(!e.end_date||e.end_date>=period+"-01"))){
     const history=comp.filter(c=>c.employee_id===employee.id&&c.effective_from<=monthEnd).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
