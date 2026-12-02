@@ -424,7 +424,7 @@ export async function webPostAccountingJournal(session:WebSession,input:{journal
 }
 
 
-export type PayrollTable="elitext_hr_employees"|"elitext_payroll_tax_profiles"|"elitext_payroll_compensation"|"elitext_payroll_parameters"|"elitext_payroll_runs"|"elitext_payroll_slips"|"elitext_payroll_approvals"|"elitext_payroll_remittances";
+export type PayrollTable="elitext_hr_employees"|"elitext_payroll_tax_profiles"|"elitext_payroll_compensation"|"elitext_payroll_parameters"|"elitext_payroll_runs"|"elitext_payroll_slips"|"elitext_payroll_approvals"|"elitext_payroll_remittances"|"elitext_payroll_run_journals";
 const payrollFields:Record<PayrollTable,string>={
  elitext_hr_employees:"id,employee_number,full_name,job_title,department,start_date,end_date,status,employment_type",
  elitext_payroll_tax_profiles:"id,employee_id,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,version",
@@ -433,7 +433,7 @@ const payrollFields:Record<PayrollTable,string>={
  elitext_payroll_runs:"id,period,parameters_id,status,required_approvals,gross_total_cents,net_total_cents,employer_cost_total_cents,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,paid_at,version",
  elitext_payroll_slips:"id,run_id,employee_id,basic_cents,allowances_cents,piece_cents,bonus_cents,overtime_cents,gross_cents,nssf_cents,nssf_employer_cents,shif_cents,ahl_cents,ahl_employer_cents,nita_cents,taxable_cents,tax_cents,relief_cents,paye_cents,other_deductions_cents,net_cents,employer_cost_cents,flags,payment_status,paid_at,payment_reference",
  elitext_payroll_approvals:"id,run_id,level,decision,note,decided_by,decided_at",
- elitext_payroll_remittances:"id,run_id,contribution_type,amount_cents,paid_at,reference,recorded_by,created_at"
+ elitext_payroll_remittances:"id,run_id,contribution_type,amount_cents,paid_at,reference,recorded_by,created_at",\n elitext_payroll_run_journals:"id,run_id,journal_id,posted_by,posted_at"
 };
 export async function webPayrollRows(session:WebSession,table:PayrollTable){
  const token=await webToken(session);
