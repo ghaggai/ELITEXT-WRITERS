@@ -1928,7 +1928,7 @@ async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:Sh
   const key=String(employee.id);if(!await sharedDomainDue("employee_payroll_profile",key))continue;
   const employeeMap=await sharedDomainMap("employee",key);
   if(!employeeMap||employeeMap.sync_state!=="synced")continue;
-  const key=String(employee.id),map=await sharedDomainMap("employee_payroll_profile",key);
+  const map=await sharedDomainMap("employee_payroll_profile",key);
   const value={employee_id:employeeMap.cloud_id,id_number:employee.id_number||null,kra_pin:employee.kra_pin||null,nssf_number:employee.nssf_no||null,shif_number:employee.shif_no||null,bank_name:null,bank_account:employee.bank_info||null,resident:!!Number(employee.resident),insurance_premiums_cents:Number(employee.insurance_cents||0),other_deductions_cents:Number(employee.other_ded_cents||0),paye_exemption:employee.paye_exempt||null,nssf_exemption:employee.nssf_exempt||null,shif_exemption:employee.shif_exempt||null,ahl_exemption:employee.ahl_exempt||null};
   const hash=await sharedDomainFingerprint(value);
   try{
