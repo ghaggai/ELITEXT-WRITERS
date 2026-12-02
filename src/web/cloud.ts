@@ -390,7 +390,7 @@ export async function webSaveOrderInstructions(session:WebSession,orderId:string
 }
 
 
-export type AccountingTable="elitext_accounting_accounts"|"elitext_accounting_exchange_rates"|"elitext_accounting_journals"|"elitext_accounting_journal_lines"|"elitext_accounting_trial_balance"|"elitext_accounting_profit_loss"|"elitext_accounting_balance_sheet";
+export type AccountingTable="elitext_accounting_accounts"|"elitext_accounting_exchange_rates"|"elitext_accounting_journals"|"elitext_accounting_journal_lines"|"elitext_accounting_trial_balance"|"elitext_accounting_profit_loss"|"elitext_accounting_balance_sheet"|"elitext_accounting_bank_reconciliations"|"elitext_accounting_bank_statement_lines";
 const accountingFields:Record<AccountingTable,string>={
  elitext_accounting_accounts:"id,code,name,account_type,currency,is_cash,is_system,active,created_at,updated_at",
  elitext_accounting_exchange_rates:"id,effective_date,kes_per_usd,note,created_by,created_at",
@@ -398,11 +398,13 @@ const accountingFields:Record<AccountingTable,string>={
  elitext_accounting_journal_lines:"id,journal_id,account_id,debit_base_cents,credit_base_cents,debit_original_cents,credit_original_cents,currency,memo",
  elitext_accounting_trial_balance:"account_id,code,name,account_type,currency,debit_base_cents,credit_base_cents,net_debit_base_cents",
  elitext_accounting_profit_loss:"account_id,code,name,account_type,amount_base_cents",
- elitext_accounting_balance_sheet:"account_id,code,name,account_type,balance_base_cents"
+ elitext_accounting_balance_sheet:"account_id,code,name,account_type,balance_base_cents",
+ elitext_accounting_bank_reconciliations:"id,account_id,statement_date,opening_balance_cents,closing_balance_cents,currency,status,version,created_by,completed_by,completed_at,created_at",
+ elitext_accounting_bank_statement_lines:"id,reconciliation_id,statement_date,description,reference,amount_cents,matched_journal_line_id,status,created_by,created_at"
 };
 export async function webAccountingRows(session:WebSession,table:AccountingTable){
  const token=await webToken(session);
- return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(accountingFields[table])+"&organization_id=eq."+encodeURIComponent(session.organizationId)+(table==="elitext_accounting_accounts"?"&order=code.asc":table==="elitext_accounting_exchange_rates"?"&order=effective_date.desc":table==="elitext_accounting_journals"?"&order=journal_date.desc,created_at.desc":""),token);
+ return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(accountingFields[table])+"&organization_id=eq."+encodeURIComponent(session.organizationId)+(table==="elitext_accounting_accounts"?"&order=code.asc":table==="elitext_accounting_exchange_rates"?"&order=effective_date.desc":table==="elitext_accounting_journals"?"&order=journal_date.desc,created_at.desc":table==="elitext_accounting_bank_reconciliations"?"&order=statement_date.desc":table==="elitext_accounting_bank_statement_lines"?"&order=statement_date.asc,created_at.asc":""),token);
 }
 export async function webSeedAccountingChart(session:WebSession){
  const token=await webToken(session);
@@ -484,4 +486,23 @@ export async function webCreateInvoiceWithLines(session:WebSession,invoice:Recor
 }
 export async function webIssueCreditNote(session:WebSession,input:{invoice_id:string;credit_number:string;issue_date:string;reason:string;lines:Record<string,any>[]}){
  return request("/rest/v1/rpc/elitext_issue_credit_note",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_invoice_id:input.invoice_id,p_credit_number:input.credit_number,p_issue_date:input.issue_date,p_reason:input.reason,p_lines:input.lines})},await webToken(session));
+}
+
+export async function webCreateBankReconciliation(session:WebSession,input:{account_id:string;statement_date:string;opening_balance_cents:number;closing_balance_cents:number;currency:string}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_accounting_bank_reconciliations",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Bank reconciliation was not created.");
+ return rows[0];
+}
+export async function webAddBankStatementLine(session:WebSession,input:{reconciliation_id:string;statement_date:string;description:string;reference:string|null;amount_cents:number}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_accounting_bank_statement_lines",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id,status:"Unmatched"})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Bank statement line was not saved.");
+ return rows[0];
+}
+export async function webMatchBankStatementLine(session:WebSession,reconciliationId:string,lineId:string,journalLineId:string){
+ return request("/rest/v1/rpc/elitext_match_bank_statement_line",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_reconciliation_id:reconciliationId,p_statement_line_id:lineId,p_journal_line_id:journalLineId})},await webToken(session));
+}
+export async function webCompleteBankReconciliation(session:WebSession,reconciliationId:string){
+ return request("/rest/v1/rpc/elitext_complete_bank_reconciliation",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_reconciliation_id:reconciliationId})},await webToken(session));
 }
