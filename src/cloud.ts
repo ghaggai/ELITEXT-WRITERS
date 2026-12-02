@@ -1851,9 +1851,11 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
 
 
 async function syncAccountingMasterData(token:string,limit:number,result:SharedDesktopSyncResult){
- if(!await cloudPermission("accounting.manage",token))return;
+ const canManage=await cloudPermission("accounting.manage",token),canView=canManage||await cloudPermission("accounting.view",token);
+ if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId(),version=(v:string)=>Math.max(1,Date.parse(v)||1);
  const accountValue=(r:any)=>({code:String(r.code),name:String(r.name),account_type:String(r.type||r.account_type),currency:r.ccy||r.currency||null,is_cash:!!r.is_cash,is_system:!!(r.system??r.is_system),active:!!r.active});
+ if(canManage){
  const accounts=await q("SELECT * FROM accounts ORDER BY code LIMIT ?",[limit]);
  for(const row of accounts){
   const key=String(row.id);if(!await sharedDomainDue("account",key))continue;
@@ -1887,6 +1889,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
    }
   }catch(error){await sharedDomainFailure("account",key,error);result.errors.push({entity:"account",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
+ }
  const remoteAccounts=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=code.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteAccounts))throw new Error("The cloud chart of accounts is invalid.");
  for(const r of remoteAccounts){
@@ -1895,6 +1898,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
   if(duplicate.length){const local=await q("SELECT * FROM accounts WHERE id=?",[Number(duplicate[0].id)]);if(await sharedDomainFingerprint(accountValue(local[0]))!==hash){result.errors.push({entity:"account",localId:String(duplicate[0].id),message:"A local account with this code differs from the cloud chart of accounts."});continue;}await saveSharedDomainMap("account",String(duplicate[0].id),String(r.id),version(r.updated_at),hash);}
   else{await sharedApplyLocal(()=>xs("INSERT INTO accounts(code,name,type,ccy,is_cash,system,active) VALUES(?,?,?,?,?,?,?)",[r.code,r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0]));const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");if(!localId)throw new Error("Downloaded account could not be mapped locally.");await saveSharedDomainMap("account",localId,String(r.id),version(r.updated_at),hash);}
  }
+ if(canManage){
  const rates=await q("SELECT * FROM exchange_rates ORDER BY date LIMIT ?",[limit]);
  for(const row of rates){
   const key=String(row.id);if(!await sharedDomainDue("exchange_rate",key))continue;
@@ -1907,6 +1911,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
     else{const created=await api("/rest/v1/elitext_accounting_exchange_rates?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the exchange rate.");await saveSharedDomainMap("exchange_rate",key,String(created[0].id),1,hash);}
    }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){await sharedDomainConflict("exchange_rate",key,"Exchange-rate history is append-only; a changed local rate needs a new effective date.");result.conflicts++;}
   }catch(error){await sharedDomainFailure("exchange_rate",key,error);result.errors.push({entity:"exchange_rate",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
  }
  const remoteRates=await api("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=effective_date.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteRates))throw new Error("The cloud exchange-rate history is invalid.");
