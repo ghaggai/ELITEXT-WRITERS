@@ -133,3 +133,13 @@ describe("V14 payroll first-level approval permission parity",()=>{
   expect(payrollApprovalPermissionMigration).toContain("SECURITY INVOKER");
  });
 });
+
+const consentTriggerAclMigration=fs.readFileSync(
+  new URL("../supabase/migrations/20261202123000_revoke_consent_trigger_function_execute.sql", import.meta.url),
+  "utf8"
+);
+describe("V14 consent audit trigger execution boundary",()=>{
+ it("revokes direct API execution while leaving PostgreSQL trigger invocation intact",()=>{
+  expect(consentTriggerAclMigration).toContain("FROM PUBLIC,anon,authenticated");
+ });
+});
