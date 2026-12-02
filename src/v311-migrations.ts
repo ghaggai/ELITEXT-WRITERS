@@ -108,8 +108,8 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
    sharedSyncUpdateTrigger('suppliers','supplier',['id','code','name','contact','email','phone','kra_pin','ccy','terms_days','notes','active','created_by','created_at']),
    sharedSyncTrigger('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
    sharedSyncUpdateTrigger('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
-   sharedSyncTrigger('employees','employee',['id','emp_no','user_id','full_name','id_number','kra_pin','nssf_no','shif_no','email','phone','job_title','department','category','emp_type','start_date','end_date','status','bank_info','emergency_name','emergency_phone','notes','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt','archived','annual_leave_days','created_at']),
-   sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','id_number','kra_pin','nssf_no','shif_no','email','phone','job_title','department','category','emp_type','start_date','end_date','status','bank_info','emergency_name','emergency_phone','notes','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt','archived','annual_leave_days','created_at']),
+   sharedSyncTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at']),
+   sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at']),
    sharedSyncTrigger('employees','employee_payroll_profile',['id','id_number','kra_pin','nssf_no','shif_no','bank_info','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt']),
    sharedSyncUpdateTrigger('employees','employee_payroll_profile',['id','id_number','kra_pin','nssf_no','shif_no','bank_info','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt']),
    sharedSyncTrigger('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
@@ -141,3 +141,14 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  ]
 }
 ];
+
+,{
+ version:3021,
+ name:"V14 isolate sensitive employee payroll snapshots from ordinary HR sync",
+ sql:[
+  "DROP TRIGGER IF EXISTS trg_shared_sync_employees",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_employees_update",
+  sharedSyncTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at']),
+  sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at'])
+ ]
+}
