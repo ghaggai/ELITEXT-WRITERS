@@ -1233,7 +1233,9 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
 async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,result:SharedDesktopSyncResult){
  const canManage=await cloudPermission("finance.manage",token),canView=canManage||await cloudPermission("finance.view",token);
  const canEditInvoices=canManage&&allowed("invoices.edit"),canEditPayments=canManage&&allowed("payments.edit");
- if(!canView)return;
+ const canViewInvoices=(canManage&&(allowed("invoices.view")||allowed("invoices.edit")))||(await cloudPermission("finance.view",token)&&allowed("invoices.view"));
+ const canViewPayments=(canManage&&(allowed("payments.view")||allowed("payments.edit")))||(await cloudPermission("finance.view",token)&&allowed("payments.view"));
+ if(!canViewInvoices&&!canViewPayments)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const invoicePayload=async(row:any)=>{
   const client=await localCloudRecordMap("client",Number(row.client_id));if(!client||client.sync_state!=="synced")throw new Error("Synchronise the client before its invoice.");
@@ -1393,7 +1395,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    }catch(error){await sharedDomainFailure("invoice",key,error);result.errors.push({entity:"invoice",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
- const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
+ if(canViewInvoices){
+const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteInvoices))throw new Error("The cloud invoice list is invalid.");
  for(const remote of remoteInvoices){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1421,7 +1424,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    });
   }catch(error){result.errors.push({entity:"invoice",localId:String(remote.id),message:String((error as Error)?.message||error).slice(0,500)});}
  }
- if(canEditPayments){
+ }
+if(canEditPayments){
  const localPayments=await q("SELECT * FROM payments ORDER BY id LIMIT ?",[limit]);
  for(const payment of localPayments){
   const key=String(payment.id);if(!await sharedDomainDue("payment",key))continue;
@@ -1451,7 +1455,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   }catch(error){await sharedDomainFailure("payment",key,error);result.errors.push({entity:"payment",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remotePayments=await apiPaged("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,limit,token) as any[];
+ if(canViewPayments){
+const remotePayments=await apiPaged("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remotePayments))throw new Error("The cloud payment list is invalid.");
  for(const remote of remotePayments){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payment' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1467,7 +1472,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   });
  }
 
- if(canEditInvoices){
+ }
+if(canEditInvoices){
  const localCredits=await q("SELECT * FROM credit_notes ORDER BY id LIMIT ?",[limit]);
  for(const credit of localCredits){
   const key=String(credit.id);if(!await sharedDomainDue("credit_note",key))continue;
@@ -1547,7 +1553,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   }catch(error){await sharedDomainFailure("refund",key,error);result.errors.push({entity:"refund",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteCredits=await apiPaged("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
+ if(canViewInvoices){
+const remoteCredits=await apiPaged("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteCredits))throw new Error("The cloud credit note list is invalid.");
  for(const remote of remoteCredits){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='credit_note' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1562,7 +1569,9 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    await saveSharedDomainMap("credit_note",localId,String(remote.id),1,await sharedDomainFingerprint({invoice:remote.invoice_id,number:remote.credit_number,total_cents:Number(remote.total_cents),status:remote.status}));
   });
  }
- const remoteRefunds=await apiPaged("/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=refunded_at.asc&limit="+limit,limit,token) as any[];
+ }
+if(canViewPayments){
+const remoteRefunds=await apiPaged("/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=refunded_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteRefunds))throw new Error("The cloud refund list is invalid.");
  for(const remote of remoteRefunds){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='refund' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1576,6 +1585,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
 }
 
 
+}
 async function syncBankReconciliations(token:string,limit:number,result:SharedDesktopSyncResult){
  const canManage=await cloudPermission("accounting.manage",token),canView=await cloudPermission("accounting.view",token);
  if(!canManage&&!canView)return;
@@ -2120,7 +2130,9 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
 async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:SharedDesktopSyncResult){
  const canManage=await cloudPermission("finance.manage",token),canView=canManage||await cloudPermission("finance.view",token);
  const canEditSuppliers=canManage&&allowed("suppliers.edit"),canSubmitExpenses=canManage&&allowed("expenses.submit"),canApproveExpenses=canManage&&(allowed("expenses.approve")||allowed("expenses.approve_final")),canPayExpenses=canManage&&allowed("expenses.pay");
- if(!canView)return;
+ const canViewSuppliers=(canManage&&allowed("suppliers.edit"))||(await cloudPermission("finance.view",token)&&(allowed("suppliers.view")||allowed("suppliers.edit")));
+ const canViewExpenses=(canManage&&(allowed("expenses.view")||allowed("expenses.submit")||allowed("expenses.approve")||allowed("expenses.approve_final")||allowed("expenses.pay")))||(await cloudPermission("finance.view",token)&&(allowed("expenses.view")||allowed("expenses.submit")||allowed("expenses.approve")||allowed("expenses.approve_final")||allowed("expenses.pay")));
+ if(!canViewSuppliers&&!canViewExpenses)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const timestampVersion=(v:string)=>Math.max(1,Date.parse(v)||1);
  const supplierValue=(r:any)=>({supplier_code:r.code??r.supplier_code??null,name:String(r.name),contact_name:r.contact??r.contact_name??null,email:r.email||null,phone:r.phone||null,kra_pin:r.kra_pin||null,currency:String(r.ccy||r.currency||"KES"),payment_terms_days:Number(r.terms_days??r.payment_terms_days??30),notes:r.notes||null,active:!!r.active});
@@ -2160,7 +2172,8 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
   }catch(error){await sharedDomainFailure("supplier",key,error);result.errors.push({entity:"supplier",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
+ if(canViewSuppliers){
+const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
  for(const r of remoteSuppliers){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.id]);
@@ -2178,7 +2191,8 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
    await saveSharedDomainMap("supplier",localId,String(r.id),Number(r.version),hash);
   }
  }
- const expenseStatus=(status:string)=>status==="Submitted"?"Recorded":status==="Recorded"?"Submitted":status;
+ }
+const expenseStatus=(status:string)=>status==="Submitted"?"Recorded":status==="Recorded"?"Submitted":status;
  const expenseValue=(r:any,supplierCloudId:string|null)=>({supplier_id:supplierCloudId,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.ccy||r.currency||"KES"),expense_date:String(r.date||r.expense_date),status:expenseStatus(String(r.status)),reference:r.bill_ref||r.reference||r.number||null,notes:r.reject_reason||r.notes||null,paid_from:r.paid_from||null,paid_at:r.paid_at||null,payment_reference:r.pay_ref||r.payment_reference||null,cancelled_at:r.cancelled_at||null,cancel_reason:r.cancel_reason||null});
  const expenses=await q("SELECT * FROM expenses WHERE status<>'Draft' ORDER BY id LIMIT ?",[limit]);
  for(const row of expenses){
@@ -2228,7 +2242,8 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
    }
   }catch(error){await sharedDomainFailure("expense",key,error);result.errors.push({entity:"expense",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
- const remoteExpenses=await apiPaged("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_by,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
+ if(canViewExpenses){
+const remoteExpenses=await apiPaged("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_by,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteExpenses))throw new Error("The cloud expense list is invalid.");
  for(const r of remoteExpenses){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='expense' AND cloud_id=?",[org,device,r.id]);
@@ -2246,6 +2261,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
 }
 
 
+}
 async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:SharedDesktopSyncResult){
  if(!await cloudPermission("payroll.prepare",token))return;
  const org=membership!.organization_id,device=await cloudDeviceId();
