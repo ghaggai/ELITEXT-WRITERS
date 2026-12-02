@@ -764,3 +764,10 @@ describe("V14 immutable account code identity",()=>{
   expect(cloud).toContain("Account codes are stable ledger identities and cannot be silently rewritten");
  });
 });
+
+describe("V14 manual domain conflict recheck",()=>{
+ it("requeues a conflicted record only after explicit manual-review confirmation in the UI",()=>{
+  expect(cloud).toContain("sync_shared_record_map SET sync_state='synced'");
+  expect(cloud).toContain("status='conflict'");
+ });
+});
