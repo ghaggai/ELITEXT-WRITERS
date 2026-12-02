@@ -3,7 +3,7 @@ import {levelsFor} from "./policy";
 import {requestLeaveCore,hrSetting} from "./leave";
 import {holidaySet,workingDays} from "./holidays";
 import {addHistory} from "./people";
-import {compute,rowsToParams,paramsToRows,validateParams,Params,lastDay,weekdays,prorate} from "./payroll";
+import {compute,rowsToParams,paramsToRows,validateParams,Params,lastDay,weekdays,prorate,approvedUnpaidLeaveDays} from "./payroll";
 import {toCents,today} from "./calc";
 const must=(p:string)=>{if(!allowed(p))throw new Error(`Permission denied (${p}). Ask the administrator for access.`)};
 export const CATS=["Secretary / admin","Writer (employee)","Supervisor / manager","Other"];export const ETYPES=["Permanent","Contract","Temporary","Probation"];export const ESTAT=["Active","On leave","Suspended","Terminated"];
