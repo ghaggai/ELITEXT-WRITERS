@@ -108,3 +108,23 @@ describe("V3.11 operational cloud upload",()=>{
   expect(app).toContain("syncCloudRecords()},700)");
  });
 });
+
+describe("V14 shared desktop instruction synchronisation",()=>{
+ it("uses the existing synced order UUID mapping and RLS-protected instructions table",()=>{
+  expect(cloud).toContain("export async function syncSharedDesktopRecords");
+  expect(cloud).toContain('localCloudRecordMap("order",localOrderId)');
+  expect(cloud).toContain("elitext_order_instructions");
+  expect(cloud).toContain("updated_by:session.user.id");
+ });
+ it("uses optimistic instruction versions and preserves concurrent edits as conflicts",()=>{
+  expect(cloud).toContain('&version=eq."+base');
+  expect(cloud).toContain("Local and cloud instruction copies changed independently");
+  expect(cloud).toContain("The local version was preserved");
+  expect(cloud).toContain("sync_shared_record_map");
+ });
+ it("suppresses local outbox triggers while applying cloud-originated instructions",()=>{
+  expect(cloud).toContain("cloud_sync_apply");
+  expect(cloud).toContain("orderInstructionsDownloaded");
+  expect(cloud).toContain("pendingUnsupported");
+ });
+});
