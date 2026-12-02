@@ -151,6 +151,41 @@ export async function cloudUpdateOrderProductionStage(localOrderId:number,stage:
 }
 
 export type CloudEntityType="client"|"service"|"lead"|"order";
+
+export type CloudSchemaCheck={name:string;status:"ready"|"missing"|"denied"|"error";detail:string;httpStatus:number|null};
+/**
+ * Non-destructive live Supabase schema and authenticated-access check.
+ * Uses the current user's access token and zero-row SELECTs; it never reads business records.
+ */
+export async function cloudLiveSchemaCheck():Promise<CloudSchemaCheck[]>{
+ if(!session||!membership)throw new Error("Connect the organisation cloud account before checking the live schema.");
+ const checks=[
+  {name:"Organisation and membership",path:"/rest/v1/elitext_organizations?select=id,name&limit=0"},
+  {name:"Organisation memberships",path:"/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&limit=0"},
+  {name:"Clients",path:"/rest/v1/elitext_clients?select=id,version,updated_at&limit=0"},
+  {name:"Services",path:"/rest/v1/elitext_services?select=id,version,updated_at&limit=0"},
+  {name:"Leads",path:"/rest/v1/elitext_leads?select=id,version,updated_at&limit=0"},
+  {name:"Orders",path:"/rest/v1/elitext_orders?select=id,version,updated_at&limit=0"},
+  {name:"Cross-device ID mappings",path:"/rest/v1/elitext_local_id_map?select=organization_id,device_id,entity_type,local_id,cloud_id&limit=0"},
+  {name:"Shared device registry (migration 008)",path:"/rest/v1/elitext_devices?select=organization_id,device_id,user_id,platform,last_seen_at&limit=0"},
+  {name:"Order lifecycle audit (migration 009)",path:"/rest/v1/elitext_order_events?select=id,organization_id,order_id,event_type,occurred_at&limit=0"},
+  {name:"Staff permissions (migration 011)",path:"/rest/v1/elitext_member_permissions?select=organization_id,user_id,permission,allowed&limit=0"},
+  {name:"Shared order workflows (migration 011)",path:"/rest/v1/elitext_order_workflows?select=organization_id,order_id,assigned_to,production_stage,version&limit=0"},
+  {name:"Workflow audit (migration 011)",path:"/rest/v1/elitext_order_workflow_events?select=id,organization_id,order_id,event_type,workflow_version&limit=0"}
+ ];
+ const token=await accessToken();
+ return Promise.all(checks.map(async check=>{
+  try{
+   const response=await fetch(SUPABASE_URL+check.path,{method:"GET",headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+token,Accept:"application/json"}});
+   if(response.ok)return {name:check.name,status:"ready" as const,detail:"Table, selected columns and authenticated access verified.",httpStatus:response.status};
+   const body=await response.json().catch(()=>null);
+   const detail=String(body?.message||body?.msg||body?.hint||body?.details||"Supabase rejected the schema check.").slice(0,240);
+   const missing=response.status===404||String(body?.code||"").startsWith("PGRST20");
+   return {name:check.name,status:missing?"missing" as const:(response.status===401||response.status===403)?"denied" as const:"error" as const,detail,httpStatus:response.status};
+  }catch(error){return {name:check.name,status:"error" as const,detail:String((error as Error)?.message||error).slice(0,240),httpStatus:null}}
+ }));
+}
+
 export type LocalCloudRecordMap={organization_id:string;device_id:string;entity_type:CloudEntityType;local_id:number;cloud_id:string;base_remote_version:number;last_synced_fingerprint:string;local_version:number;sync_state:"synced"|"pending"|"conflict"};
 
 /** Stable installation identity. Created once in SQLite and retained across app restarts. */
