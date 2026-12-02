@@ -2798,8 +2798,23 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
   if(canWriterView){
    for(const remote of remoteRows){
     try{
-     let map=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=?",[org,device,remote.id]);
-     if(map.length)continue;
+     const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=?",[org,device,remote.id]);
+     if(found.length){
+      const localId=Number(found[0].local_key),localRows=await q("SELECT * FROM writers WHERE id=?",[localId]),map=await sharedDomainMap("writer",String(localId));
+      if(!localRows.length||!map)continue;
+      if(Number(remote.version)>Number(map.base_remote_version)){
+       const local=localRows[0],localHash=await fingerprint({full_name:local.full_name,email:local.email,phone:local.phone,classification:local.classification,status:local.status,notes:local.notes});
+       const remoteHash=await fingerprint({full_name:remote.full_name,email:remote.email,phone:remote.phone,classification:remote.classification,status:remote.status,notes:remote.notes});
+       const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='writer' AND local_key=? AND status='pending' LIMIT ?",[org,device,String(localId),1]);
+       if(!pending.length&&localHash===map.last_synced_fingerprint){
+        const localUser=await localUserForCloud(remote.user_id);
+        if(remote.user_id&&!localUser)throw new Error("Cloud writer account has no matching local user; local account link was preserved.");
+        await sharedApplyLocal(()=>xs("UPDATE writers SET user_id=?,full_name=?,email=?,phone=?,classification=?,status=?,notes=? WHERE id=?",[localUser?.id??null,remote.full_name,remote.email,remote.phone,remote.classification,remote.status,remote.notes,localId]));
+        await saveSharedDomainMap("writer",String(localId),String(remote.id),Number(remote.version),remoteHash);
+       }else if(remoteHash!==map.last_synced_fingerprint)await sharedDomainConflict("writer",String(localId),"Writer profile changed on desktop and cloud. Neither version was overwritten.");
+      }
+      continue;
+     }
      const localUser=await localUserForCloud(remote.user_id);
      if(remote.user_id&&!localUser)throw new Error("Cloud writer account has no matching local user. The profile was not imported to avoid losing its account link.");
      const created=await sharedApplyLocal(()=>xs("INSERT INTO writers(user_id,full_name,email,phone,classification,status,notes) VALUES(?,?,?,?,?,?,?)",[localUser?.id??null,remote.full_name,remote.email,remote.phone,remote.classification,remote.status,remote.notes]));
