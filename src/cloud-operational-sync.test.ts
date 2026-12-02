@@ -89,7 +89,7 @@ describe("V3.11 operational cloud upload",()=>{
  });
  it("provides a read-only live schema check for the deployed shared Supabase tables",()=>{
   expect(cloud).toContain("export async function cloudLiveSchemaCheck()");
-  for(const table of ["elitext_organizations","elitext_memberships","elitext_clients","elitext_services","elitext_leads","elitext_orders","elitext_local_id_map","elitext_devices","elitext_order_events","elitext_member_permissions","elitext_order_workflows","elitext_order_workflow_events"])expect(cloud).toContain(table);
+  for(const table of ["elitext_organizations","elitext_memberships","elitext_clients","elitext_services","elitext_leads","elitext_orders","elitext_local_id_map","elitext_devices","elitext_order_events","elitext_member_permissions","elitext_order_workflows","elitext_order_workflow_events","elitext_finance_suppliers","elitext_finance_expenses","elitext_hr_employees","elitext_hr_leave_requests","elitext_payroll_compensation","elitext_payroll_tax_profiles","elitext_payroll_parameters","elitext_payroll_runs","elitext_payroll_slips","elitext_payroll_approvals","elitext_payroll_remittances","elitext_accounting_accounts","elitext_accounting_exchange_rates","elitext_accounting_journals","elitext_accounting_journal_lines","elitext_finance_invoices","elitext_finance_invoice_lines","elitext_finance_payments","elitext_finance_credit_notes","elitext_finance_credit_note_lines","elitext_finance_refunds","elitext_accounting_bank_reconciliations","elitext_accounting_bank_statement_lines"])expect(cloud).toContain(table);
   expect(cloud).toContain("&limit=0");
   expect(cloud).toContain('status:missing?"missing" as const');
   expect(cloud).toContain('response.status===401||response.status===403');
