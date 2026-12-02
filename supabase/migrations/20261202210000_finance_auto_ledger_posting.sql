@@ -162,19 +162,20 @@ begin
   end if;
   if new.status not in ('Approved','Paid') then return new;end if;
   if tg_op='UPDATE' and old.status in ('Approved','Paid') and new.status=old.status then return new;end if;
-  v_id:=new.id;v_currency:=new.currency;v_date:=new.expense_date;v_amount:=new.amount_cents;
+  v_id:=new.id;v_currency:=new.currency;v_date:=new.expense_date;v_amount:=new.amount_cents;v_rate:=1;
   if v_currency not in ('USD','KES') then raise exception 'Ledger posting currently supports KES and USD expenses only';end if;
+  if v_currency='USD' then select kes_per_usd into v_rate from public.elitext_accounting_exchange_rates where organization_id=v_org and effective_date<=v_date order by effective_date desc limit 1; if v_rate is null then raise exception 'No USD exchange rate effective on or before %',v_date;end if;end if;
   v_source:='expense';v_number:='FIN-EXP-'||substr(replace(v_id::text,'-',''),1,20);v_memo:='Expense: '||new.description;
   v_expense:=case when new.category ~ '^[0-9]{4}$' and exists(select 1 from public.elitext_accounting_accounts a where a.organization_id=v_org and a.code=new.category and a.active and a.account_type in ('Expense','Cost of Sales') and (a.currency is null or a.currency=v_currency)) then new.category else '6950' end;
   v_lines:=jsonb_build_array(jsonb_build_object('account_code',v_expense,'debit_cents',v_amount,'credit_cents',0,'currency',v_currency,'memo',new.description),
    jsonb_build_object('account_code','2000','debit_cents',0,'credit_cents',v_amount,'currency',v_currency,'memo','Accounts payable'));
-  perform public.elitext_post_accounting_journal(v_org,v_number,v_date,v_memo,v_currency,1,'expense',v_id::text,v_lines);
+  perform public.elitext_post_accounting_journal(v_org,v_number,v_date,v_memo,v_currency,v_rate,'expense',v_id::text,v_lines);
   if new.status='Paid' then
    if v_currency='USD' then v_cash:=coalesce(nullif(new.paid_from,''),'1010');
    else v_cash:=coalesce(nullif(new.paid_from,''),'1030');end if;
    v_lines:=jsonb_build_array(jsonb_build_object('account_code','2000','debit_cents',v_amount,'credit_cents',0,'currency',v_currency,'memo','Accounts payable settlement'),
     jsonb_build_object('account_code',v_cash,'debit_cents',0,'credit_cents',v_amount,'currency',v_currency,'memo','Expense payment'));
-   perform public.elitext_post_accounting_journal(v_org,'FIN-EXP-PAY-'||substr(replace(v_id::text,'-',''),1,18),new.paid_at::date,'Payment of expense '||new.description,v_currency,1,'expense_payment',v_id::text,v_lines);
+   perform public.elitext_post_accounting_journal(v_org,'FIN-EXP-PAY-'||substr(replace(v_id::text,'-',''),1,18),new.paid_at::date,'Payment of expense '||new.description,v_currency,v_rate,'expense_payment',v_id::text,v_lines);
   end if;
   return new;
  end if;
