@@ -983,7 +983,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   const ack=async(types:string[],allowed:boolean)=>{if(allowed)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type IN("+types.map(()=>"?").join(",")+") AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,...types,org,device]);};
   await ack(["employee"],canHr);
   await ack(["leave_request"],canHr||canSelfLeave);
-  await ack(["employee_compensation"],canHr||canPayroll);
+  await ack(["employee_compensation"],canPayroll);
   await ack(["supplier","expense","invoice","invoice_line","payment","credit_note","credit_note_line","refund"],canFinance);
   await ack(["account","exchange_rate"],canAccounting);
   await ack(["journal_entry"],canPost);
@@ -1151,7 +1151,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }catch(error){await sharedDomainFailure("leave_request",key,error);result.errors.push({entity:"leave_request",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
- if(canManageHr||await cloudPermission("payroll.prepare",token)){
+ if(await cloudPermission("payroll.prepare",token)){
   const rows=await q("SELECT * FROM employee_comp ORDER BY id LIMIT ?",[limit]);
   for(const row of rows){
    const key=String(row.id);if(!await sharedDomainDue("employee_compensation",key))continue;
@@ -1170,7 +1170,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }catch(error){await sharedDomainFailure("employee_compensation",key,error);result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
-  if(canManageHr||await cloudPermission("payroll.prepare",token)){
+  if(await cloudPermission("payroll.prepare",token)){
   const remoteRows=await apiPaged("/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note,created_by&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud compensation history is invalid.");
   for(const remote of remoteRows){
