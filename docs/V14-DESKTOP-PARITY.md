@@ -52,6 +52,20 @@ Checked against project `tcccvqwwpyecnoasoqmg` on 2 December 2026:
 - The live credit-note RPC permits Issued, Part Paid and Paid invoices and locks the invoice while checking the remaining credit allowance.
 - The Supabase security linter still reports leaked-password protection disabled and four callable SECURITY DEFINER functions. These are separate security-hardening items; they do not indicate that the 25 checked tables lack RLS and should be reviewed before production sign-off.
 
+## Live end-to-end workflow tests — 2 December 2026
+
+All live workflow tests below used temporary rows inside explicit transactions and rolled back the transactions. No test clients, invoices, payments, employees, payroll runs, journals or bank reconciliations were retained.
+
+- Invoice lines → issue invoice → partial payment → credit note → refund: passed after applying `20261202195000_multiline_invoice_header_totals.sql`. The test verified invoice totals, payment balance, credit-adjusted paid status and refund-adjusted part-paid status.
+- Employee → compensation → approved leave → payroll preparation → review → approval → payslip payment → payroll journal → PAYE remittance: passed for one employee and one approval level. The resulting payroll journal balanced.
+- Posted journal → bank statement line → match → complete reconciliation: passed.
+
+### Remaining web/desktop parity blocker
+
+The browser finance workspace currently writes invoices, payments, credit notes, refunds and expense approvals to their finance tables, but does not post those events to the shared accounting ledger. Its expense approval handler only updates the expense status. The desktop has a separate local automatic posting queue in `src/acct.ts`; the browser AdminWorkspace does not invoke an equivalent workflow. Consequently, the browser financial statements can omit transactions that exist in the browser finance screens. This remains a release blocker and requires a shared, idempotent finance-to-ledger posting workflow plus browser UI integration.
+
+The full Vitest suite, TypeScript check and production build must be rerun after the latest migration and regression test commit. The prior automated-test result recorded below predates these changes.
+
 ## Required release acceptance
 
 The code and schema are not production-sign-off until all of the following are completed:
