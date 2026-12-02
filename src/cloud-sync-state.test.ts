@@ -598,3 +598,10 @@ describe("V14 resumable bank reconciliation upload",()=>{
   expect(adapter).toContain("A local bank statement line could not be matched to its canonical sync snapshot");
  });
 });
+
+describe("V14 identical concurrent bank changes",()=>{
+ it("advances the shared baseline when local and cloud statement content converges exactly",()=>{
+  expect(cloud).toContain("if(hash===localHash&&hash!==map.last_synced_fingerprint)");
+  expect(cloud).toContain('saveSharedDomainMap("bank_reconciliation",String(localId),String(remote.id),Number(remote.version),hash)');
+ });
+});
