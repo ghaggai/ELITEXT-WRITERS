@@ -1184,7 +1184,8 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
 
 
 async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,result:SharedDesktopSyncResult){
- if(!await cloudPermission("finance.manage",token))return;
+ const canManage=await cloudPermission("finance.manage",token),canView=canManage||await cloudPermission("finance.view",token);
+ if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const invoicePayload=async(row:any)=>{
   const client=await localCloudRecordMap("client",Number(row.client_id));if(!client||client.sync_state!=="synced")throw new Error("Synchronise the client before its invoice.");
@@ -1201,7 +1202,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
  };
  const invoiceHash=async(payload:any)=>sharedDomainFingerprint({invoice:payload.invoice,lines:payload.lines});
  if(await cloudPermission("finance.manage",token)){
-  const localInvoices=await q("SELECT * FROM invoices ORDER BY id LIMIT ?",[limit]);
+  if(canManage){
+ const localInvoices=await q("SELECT * FROM invoices ORDER BY id LIMIT ?",[limit]);
   for(const row of localInvoices){
    const key=String(row.id);if(!await sharedDomainDue("invoice",key))continue;
    const map=await sharedDomainMap("invoice",key);
@@ -1273,6 +1275,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    }catch(error){await sharedDomainFailure("invoice",key,error);result.errors.push({entity:"invoice",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
+ }
  const remoteInvoices=await api("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteInvoices))throw new Error("The cloud invoice list is invalid.");
  for(const remote of remoteInvoices){
@@ -1301,6 +1304,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    });
   }catch(error){result.errors.push({entity:"invoice",localId:String(remote.id),message:String((error as Error)?.message||error).slice(0,500)});}
  }
+ if(canManage){
  const localPayments=await q("SELECT * FROM payments ORDER BY id LIMIT ?",[limit]);
  for(const payment of localPayments){
   const key=String(payment.id);if(!await sharedDomainDue("payment",key))continue;
@@ -1329,6 +1333,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    }
   }catch(error){await sharedDomainFailure("payment",key,error);result.errors.push({entity:"payment",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
+ }
  const remotePayments=await api("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remotePayments))throw new Error("The cloud payment list is invalid.");
  for(const remote of remotePayments){
@@ -1345,6 +1350,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   });
  }
 
+ if(canManage){
  const localCredits=await q("SELECT * FROM credit_notes ORDER BY id LIMIT ?",[limit]);
  for(const credit of localCredits){
   const key=String(credit.id);if(!await sharedDomainDue("credit_note",key))continue;
@@ -1420,6 +1426,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     await sharedDomainConflict("refund",key,"Refund records are immutable after posting. A changed local refund needs a correcting record.");result.conflicts++;
    }
   }catch(error){await sharedDomainFailure("refund",key,error);result.errors.push({entity:"refund",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
  }
  const remoteCredits=await api("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteCredits))throw new Error("The cloud credit note list is invalid.");
