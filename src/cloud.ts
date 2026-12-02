@@ -1050,7 +1050,7 @@ async function cloudPermission(permission:string,token:string):Promise<boolean>{
  }catch{return false;}
 }
 async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyncResult){
- const canManage=await cloudPermission("hr.manage",token),canPayroll=await cloudPermission("payroll.prepare",token),canPayrollApprove=await cloudPermission("payroll.approve",token),canPayrollApproveL1=await cloudPermission("payroll.approve_l1",token),canView=await cloudPermission("hr.view",token),canSelf=allowed("self.service")&&membership!.role==="employee";
+ const canManage=await cloudPermission("hr.manage",token)&&allowed("hr.edit"),canPayroll=await cloudPermission("payroll.prepare",token),canPayrollApprove=await cloudPermission("payroll.approve",token),canPayrollApproveL1=await cloudPermission("payroll.approve_l1",token),canView=await cloudPermission("hr.view",token),canSelf=allowed("self.service")&&membership!.role==="employee";
  if(!canManage&&!canPayroll&&!canPayrollApprove&&!canPayrollApproveL1&&!canView&&!canSelf)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  if(canManage){
@@ -1115,11 +1115,12 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
 async function syncHrLeaveAndCompensation(token:string,limit:number,result:SharedDesktopSyncResult){
  const org=membership!.organization_id;
  const employeeMap=async(localId:number)=>sharedDomainMap("employee",String(localId));
- const canManageHr=await cloudPermission("hr.manage",token),canViewHr=await cloudPermission("hr.view",token),canPayrollPrepare=await cloudPermission("payroll.prepare",token),canSelfRequest=allowed("self.service")&&membership!.role==="employee";
+ const canManageHr=await cloudPermission("hr.manage",token)&&(allowed("hr.edit")||allowed("hr.approve")),canApproveLeave=await cloudPermission("hr.manage",token)&&allowed("hr.approve"),canViewHr=await cloudPermission("hr.view",token),canPayrollPrepare=await cloudPermission("payroll.prepare",token),canSelfRequest=allowed("self.service")&&membership!.role==="employee";
  if(canManageHr||canSelfRequest){
   const rows=canManageHr?await q("SELECT * FROM leave_requests ORDER BY id LIMIT ?",[limit]):await q("SELECT * FROM leave_requests WHERE requested_by=? ORDER BY id LIMIT ?",[me().username,limit]);
   for(const row of rows){
    const key=String(row.id);if(!await sharedDomainDue("leave_request",key))continue;
+   if(String(row.status||"Pending")!=="Pending"&&!canApproveLeave){result.errors.push({entity:"leave_request",localId:String(row.id),message:"Leave decisions require the local hr.approve permission; this record was not pushed."});continue;}
    const map=await sharedDomainMap("leave_request",key);
    try{
     const employee=await employeeMap(Number(row.employee_id));if(!employee)throw new Error("Synchronise the employee before the leave request.");
@@ -1231,6 +1232,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
 
 async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,result:SharedDesktopSyncResult){
  const canManage=await cloudPermission("finance.manage",token),canView=canManage||await cloudPermission("finance.view",token);
+ const canEditInvoices=canManage&&allowed("invoices.edit"),canEditPayments=canManage&&allowed("payments.edit");
  if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const invoicePayload=async(row:any)=>{
@@ -1313,8 +1315,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
  };
 
- if(await cloudPermission("finance.manage",token)){
-  if(canManage){
+ if(canEditInvoices){
  const localInvoices=await q("SELECT * FROM invoices ORDER BY id LIMIT ?",[limit]);
   for(const row of localInvoices){
    const key=String(row.id);if(!await sharedDomainDue("invoice",key))continue;
@@ -1421,7 +1422,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    });
   }catch(error){result.errors.push({entity:"invoice",localId:String(remote.id),message:String((error as Error)?.message||error).slice(0,500)});}
  }
- if(canManage){
+ if(canEditPayments){
  const localPayments=await q("SELECT * FROM payments ORDER BY id LIMIT ?",[limit]);
  for(const payment of localPayments){
   const key=String(payment.id);if(!await sharedDomainDue("payment",key))continue;
@@ -1467,7 +1468,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   });
  }
 
- if(canManage){
+ if(canEditInvoices){
  const localCredits=await q("SELECT * FROM credit_notes ORDER BY id LIMIT ?",[limit]);
  for(const credit of localCredits){
   const key=String(credit.id);if(!await sharedDomainDue("credit_note",key))continue;
@@ -1515,6 +1516,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    }
   }catch(error){await sharedDomainFailure("credit_note",key,error);result.errors.push({entity:"credit_note",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
+ }
+ if(canEditPayments){
  const localRefunds=await q("SELECT * FROM refunds ORDER BY id LIMIT ?",[limit]);
  for(const refund of localRefunds){
   const key=String(refund.id);if(!await sharedDomainDue("refund",key))continue;
@@ -2117,11 +2120,12 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
 
 async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:SharedDesktopSyncResult){
  const canManage=await cloudPermission("finance.manage",token),canView=canManage||await cloudPermission("finance.view",token);
+ const canEditSuppliers=canManage&&allowed("suppliers.edit"),canSubmitExpenses=canManage&&allowed("expenses.submit"),canApproveExpenses=canManage&&(allowed("expenses.approve")||allowed("expenses.approve_final")),canPayExpenses=canManage&&allowed("expenses.pay");
  if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const timestampVersion=(v:string)=>Math.max(1,Date.parse(v)||1);
  const supplierValue=(r:any)=>({supplier_code:r.code??r.supplier_code??null,name:String(r.name),contact_name:r.contact??r.contact_name??null,email:r.email||null,phone:r.phone||null,kra_pin:r.kra_pin||null,currency:String(r.ccy||r.currency||"KES"),payment_terms_days:Number(r.terms_days??r.payment_terms_days??30),notes:r.notes||null,active:!!r.active});
- if(canManage){
+ if(canEditSuppliers){
  const suppliers=await q("SELECT * FROM suppliers ORDER BY id LIMIT ?",[limit]);
  for(const row of suppliers){
   const key=String(row.id);if(!await sharedDomainDue("supplier",key))continue;
@@ -2179,6 +2183,9 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
  const expenseValue=(r:any,supplierCloudId:string|null)=>({supplier_id:supplierCloudId,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.ccy||r.currency||"KES"),expense_date:String(r.date||r.expense_date),status:expenseStatus(String(r.status)),reference:r.bill_ref||r.reference||r.number||null,notes:r.reject_reason||r.notes||null,paid_from:r.paid_from||null,paid_at:r.paid_at||null,payment_reference:r.pay_ref||r.payment_reference||null,cancelled_at:r.cancelled_at||null,cancel_reason:r.cancel_reason||null});
  const expenses=await q("SELECT * FROM expenses WHERE status<>'Draft' ORDER BY id LIMIT ?",[limit]);
  for(const row of expenses){
+  const expenseState=String(row.status||"");
+  const maySyncExpense=expenseState==="Paid"?canPayExpenses:["Approved","Rejected"].includes(expenseState)?canApproveExpenses:canSubmitExpenses;
+  if(!maySyncExpense)continue;
   const key=String(row.id);if(!await sharedDomainDue("expense",key))continue;
   const map=await sharedDomainMap("expense",key);
   try{
