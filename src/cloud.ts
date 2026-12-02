@@ -1651,6 +1651,8 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
     if(!account.length)throw new Error("The bank account for this reconciliation is not mapped locally.");
     const lines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,statement_date,description,reference,amount_cents,matched_journal_line_id,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remote.id)+"&order=statement_date.asc,created_at.asc,id.asc",limit,token) as any[];
     if(!Array.isArray(lines))throw new Error("The cloud bank statement lines are invalid.");
+    const lineSortKey=(line:any)=>JSON.stringify({date:String(line.statement_date),description:String(line.description),reference:line.reference||null,amount_cents:Number(line.amount_cents),status:line.status==="Excluded"?"Excluded":line.status,matched_journal_line_id:line.matched_journal_line_id||null});
+    lines.sort((a:any,b:any)=>lineSortKey(a).localeCompare(lineSortKey(b)));
     const payload={account_id:String(remote.account_id),statement_date:String(remote.statement_date),opening_balance_cents:Number(remote.opening_balance_cents),closing_balance_cents:Number(remote.closing_balance_cents),currency:String(remote.currency),lines:[] as any[]};
     for(const line of lines){
      let localLedgerLineId:number|null=null;
@@ -1662,7 +1664,6 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
      payload.lines.push({date:String(line.statement_date),description:String(line.description),reference:line.reference||null,amount_cents:Number(line.amount_cents),status:line.status==="Excluded"?"Ignored":line.status,matched_journal_line_id:line.matched_journal_line_id||null});
      line.localLedgerLineId=localLedgerLineId;
     }
-    payload.lines.sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
     const hash=await sharedDomainFingerprint(payload);
     if(found.length){
      const localId=Number(found[0].local_key),map=await sharedDomainMap("bank_reconciliation",String(localId));
