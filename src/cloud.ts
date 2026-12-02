@@ -925,6 +925,129 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
 }
 
 
+type SharedDomainMap={cloud_id:string;base_remote_version:number;last_synced_fingerprint:string;sync_state:string};
+const sharedDomainFingerprint=(value:Record<string,unknown>)=>operationalFingerprint(value);
+async function sharedDomainMap(entity:string,localKey:string):Promise<SharedDomainMap|null>{
+ const rows=await q("SELECT cloud_id,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[membership!.organization_id,await cloudDeviceId(),entity,localKey]);
+ return rows[0]||null;
+}
+async function saveSharedDomainMap(entity:string,localKey:string,cloudId:string,version:number,fingerprint:string){
+ await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state,last_error) VALUES(?,?,?,?,?,?,?,'synced',NULL) ON CONFLICT(organization_id,device_id,entity_type,local_key) DO UPDATE SET cloud_id=excluded.cloud_id,base_remote_version=excluded.base_remote_version,last_synced_fingerprint=excluded.last_synced_fingerprint,sync_state='synced',last_error=NULL,updated_at=CURRENT_TIMESTAMP",[membership!.organization_id,await cloudDeviceId(),entity,localKey,cloudId,version,fingerprint]);
+}
+async function sharedDomainConflict(entity:string,localKey:string,message:string){
+ await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
+ await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE entity_type=? AND local_key=? AND status='pending'",[message.slice(0,500),entity,localKey]);
+}
+async function sharedApplyLocal(work:()=>Promise<void>){
+ await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply','1') ON CONFLICT(key) DO UPDATE SET value='1'");
+ try{await work()}finally{await xs("UPDATE sync_metadata SET value='0' WHERE key='cloud_sync_apply'");}
+}
+async function cloudPermission(permission:string,token:string):Promise<boolean>{
+ if(!session||!membership)return false;
+ if(["owner","admin"].includes(membership.role))return true;
+ const rows=await api("/rest/v1/elitext_member_permissions?select=permission,allowed&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&user_id=eq."+encodeURIComponent(session.user.id)+"&permission=eq."+encodeURIComponent(permission),{method:"GET"},token) as any[];
+ return Array.isArray(rows)&&rows.some(row=>row.permission===permission&&row.allowed===true);
+}
+async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!await cloudPermission("hr.manage",token))return;
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const localRows=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
+ for(const row of localRows){
+  const key=String(row.id),map=await sharedDomainMap("employee",key);
+  const localValue={employee_number:String(row.emp_no),full_name:String(row.full_name),work_email:row.email||null,phone:row.phone||null,job_title:row.job_title||null,department:row.department||null,start_date:String(row.start_date),employment_type:String(row.emp_type||"Permanent"),status:String(row.status||"Active"),end_date:row.end_date||null,notes:row.notes||null};
+  const hash=await sharedDomainFingerprint(localValue);
+  try{
+   if(!map){
+    const remote=await api("/rest/v1/elitext_hr_employees?select=id,version&on_conflict=organization_id,employee_number",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...localValue,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
+    if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud did not confirm the employee record.");
+    await saveSharedDomainMap("employee",key,String(remote[0].id),Number(remote[0].version),hash);
+    result.orderInstructionsUploaded+=0;
+   }else if(map.sync_state!=="conflict"){
+    const remote=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud employee record is missing or inaccessible.");
+    const r=remote[0],remoteValue={employee_number:String(r.employee_number),full_name:String(r.full_name),work_email:r.work_email||null,phone:r.phone||null,job_title:r.job_title||null,department:r.department||null,start_date:String(r.start_date),employment_type:String(r.employment_type),status:String(r.status),end_date:r.end_date||null,notes:r.notes||null};
+    const remoteHash=await sharedDomainFingerprint(remoteValue);
+    if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("employee",key,"The local and cloud employee records changed independently. Both copies were preserved.");result.conflicts++;continue;}
+    if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
+     await sharedApplyLocal(()=>xs("UPDATE employees SET emp_no=?,full_name=?,email=?,phone=?,job_title=?,department=?,start_date=?,emp_type=?,status=?,end_date=?,notes=? WHERE id=?",[r.employee_number,r.full_name,r.work_email,r.phone,r.job_title,r.department,r.start_date,r.employment_type,r.status,r.end_date,r.notes,Number(row.id)]));
+     await saveSharedDomainMap("employee",key,map.cloud_id,Number(r.version),remoteHash);
+    }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
+     const patched=await api("/rest/v1/elitext_hr_employees?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...localValue,updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(patched)||patched.length!==1){await sharedDomainConflict("employee",key,"The employee changed in the cloud during the update. Refresh and resolve the conflict.");result.conflicts++;continue;}
+     await saveSharedDomainMap("employee",key,map.cloud_id,Number(patched[0].version),hash);
+    }
+   }
+  }catch(error){result.errors.push({entity:"employee",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const remoteRows=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteRows))throw new Error("The cloud employee list is invalid.");
+ for(const r of remoteRows){
+  const maps=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=?",[org,device,r.id]);
+  if(maps.length)continue;
+  const duplicate=await q("SELECT id FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?)",[r.employee_number,r.full_name,r.start_date]);
+  if(duplicate.length){await sharedDomainConflict("employee",String(duplicate[0].id),"A matching local employee exists without a cloud mapping. Manual identity review is required.");result.conflicts++;continue;}
+  const value={employee_number:String(r.employee_number),full_name:String(r.full_name),work_email:r.work_email||null,phone:r.phone||null,job_title:r.job_title||null,department:r.department||null,start_date:String(r.start_date),employment_type:String(r.employment_type),status:String(r.status),end_date:r.end_date||null,notes:r.notes||null};
+  await sharedApplyLocal(async()=>{await xs("INSERT INTO employees(emp_no,full_name,email,phone,job_title,department,emp_type,start_date,end_date,status,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[value.employee_number,value.full_name,value.work_email,value.phone,value.job_title,value.department,value.employment_type,value.start_date,value.end_date,value.status,value.notes]);});
+  const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
+  if(!localId)throw new Error("The downloaded employee could not be mapped to a local record.");
+  await saveSharedDomainMap("employee",localId,String(r.id),Number(r.version),await sharedDomainFingerprint(value));
+ }
+}
+async function syncHrLeaveAndCompensation(token:string,limit:number,result:SharedDesktopSyncResult){
+ const org=membership!.organization_id;
+ const employeeMap=async(localId:number)=>sharedDomainMap("employee",String(localId));
+ if(await cloudPermission("hr.manage",token)){
+  const rows=await q("SELECT * FROM leave_requests ORDER BY id LIMIT ?",[limit]);
+  for(const row of rows){
+   const key=String(row.id),map=await sharedDomainMap("leave_request",key);
+   try{
+    const employee=await employeeMap(Number(row.employee_id));if(!employee)throw new Error("Synchronise the employee before the leave request.");
+    const value={employee_id:employee.cloud_id,leave_type:String(row.type),from_date:String(row.from_date),to_date:String(row.to_date),reason:String(row.reason||"Leave request"),status:String(row.status||"Pending"),decision_note:row.decision_note||null};
+    const hash=await sharedDomainFingerprint(value);
+    if(!map){
+     const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,requested_by:session!.user.id,decided_by:row.status==="Pending"?null:session!.user.id})},token) as any[];
+     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud did not confirm the leave request.");
+     await saveSharedDomainMap("leave_request",key,String(remote[0].id),Number(remote[0].version),hash);
+    }else if(map.sync_state!=="conflict"){
+     const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud leave request is missing.");
+     const r=remote[0],remoteValue={employee_id:String(r.employee_id),leave_type:String(r.leave_type),from_date:String(r.from_date),to_date:String(r.to_date),reason:String(r.reason),status:String(r.status),decision_note:r.decision_note||null},remoteHash=await sharedDomainFingerprint(remoteValue);
+     if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("leave_request",key,"The leave request changed on both devices. Neither decision was overwritten.");result.conflicts++;continue;}
+     if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
+      const localEmployee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=?",[org,await cloudDeviceId(),r.employee_id]);
+      if(!localEmployee.length)throw new Error("The employee linked to this leave request is not downloaded.");
+      await sharedApplyLocal(()=>xs("UPDATE leave_requests SET employee_id=?,type=?,from_date=?,to_date=?,reason=?,status=?,decision_note=?,decided_by=?,decided_at=? WHERE id=?",[Number(localEmployee[0].local_key),r.leave_type,r.from_date,r.to_date,r.reason,r.status,r.decision_note,r.status==="Pending"?null:session!.user.id,new Date().toISOString(),Number(row.id)]));
+      await saveSharedDomainMap("leave_request",key,map.cloud_id,Number(r.version),remoteHash);
+     }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
+      const patched=await api("/rest/v1/elitext_hr_leave_requests?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,updated_by:session!.user.id})},token) as any[];
+      if(!Array.isArray(patched)||patched.length!==1){await sharedDomainConflict("leave_request",key,"The leave request changed in the cloud during the update.");result.conflicts++;continue;}
+      await saveSharedDomainMap("leave_request",key,map.cloud_id,Number(patched[0].version),hash);
+     }
+    }
+   }catch(error){result.errors.push({entity:"leave_request",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }
+ }
+ if(await cloudPermission("payroll.prepare",token)){
+  const rows=await q("SELECT * FROM employee_comp ORDER BY id LIMIT ?",[limit]);
+  for(const row of rows){
+   const key=String(row.id),map=await sharedDomainMap("employee_compensation",key);
+   try{
+    const employee=await employeeMap(Number(row.employee_id));if(!employee)throw new Error("Synchronise the employee before compensation history.");
+    const value={employee_id:employee.cloud_id,effective_from:String(row.effective_from),basic_salary_cents:Number(row.basic_cents),regular_allowances_cents:Number(row.allowances_cents||0),note:row.note||null};
+    const hash=await sharedDomainFingerprint(value);
+    if(!map){
+     const remote=await api("/rest/v1/elitext_payroll_compensation?select=id&on_conflict=organization_id,employee_id,effective_from",{method:"POST",headers:{"Prefer":"return=representation,resolution=ignore-duplicates"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud did not confirm the compensation record.");
+     await saveSharedDomainMap("employee_compensation",key,String(remote[0].id),1,hash);
+    }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
+     await sharedDomainConflict("employee_compensation",key,"Compensation history is append-only. A locally changed historical entry requires a correction record, not an overwrite.");result.conflicts++;
+    }
+   }catch(error){result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }
+ }
+}
+
+
 export async function listSharedDesktopSyncConflicts():Promise<{entityType:"order_instruction";localId:number;label:string;updatedAt:string|null;message:string}[]>{
  if(!cloudConnected())return [];
  const rows=await q("SELECT local_key,MAX(created_at) AS updated_at,MAX(last_error) AS last_error FROM sync_shared_outbox WHERE entity_type='order_instruction' AND status='conflict' GROUP BY local_key ORDER BY MAX(created_at) DESC");
