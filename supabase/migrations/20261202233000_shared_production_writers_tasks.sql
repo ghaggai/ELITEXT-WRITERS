@@ -170,7 +170,7 @@ create trigger elitext_tasks_stamp before insert or update on public.elitext_tas
 
 -- Prevent users from bypassing the earning approval/payment lifecycle with table updates.
 create or replace function public.elitext_guard_writer_earning_transition()
-returns trigger language plpgsql set search_path=public,pg_temp as $
+returns trigger language plpgsql set search_path=public,pg_temp as $v14_guard$
 begin
  if tg_op='UPDATE' then
   if old.status in ('Paid','Rejected') then
@@ -194,7 +194,7 @@ begin
   end if;
  end if;
  return new;
-end $$;
+end $v14_guard$;
 drop trigger if exists elitext_writer_earnings_guard on public.elitext_writer_earnings;
 create trigger elitext_writer_earnings_guard before update on public.elitext_writer_earnings
  for each row execute function public.elitext_guard_writer_earning_transition();
