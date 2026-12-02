@@ -125,3 +125,20 @@ describe("V14 supplier and expense desktop adapters",()=>{
   expect(adapter).toContain("timestampVersion");
  });
 });
+
+describe("V14 accounting master-data sync",()=>{
+ it("syncs the chart of accounts and effective-dated exchange rates under accounting.manage",()=>{
+  expect(cloud).toContain("syncAccountingMasterData");
+  expect(cloud).toContain('cloudPermission("accounting.manage"');
+  expect(cloud).toContain("elitext_accounting_accounts");
+  expect(cloud).toContain("elitext_accounting_exchange_rates");
+ });
+ it("protects non-versioned account updates with updated_at compare-and-swap",()=>{
+  const start=cloud.indexOf("async function syncAccountingMasterData");
+  const end=cloud.indexOf("async function syncFinanceSuppliersAndExpenses",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("updated_at=eq.");
+  expect(adapter).toContain("sharedDomainConflict");
+  expect(adapter).toContain("append-only");
+ });
+});
