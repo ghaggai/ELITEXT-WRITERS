@@ -948,7 +948,7 @@ async function sharedDomainConflict(entity:string,localKey:string,message:string
  await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
  await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE entity_type=? AND local_key=? AND status='pending'",[message.slice(0,500),entity,localKey]);
 }
-async function sharedApplyLocal(work:()=>Promise<void>){
+async function sharedApplyLocal(work:()=>Promise<unknown>){
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply','1') ON CONFLICT(key) DO UPDATE SET value='1'");
  try{await work()}finally{await xs("UPDATE sync_metadata SET value='0' WHERE key='cloud_sync_apply'");}
 }
