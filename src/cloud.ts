@@ -1550,7 +1550,7 @@ const remotePayments=await apiPaged("/rest/v1/elitext_finance_payments?select=id
 if(canEditInvoices){
  const localCredits=await q("SELECT * FROM credit_notes ORDER BY id LIMIT ?",[limit]);
  for(const credit of localCredits){
-  const key=String(credit.id);if(!await sharedDomainDue("credit_note",key))continue;
+  const key=String(credit.id);if(String(credit.status).toLowerCase()==="draft")continue;if(!await sharedDomainDue("credit_note",key))continue;
   const map=await sharedDomainMap("credit_note",key);
   try{
    const invoice=await sharedDomainMap("invoice",String(credit.invoice_id));if(!invoice)throw new Error("Synchronise the original invoice before its credit note.");
@@ -1572,16 +1572,14 @@ if(canEditInvoices){
      if(remoteHash!==hash){await sharedDomainConflict("credit_note",key,"A cloud credit note with this number has different content. Both copies were preserved.");result.conflicts++;continue;}
      for(let i=0;i<lines.length;i++)await saveSharedDomainMap("credit_note_line",String(lines[i].id),String(existingLines[i].id),1,await sharedDomainFingerprint(remoteLines[i]));
     }else{
-     const created=await api("/rest/v1/elitext_finance_credit_notes?select=id,version,status",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,invoice_id:invoice.cloud_id,credit_number:value.credit_number,issue_date:value.issue_date,reason:value.reason,currency:value.currency,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
-     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the credit note.");
-     remoteId=String(created[0].id);remoteVersion=Number(created[0].version);remoteStatus=String(created[0].status);
-     for(let i=0;i<remoteLines.length;i++){
-      const line=remoteLines[i],createdLine=await api("/rest/v1/elitext_finance_credit_note_lines?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,credit_note_id:remoteId,...line,created_by:session!.user.id})},token) as any[];
-      if(!Array.isArray(createdLine)||createdLine.length!==1)throw new Error("The cloud did not confirm a credit note line.");
-      await saveSharedDomainMap("credit_note_line",String(lines[i].id),String(createdLine[0].id),1,await sharedDomainFingerprint(line));
-     }
+     const createdId=await api("/rest/v1/rpc/elitext_issue_credit_note",{method:"POST",body:JSON.stringify({p_organization_id:org,p_invoice_id:invoice.cloud_id,p_credit_number:value.credit_number,p_issue_date:value.issue_date,p_reason:value.reason,p_lines:remoteLines})},token) as string;
+     if(typeof createdId!=="string"||!createdId)throw new Error("The cloud did not confirm the atomic credit note issue.");
+     remoteId=createdId;
      const confirmed=await api("/rest/v1/elitext_finance_credit_notes?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
-     if(!Array.isArray(confirmed)||confirmed.length!==1)throw new Error("The cloud credit note could not be confirmed after its lines were posted.");
+     if(!Array.isArray(confirmed)||confirmed.length!==1||String(confirmed[0].status)!=="Issued")throw new Error("The cloud credit note could not be confirmed after atomic issue.");
+     const confirmedLines=await apiPaged("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(remoteId)+"&order=line_no.asc",limit,token) as any[];
+     if(!Array.isArray(confirmedLines)||confirmedLines.length!==lines.length)throw new Error("The cloud credit note lines do not match the issued desktop document.");
+     for(let i=0;i<lines.length;i++)await saveSharedDomainMap("credit_note_line",String(lines[i].id),String(confirmedLines[i].id),1,await sharedDomainFingerprint(remoteLines[i]));
      remoteVersion=Number(confirmed[0].version);remoteStatus=String(confirmed[0].status);
      await saveSharedDomainMap("credit_note",key,remoteId,remoteVersion,hash);
     }
