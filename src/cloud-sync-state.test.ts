@@ -443,9 +443,9 @@ describe("V14 role-aware payroll approval synchronisation",()=>{
   expect(cloud).toContain("p_decision:decision");
  });
  it("acknowledges payroll run and payslip events for approvers and payers but profile events only for preparers",()=>{
-  expect(cloud).toContain("canPayroll||canPayrollApprove||canPayrollApproveL1||canPayrollPay");
-  expect(cloud).toContain('ack(["payroll_run","payslip"],true)');
-  expect(cloud).toContain('ack(["employee_payroll_profile"],true)');
+  expect(cloud).toContain('if(canPayroll||canPayrollApprove||canPayrollApproveL1)await ack(["payroll_run"],true)');
+  expect(cloud).toContain('if(canPayrollPay)await ack(["payslip"],true)');
+  expect(cloud).toContain('if(canPayroll)await ack(["employee_payroll_profile"],true)');
  });
 });
 
@@ -719,8 +719,9 @@ describe("V14 outbox acknowledgement permission isolation",()=>{
   expect(cloud).toContain('await ack(["employee"],canHr&&allowed("hr.edit"))');
  });
  it("acknowledges finance records only under their own local module permission",()=>{
+  expect(cloud).toContain("e.status='Paid' AND ?=1");
+  expect(cloud).toContain("e.status IN('Approved','Rejected') AND ?=1");
   expect(cloud).toContain('await ack(["supplier"],canFinance&&allowed("suppliers.edit"))');
-  expect(cloud).toContain('await ack(["expense"],canFinance&&(allowed("expenses.submit")');
   expect(cloud).toContain('await ack(["invoice","invoice_line","credit_note","credit_note_line"],canFinance&&allowed("invoices.edit"))');
   expect(cloud).toContain('await ack(["payment","refund"],canFinance&&allowed("payments.edit"))');
  });
