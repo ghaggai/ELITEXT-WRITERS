@@ -30,7 +30,7 @@ describe("V3.11 browser client and service master data",()=>{
   expect(workspace).toContain("service/custom rates are intentionally excluded from browser editing");
  });
  it("connects master data editor to the browser app",()=>{
-  expect(app).toContain("<MasterDataWorkspace session={session} section={active}/>");
+  expect(app).toContain("<MasterDataWorkspace key={active} session={session} section={active}/>");
   expect(workspace).toContain("webCreateClient(session,payload)");
   expect(workspace).toContain("webCreateService(session,payload)");
  });
