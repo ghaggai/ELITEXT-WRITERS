@@ -1019,6 +1019,8 @@ async function sharedDomainFailure(entity:string,localKey:string,error:unknown){
 }
 async function sharedDomainDue(entity:string,localKey:string):Promise<boolean>{
  const org=membership!.organization_id,device=await cloudDeviceId(),predicate=entity==="payroll_parameter"?"local_key LIKE ?":"local_key=?",value=entity==="payroll_parameter"?localKey+":%":localKey;
+ const conflict=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='conflict' LIMIT 1",[org,device,entity,value]);
+ if(conflict.length)return false;
  const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' LIMIT 1",[org,device,entity,value]);
  if(!pending.length)return true;
  const due=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,entity,value]);
