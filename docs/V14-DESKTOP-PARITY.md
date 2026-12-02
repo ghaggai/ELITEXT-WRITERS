@@ -22,7 +22,9 @@ The desktop application remains a local-first SQLite application. Its business w
 - Credit notes are tied to issued invoices, calculate line discounts and tax, prevent quantities above the original invoice quantities, and enforce the remaining invoice credit allowance.
 - Refunds are tied to an original payment and invoice, require a unique refund reference, and cannot exceed the remaining refundable payment amount.
 - Added dedicated Finance navigation entries for Credit notes and Refunds.
-- Added unit coverage in `src/credit-refund.test.ts`.
+- Added unit coverage in `src/credit-refund.test.ts` and `src/accounting-adjustments.test.ts`.
+- Issued credit notes and refunds post idempotent journal entries to the local ledger. Credit notes reduce revenue, tax liability and receivables; refunds reverse receivables or customer advances against the selected cash account.
+- Invoice balances, outstanding receivables and payment history account for issued credits and refunds.
 - Serialized shared desktop sync cycles so timer, reconnect and manual refresh triggers cannot run overlapping V14 shared sync operations.
 - Refresh desktop query views after a completed cloud sync so cloud-originated finance, HR, accounting and payroll updates become visible without requiring an unrelated manual edit.
 
@@ -33,6 +35,7 @@ The desktop application remains a local-first SQLite application. Its business w
 - Outbox records are scoped to the paired organisation and device.
 - Cloud record mappings preserve the remote UUID, acknowledged version and last-synced fingerprint.
 - Version/fingerprint checks preserve independently edited records as conflicts instead of silently overwriting either copy.
+- First-time credit-note uploads use the atomic `elitext_issue_credit_note` RPC; local drafts remain on-device until issuance. Refund balance checks lock the original cloud payment row to serialize concurrent refund attempts.
 - Transient failures use bounded exponential retry; conflict records remain held for manual reconciliation.
 - Cloud-originated writes suppress local sync triggers to prevent echo uploads.
 - Backup and restore include shared record mappings and queued events.
