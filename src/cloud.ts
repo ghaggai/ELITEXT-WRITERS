@@ -1719,6 +1719,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
       if(remoteLine.status==="Matched"){
        if(remoteValue.status!=="Matched"||String(remoteLine.matched_journal_line_id)!==String(remoteValue.matched_journal_line_id)){await sharedDomainConflict("bank_reconciliation",key,"A cloud statement line is already matched differently from the desktop. The match was not changed.");result.conflicts++;lineConflict=true;continue;}
       }else if(remoteValue.status==="Matched"){
+       if(remoteLine.status==="Excluded"){await sharedDomainConflict("bank_reconciliation",key,"The cloud has excluded a statement line that the desktop has matched. The cloud exclusion was not overwritten.");result.conflicts++;lineConflict=true;continue;}
        if(!remoteValue.matched_journal_line_id)throw new Error("A matched bank statement line has no mapped posted journal line.");
        await api("/rest/v1/rpc/elitext_match_bank_statement_line",{method:"POST",body:JSON.stringify({p_organization_id:org,p_reconciliation_id:remoteId,p_statement_line_id:remoteLine.id,p_journal_line_id:remoteValue.matched_journal_line_id})},token);
       }else if(remoteValue.status==="Excluded"&&remoteLine.status==="Unmatched"){
