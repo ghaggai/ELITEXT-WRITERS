@@ -65,7 +65,7 @@ All live workflow tests below used temporary rows inside explicit transactions a
 
 The previous browser-to-ledger and unpaid-leave gaps have been addressed in V14 and deployed to the connected Supabase project.
 
-- Finance migration `20261202210000_finance_auto_ledger_posting.sql` creates source-triggered, idempotent ledger postings for issued invoices, payments, issued credit notes, refunds, approved expenses and expense payments. Finance managers may post these source-generated journals; manual journals still require `accounting.post`.
+- Finance migrations `20261202210000_finance_auto_ledger_posting.sql`, `20261202211500_finance_auto_post_payment_fix.sql`, `20261202214500_finance_sync_post_permission.sql` and `20261202220000_finance_mobile_money_account_mapping.sql` create source-triggered, idempotent ledger postings for issued invoices, payments, issued credit notes, refunds, approved expenses and expense payments. Finance managers and accounting posters can sync source journals; manual journals still require `accounting.post`.
 - KES and USD have separate receivable/revenue/tax accounts. The browser finance workspace now seeds the accounting chart before finance operations for owners/administrators and exposes an expense payment action. USD entries require an effective exchange rate. Browser currency choices are restricted to KES and USD because the current ledger does not support GBP/EUR.
 - Approved expenses debit the selected/default expense account and credit accounts payable. Marking an expense paid settles payables against the selected bank/cash account. Cancelling an approved unpaid expense creates a dated reversing journal.
 - Payroll now stores `prorationBasis` and `deductUnpaidLeave` in effective-dated shared parameters. Both desktop and browser use the same payroll engine; approved leave with type `Unpaid` reduces basic salary and allowances by the weekday proportion. The browser loads approved leave, and the server independently recalculates the deduction before accepting a payroll run. Terminated employees with an end date are included for final pay.
@@ -78,6 +78,7 @@ All temporary workflow rows were created inside explicit transactions and rolled
 - Invoice issue → partial payment → credit note against a paid/part-paid invoice → refund: passed. Each source generated a posted journal.
 - Expense record → approval → payment: passed. Both accrual and settlement journals were created.
 - All six finance journals (invoice, payment, credit note, refund, expense and expense payment) balanced in base KES currency. Invoice balance/status returned to Part Paid after the refund.
+- KES invoice/payment and USD expense/payment postings passed with effective FX conversion. M-Pesa receipts and refunds mapped to the KES mobile-money account.
 - The first finance test exposed a bad payment-trigger invoice lookup. A follow-up migration corrected it; the complete workflow then passed.
 - Payroll test with five approved unpaid weekdays: the server rejected full salary, accepted the correctly prorated basic salary and allowances, and persisted the expected net pay. The test was rolled back.
 - Focused live RLS policy diagnostic passed 10/10 checks, including finance expense payment/cancellation, invoice-line guards, payroll leave reads and approval permissions.
@@ -95,7 +96,7 @@ The branch is not production-signed-off until the remaining external acceptance 
 
 The code and schema are not production-sign-off until all of the following are completed:
 
-1. Run the full Vitest suite, TypeScript check and production build on the latest V14 commit.
+1. **Completed:** GitHub Actions on `e13ac07f237acf08f33d2bdd081e3f5353d5b964` passed all 42 test files / 509 tests, Supabase Edge Function type-check, TypeScript check and production web build. The parallel V3.10 compatibility workflow also passed.
 2. Use two separate desktop installations paired to the same test organisation. Create and edit supported records offline on each, reconnect in both orders, and verify convergence and visible conflict handling.
 3. Test duplicate delivery, interrupted uploads, retry backoff, page boundaries above one batch, and the 10,000-record safety cap.
 4. Test backup and restore with pending outbox events and mapped records.
@@ -103,4 +104,4 @@ The code and schema are not production-sign-off until all of the following are c
 6. Verify partial payroll payment, statutory remittance and payroll-to-ledger posting can be retried without duplicate payments, remittances or journals.
 7. Verify credit note issue and refund creation across two devices, including retry after an interrupted upload and cloud-to-desktop downloads.
 
-The corrected V14 commit `28b2b65e` passed GitHub Actions validation: 38 test files and 495 tests passed, Supabase Edge Function type-check passed, TypeScript checks passed, and the production build completed successfully. The parallel V3.10 compatibility validation also passed. This confirms automated build and unit/integration coverage for the current branch state. It does not replace the two-install offline/reconnect acceptance, live role-account tests, or backup/restore exercise listed above.
+Latest CI is green on `e13ac07f237acf08f33d2bdd081e3f5353d5b964`: 42 test files and 509 tests passed; Supabase Edge Function type-check, TypeScript check and production build passed. V3.10 compatibility validation passed as well. Automated validation does not replace real two-install, signed-in role and user backup/restore acceptance.
