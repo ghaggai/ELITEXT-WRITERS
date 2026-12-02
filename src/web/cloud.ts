@@ -467,3 +467,8 @@ export async function webMarkPayrollSlipPaid(session:WebSession,slipId:string,re
 export async function webRecordPayrollRemittance(session:WebSession,input:{run_id:string;contribution_type:string;amount_cents:number;paid_at:string;reference:string}){
  return request("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_run_id:input.run_id,p_type:input.contribution_type,p_amount_cents:input.amount_cents,p_paid_at:input.paid_at,p_reference:input.reference})},await webToken(session));
 }
+
+
+export async function webPostPayrollLedger(session:WebSession,runId:string){
+ return request("/rest/v1/rpc/elitext_post_payroll_to_ledger",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_run_id:runId})},await webToken(session));
+}
