@@ -1332,6 +1332,83 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    if(!receipt.length)await xs("INSERT INTO receipts(number,payment_id,created_at) VALUES(?,?,?)",["RCP-"+String(remote.id).slice(0,12),Number(localId),remote.created_at]);
   });
  }
+
+ const localCredits=await q("SELECT * FROM credit_notes ORDER BY id LIMIT ?",[limit]);
+ for(const credit of localCredits){
+  const key=String(credit.id);if(!await sharedDomainDue("credit_note",key))continue;
+  const map=await sharedDomainMap("credit_note",key);
+  try{
+   const invoice=await sharedDomainMap("invoice",String(credit.invoice_id));if(!invoice)throw new Error("Synchronise the original invoice before its credit note.");
+   const inv=await q("SELECT tax_rate FROM invoices WHERE id=?",[Number(credit.invoice_id)]),lines=await q("SELECT * FROM credit_note_items WHERE credit_note_id=? ORDER BY line_no,id",[Number(credit.id)]);
+   if(!lines.length)throw new Error("A credit note must contain at least one line.");
+   const remoteLines=lines.map((line:any,i:number)=>({line_no:Number(line.line_no||i+1),description:String(line.description),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(inv[0]?.tax_rate||0)}));
+   const subtotal=remoteLines.reduce((sum:number,line:any)=>sum+Math.round(line.quantity*line.unit_price_cents)-line.discount_cents,0),tax=remoteLines.reduce((sum:number,line:any)=>sum+Math.round((Math.round(line.quantity*line.unit_price_cents)-line.discount_cents)*line.tax_rate/100),0);
+   if(Math.abs(subtotal-Math.round(Number(credit.subtotal)*100))>1||Math.abs(subtotal+tax-Math.round(Number(credit.total)*100))>1)throw new Error("The local credit note totals do not reconcile to its lines.");
+   const value={invoice_id:invoice.cloud_id,credit_number:String(credit.number),issue_date:String(credit.issue_date),reason:String(credit.reason),currency:String(credit.ccy),lines:remoteLines},hash=await sharedDomainFingerprint(value);
+   if(!map){
+    const existing=await api("/rest/v1/elitext_finance_credit_notes?select=id,version,status,invoice_id,credit_number,issue_date,reason,currency&organization_id=eq."+encodeURIComponent(org)+"&credit_number=eq."+encodeURIComponent(String(credit.number)),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The cloud credit note identity lookup is invalid.");
+    let remoteId="",remoteVersion=1,remoteStatus="Draft";
+    if(existing.length){
+     const r=existing[0],existingLines=await api("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+     const remoteHash=await sharedDomainFingerprint({invoice_id:String(r.invoice_id),credit_number:String(r.credit_number),issue_date:String(r.issue_date),reason:String(r.reason),currency:String(r.currency),lines:existingLines.map((l:any)=>({line_no:Number(l.line_no),description:String(l.description),quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
+     remoteId=String(r.id);remoteVersion=Number(r.version);remoteStatus=String(r.status);
+     await saveSharedDomainMap("credit_note",key,remoteId,remoteVersion,remoteHash);
+     if(remoteHash!==hash){await sharedDomainConflict("credit_note",key,"A cloud credit note with this number has different content. Both copies were preserved.");result.conflicts++;continue;}
+     for(let i=0;i<lines.length;i++)await saveSharedDomainMap("credit_note_line",String(lines[i].id),String(existingLines[i].id),1,await sharedDomainFingerprint(remoteLines[i]));
+    }else{
+     const created=await api("/rest/v1/elitext_finance_credit_notes?select=id,version,status",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,invoice_id:invoice.cloud_id,credit_number:value.credit_number,issue_date:value.issue_date,reason:value.reason,currency:value.currency,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the credit note.");
+     remoteId=String(created[0].id);remoteVersion=Number(created[0].version);remoteStatus=String(created[0].status);
+     for(let i=0;i<remoteLines.length;i++){
+      const line=remoteLines[i],createdLine=await api("/rest/v1/elitext_finance_credit_note_lines?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,credit_note_id:remoteId,...line,created_by:session!.user.id})},token) as any[];
+      if(!Array.isArray(createdLine)||createdLine.length!==1)throw new Error("The cloud did not confirm a credit note line.");
+      await saveSharedDomainMap("credit_note_line",String(lines[i].id),String(createdLine[0].id),1,await sharedDomainFingerprint(line));
+     }
+     const confirmed=await api("/rest/v1/elitext_finance_credit_notes?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
+     if(!Array.isArray(confirmed)||confirmed.length!==1)throw new Error("The cloud credit note could not be confirmed after its lines were posted.");
+     remoteVersion=Number(confirmed[0].version);remoteStatus=String(confirmed[0].status);
+     await saveSharedDomainMap("credit_note",key,remoteId,remoteVersion,hash);
+    }
+    if(credit.status==="issued"&&remoteStatus==="Draft"){
+     const issued=await api("/rest/v1/elitext_finance_credit_notes?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId)+"&version=eq."+remoteVersion,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(issued)||issued.length!==1)throw new Error("The cloud did not confirm credit note issuance.");
+     await saveSharedDomainMap("credit_note",key,remoteId,Number(issued[0].version),hash);
+    }else if(credit.status==="void"&&remoteStatus!=="Void")await sharedDomainConflict("credit_note",key,"Credit note voiding must use the controlled cloud workflow."); 
+   }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("credit_note",key,"Credit note line edits after initial sync require controlled draft reconciliation.");result.conflicts++;
+   }
+  }catch(error){await sharedDomainFailure("credit_note",key,error);result.errors.push({entity:"credit_note",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const localRefunds=await q("SELECT * FROM refunds ORDER BY id LIMIT ?",[limit]);
+ for(const refund of localRefunds){
+  const key=String(refund.id);if(!await sharedDomainDue("refund",key))continue;
+  const map=await sharedDomainMap("refund",key);
+  try{
+   const payment=await sharedDomainMap("payment",String(refund.payment_id)),invoice=await sharedDomainMap("invoice",String(refund.invoice_id));
+   if(!payment||!invoice)throw new Error("Synchronise the original payment and invoice before its refund.");
+   const value={payment_id:payment.cloud_id,invoice_id:invoice.cloud_id,amount_cents:Math.round(Number(refund.amount)*100),currency:String(refund.ccy),refunded_at:String(refund.date),method:String(refund.method),reference:String(refund.reference)};
+   if(!value.reference)throw new Error("A refund requires a unique reference.");
+   const hash=await sharedDomainFingerprint(value);
+   if(!map){
+    const existing=await api("/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference&organization_id=eq."+encodeURIComponent(org)+"&reference=eq."+encodeURIComponent(value.reference),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The cloud refund identity lookup is invalid.");
+    if(existing.length){
+     const r=existing[0],remoteValue={payment_id:String(r.payment_id),invoice_id:String(r.invoice_id),amount_cents:Number(r.amount_cents),currency:String(r.currency),refunded_at:String(r.refunded_at),method:String(r.method),reference:String(r.reference)};
+     await saveSharedDomainMap("refund",key,String(r.id),1,await sharedDomainFingerprint(remoteValue));
+     if(await sharedDomainFingerprint(remoteValue)!==hash){await sharedDomainConflict("refund",key,"A refund with this reference already exists in the cloud with different details.");result.conflicts++;}
+    }else{
+     const created=await api("/rest/v1/elitext_finance_refunds?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id,notes:refund.notes||null})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the refund.");
+     await saveSharedDomainMap("refund",key,String(created[0].id),1,hash);
+    }
+    const remoteInvoice=await api("/rest/v1/elitext_finance_invoices?select=version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(invoice.cloud_id),{method:"GET"},token) as any[];
+    if(remoteInvoice?.[0])await saveSharedDomainMap("invoice",String(refund.invoice_id),invoice.cloud_id,Number(remoteInvoice[0].version),invoice.last_synced_fingerprint);
+   }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("refund",key,"Refund records are immutable after posting. A changed local refund needs a correcting record.");result.conflicts++;
+   }
+  }catch(error){await sharedDomainFailure("refund",key,error);result.errors.push({entity:"refund",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
  const remoteCredits=await api("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteCredits))throw new Error("The cloud credit note list is invalid.");
  for(const remote of remoteCredits){
