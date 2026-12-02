@@ -25,7 +25,8 @@ describe("V14 shared production schema",()=>{
   expect(cloudMigration).toContain("Paid or rejected writer earnings are immutable");
   expect(cloudMigration).toContain("elitext_decide_writer_earning");
   expect(cloudMigration).toContain("p_expected_version");
-  expect(cloudMigration).toContain("security invoker");
+  expect(cloudMigration).toMatch(/language plpgsql/i);
+  expect(cloudMigration).not.toMatch(/security definer/i);
  });
  it("uses least-privilege policies for writer compensation and tasks",()=>{
   expect(paymentPolicy).toContain("writer_earnings.pay");
