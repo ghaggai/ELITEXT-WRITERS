@@ -50,7 +50,7 @@ async function apiPaged(path:string,requestedPageSize:number,token:string):Promi
  }
  const finalPage=await api(base+(base.includes("?")?"&":"?")+"limit="+pageSize+"&offset="+(100*pageSize),{method:"GET"},token);
  if(!Array.isArray(finalPage))throw new Error("The final cloud pagination check returned an invalid response.");
- if(finalPage.length)return (()=>{throw new Error("This cloud list exceeds the 10,000-record sync page cap. Increase the page cap before retrying; no records were silently acknowledged.");})();
+ if(finalPage.length)throw new Error("This cloud list exceeds the 10,000-record sync page cap. Increase the page cap before retrying; no records were silently acknowledged.");
  return all;
 }
 
