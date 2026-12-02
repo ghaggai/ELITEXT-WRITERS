@@ -60,6 +60,10 @@ describe("V14 browser finance and people operations",()=>{
   expect(instructionGuard).toContain("m.active");
   expect(instructionGuard).toContain("char_length(instructions)<=12000");
  });
+ it("limits finance summary totals to staff with the complete read permissions",()=>{
+  for(const permission of ['permissions.includes("invoices.view")','permissions.includes("payments.view")','permissions.includes("expenses.view")'])expect(workspace).toContain(permission);
+  expect(workspace).toContain("financeSummary");
+ });
  it("does not let assigned staff fetch the admin-only order lifecycle event feed",()=>{
   expect(sales).toContain('canViewHistory?webOrderEvents(session,row.id):Promise.resolve([])');
  });
