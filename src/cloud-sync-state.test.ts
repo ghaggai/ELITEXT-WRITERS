@@ -280,3 +280,21 @@ describe("V14 credit note and refund posting sync",()=>{
   expect(cloud).toContain("Refund records are immutable after posting");
  });
 });
+
+describe("V14 permission-aware retry and employee self-service sync",()=>{
+ it("backs off failed domain events and scopes retries to organisation and device",()=>{
+  expect(cloud).toContain("sharedDomainFailure");
+  expect(cloud).toContain("next_attempt_at");
+  expect(cloud).toContain("organization_id=? AND device_id=?");
+  expect(cloud).toContain("sharedDomainDue");
+ });
+ it("allows employee self-service to download its own employee mapping and sync its own leave requests",()=>{
+  expect(cloud).toContain('allowed("self.service")&&membership!.role==="employee"');
+  expect(cloud).toContain('WHERE requested_by=?');
+  expect(cloud).toContain("The original leave requester is not the currently authenticated cloud user");
+ });
+ it("does not let payroll-only access push employee master-data changes",()=>{
+  expect(cloud).toContain("if(canManage){");
+  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canSelf)return;");
+ });
+});
