@@ -741,3 +741,12 @@ describe("V14 payroll outbox acknowledgement permissions",()=>{
   expect(cloud).toContain("if(canPayrollPay)await ack([\"payslip\"],true)");
  });
 });
+
+describe("V14 expense outbox acknowledgement status gates",()=>{
+ it("does not acknowledge paid, cancelled or approved expense changes under submit-only permission",()=>{
+  expect(cloud).toContain("e.status='Paid' AND ?=1");
+  expect(cloud).toContain("e.status='Cancelled' AND (?=1 OR ?=1)");
+  expect(cloud).toContain("e.status IN('Approved','Rejected') AND ?=1");
+  expect(cloud).toContain("e.status NOT IN('Paid','Cancelled','Approved','Rejected') AND ?=1");
+ });
+});
