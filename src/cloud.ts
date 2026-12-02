@@ -2764,7 +2764,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
   const remoteRows=await apiPaged("/rest/v1/elitext_writers?select=id,user_id,full_name,email,phone,classification,status,notes,version,updated_at,deleted_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc,id.asc",limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("Cloud writer list is invalid.");
   if(canWriterManage&&allowed("writers.edit")){
-   const locals=await q("SELECT * FROM writers ORDER BY id LIMIT ?",[limit]);
+   const locals=await q("SELECT w.* FROM writers w WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='writer' AND m.local_key=CAST(w.id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='writer' AND o.local_key=CAST(w.id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY w.id LIMIT ?",[org,device,org,device,limit]);
    for(const local of locals){
     const key=String(local.id);
     try{
@@ -2813,7 +2813,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
   const remoteTasks=await apiPaged("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,link_type,link_ref,done_at,version,updated_at,created_at,deleted_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc,id.asc",limit,token) as any[];
   if(!Array.isArray(remoteTasks))throw new Error("Cloud task list is invalid.");
   if(canTaskManage||allowed("tasks.manage")){
-   const locals=await q("SELECT * FROM tasks ORDER BY id LIMIT ?",[limit]);
+   const locals=await q("SELECT t.* FROM tasks t WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='task' AND m.local_key=CAST(t.id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='task' AND o.local_key=CAST(t.id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY t.id LIMIT ?",[org,device,org,device,limit]);
    for(const local of locals){
     const key=String(local.id);
     try{
@@ -2861,7 +2861,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
   }
   // Comments are append-only. Stable local/cloud maps make retries idempotent.
   if(canTaskView||canTaskManage){
-   const localComments=await q("SELECT * FROM task_comments ORDER BY id LIMIT ?",[limit]);
+   const localComments=await q("SELECT c.* FROM task_comments c WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='task_comment' AND m.local_key=CAST(c.id AS TEXT)) ORDER BY c.id LIMIT ?",[org,device,limit]);
    for(const comment of localComments){
     const key=String(comment.id);
     try{
@@ -2890,7 +2890,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
   }
   // Preserve the desktop order activity feed while preventing actor impersonation.
   if(allowed("orders.view")||allowed("portal.writer")||canAssignOrders||canUpdateStages||canReviewOrders){
-   const localEvents=await q("SELECT * FROM order_events ORDER BY id LIMIT ?",[limit]);
+   const localEvents=await q("SELECT e.* FROM order_events e WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='order_activity' AND m.local_key=CAST(e.id AS TEXT)) ORDER BY e.id LIMIT ?",[org,device,limit]);
    for(const event of localEvents){
     const key=String(event.id);
     try{
@@ -2942,7 +2942,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
  const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
  if(canRates){
-  const locals=await q("SELECT * FROM writer_rates ORDER BY writer_id,service_id LIMIT ?",[limit]);
+  const locals=await q("SELECT r.* FROM writer_rates r WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='writer_rate' AND m.local_key=CAST(r.writer_id AS TEXT)||':'||CAST(r.service_id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='writer_rate' AND o.local_key=CAST(r.writer_id AS TEXT)||':'||CAST(r.service_id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY r.writer_id,r.service_id LIMIT ?",[org,device,org,device,limit]);
   for(const local of locals){
    const key=String(local.writer_id)+":"+String(local.service_id);
    try{
@@ -3000,7 +3000,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
  }
  if(canEarningManage||canEarningApprove||canEarningPay||canEarningView){
   const remoteRows=await apiPaged("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,wht_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc,id.asc",limit,token) as any[];
-  const locals=await q("SELECT * FROM writer_earnings ORDER BY id LIMIT ?",[limit]);
+  const locals=await q("SELECT e.* FROM writer_earnings e WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='writer_earning' AND m.local_key=CAST(e.id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='writer_earning' AND o.local_key=CAST(e.id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY e.id LIMIT ?",[org,device,org,device,limit]);
   for(const local of locals){
    const key=String(local.id);
    try{
