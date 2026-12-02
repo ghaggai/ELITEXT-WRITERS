@@ -35,6 +35,22 @@ async function api(path:string,init:RequestInit={},token?:string){
  }
  return body;
 }
+async function apiPaged(path:string,requestedPageSize:number,token:string):Promise<any[]>{
+ const pageSize=Math.max(1,Math.min(250,Math.floor(requestedPageSize)||100));
+ let base=path.replace(/&limit=\\d+/g,"").replace(/\\?limit=\\d+/g,"").replace(/[?&]$/,"");
+ if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order=id.asc";
+ else if(!/[?&]order=[^&]*\\bid\\.(asc|desc)/.test(base))base=base.replace(/([?&]order=[^&]+)/,"$1,id.asc");
+ const all:any[]=[];
+ for(let pageNo=0;pageNo<100;pageNo++){
+  const separator=base.includes("?")?"&":"?",offset=pageNo*pageSize;
+  const page=await api(base+separator+"limit="+pageSize+"&offset="+offset,{method:"GET"},token);
+  if(!Array.isArray(page))throw new Error("A paginated cloud list returned an invalid response.");
+  all.push(...page);
+  if(page.length<pageSize)return all;
+ }
+ throw new Error("This cloud list exceeds the 10,000-record sync page cap. Increase the page cap before retrying; no records were silently acknowledged.");
+}
+
 function desktopSession(data:SharedAuthSession):CloudSession{
  return {access_token:data.accessToken,refresh_token:data.refreshToken,expires_at:data.expiresAt,user:data.user};
 }
@@ -891,7 +907,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  // and the local copy still matches its last acknowledged fingerprint.
  const remoteRows:any[]=[];
  for(let offset=0;;offset+=limit){
-  const page=await api("/rest/v1/elitext_order_instructions?select=order_id,instructions,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc&limit="+limit+"&offset="+offset,{method:"GET"},token) as any[];
+  const page=await apiPaged("/rest/v1/elitext_order_instructions?select=order_id,instructions,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc&limit="+limit+"&offset="+offset,limit,token) as any[];
   if(!Array.isArray(page))throw new Error("The cloud returned an invalid order-instruction list.");
   remoteRows.push(...page);if(page.length<limit)break;
  }
@@ -1046,7 +1062,7 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
   }catch(error){await sharedDomainFailure("employee",key,error);result.errors.push({entity:"employee",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteRows=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteRows=await apiPaged("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteRows))throw new Error("The cloud employee list is invalid.");
  for(const r of remoteRows){
   const maps=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=?",[org,device,r.id]);
@@ -1128,7 +1144,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
   if(canManageHr||await cloudPermission("payroll.prepare",token)){
-  const remoteRows=await api("/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note,created_by&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
+  const remoteRows=await apiPaged("/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note,created_by&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud compensation history is invalid.");
   for(const remote of remoteRows){
    const existingMap=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee_compensation' AND cloud_id=?",[org,await cloudDeviceId(),remote.id]);
@@ -1151,7 +1167,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
  if(canManageHr||canSelfRequest){
-  const remoteLeaves=await api("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version,requested_by,decided_by,decided_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
+  const remoteLeaves=await apiPaged("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version,requested_by,decided_by,decided_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteLeaves))throw new Error("The cloud leave-request list is invalid.");
   for(const remote of remoteLeaves){
    const mapped=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='leave_request' AND cloud_id=?",[org,await cloudDeviceId(),remote.id]);
@@ -1276,7 +1292,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   }
  }
  }
- const remoteInvoices=await api("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteInvoices))throw new Error("The cloud invoice list is invalid.");
  for(const remote of remoteInvoices){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1334,7 +1350,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   }catch(error){await sharedDomainFailure("payment",key,error);result.errors.push({entity:"payment",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remotePayments=await api("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remotePayments=await apiPaged("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remotePayments))throw new Error("The cloud payment list is invalid.");
  for(const remote of remotePayments){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payment' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1428,7 +1444,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   }catch(error){await sharedDomainFailure("refund",key,error);result.errors.push({entity:"refund",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteCredits=await api("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteCredits=await apiPaged("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteCredits))throw new Error("The cloud credit note list is invalid.");
  for(const remote of remoteCredits){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='credit_note' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1443,7 +1459,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    await saveSharedDomainMap("credit_note",localId,String(remote.id),1,await sharedDomainFingerprint({invoice:remote.invoice_id,number:remote.credit_number,total_cents:Number(remote.total_cents),status:remote.status}));
   });
  }
- const remoteRefunds=await api("/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=refunded_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteRefunds=await apiPaged("/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=refunded_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteRefunds))throw new Error("The cloud refund list is invalid.");
  for(const remote of remoteRefunds){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='refund' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1512,7 +1528,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
   }
  }
  if(canView){
-  const remoteRows=await api("/rest/v1/elitext_accounting_bank_reconciliations?select=id,account_id,statement_date,opening_balance_cents,closing_balance_cents,currency,status,version,created_by,created_at,completed_at&organization_id=eq."+encodeURIComponent(org)+"&order=statement_date.asc&limit="+limit,{method:"GET"},token) as any[];
+  const remoteRows=await apiPaged("/rest/v1/elitext_accounting_bank_reconciliations?select=id,account_id,statement_date,opening_balance_cents,closing_balance_cents,currency,status,version,created_by,created_at,completed_at&organization_id=eq."+encodeURIComponent(org)+"&order=statement_date.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud bank reconciliation list is invalid.");
   for(const remote of remoteRows){
    const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='bank_reconciliation' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1647,7 +1663,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
   }
  }
  if(canView){
-  const remoteRuns=await api("/rest/v1/elitext_payroll_runs?select=id,period,parameters_id,status,required_approvals,gross_total_cents,net_total_cents,employer_cost_total_cents,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,paid_at,version,created_at,parameters_effective_from&organization_id=eq."+encodeURIComponent(org)+"&order=period.asc&limit="+limit,{method:"GET"},token) as any[];
+  const remoteRuns=await apiPaged("/rest/v1/elitext_payroll_runs?select=id,period,parameters_id,status,required_approvals,gross_total_cents,net_total_cents,employer_cost_total_cents,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,paid_at,version,created_at,parameters_effective_from&organization_id=eq."+encodeURIComponent(org)+"&order=period.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRuns))throw new Error("The cloud payroll run list is invalid.");
   for(const remote of remoteRuns){
    const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1739,7 +1755,7 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
   }catch(error){await sharedDomainFailure("payroll_parameter",key,error);result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  if(canPrepare){
-  const remoteRows=await api("/rest/v1/elitext_payroll_parameters?select=id,version,effective_from,parameters&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
+  const remoteRows=await apiPaged("/rest/v1/elitext_payroll_parameters?select=id,version,effective_from,parameters&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud payroll parameter list is invalid.");
   for(const r of remoteRows){
    const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
@@ -1817,7 +1833,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
   }
  }
  if(canView){
-  const remoteJournals=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&status=eq.posted&order=journal_date.asc,journal_number.asc&limit="+limit,{method:"GET"},token) as any[];
+  const remoteJournals=await apiPaged("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&status=eq.posted&order=journal_date.asc,journal_number.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteJournals))throw new Error("The cloud posted-journal list is invalid.");
   for(const remote of remoteJournals){
    const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='journal_entry' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
@@ -1890,7 +1906,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
   }catch(error){await sharedDomainFailure("account",key,error);result.errors.push({entity:"account",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteAccounts=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=code.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteAccounts=await apiPaged("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=code.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteAccounts))throw new Error("The cloud chart of accounts is invalid.");
  for(const r of remoteAccounts){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
@@ -1913,7 +1929,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
   }catch(error){await sharedDomainFailure("exchange_rate",key,error);result.errors.push({entity:"exchange_rate",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteRates=await api("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=effective_date.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteRates=await apiPaged("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=effective_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteRates))throw new Error("The cloud exchange-rate history is invalid.");
  for(const r of remoteRates){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='exchange_rate' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
@@ -1965,7 +1981,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
   }catch(error){await sharedDomainFailure("supplier",key,error);result.errors.push({entity:"supplier",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteSuppliers=await api("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
  for(const r of remoteSuppliers){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.id]);
@@ -2016,7 +2032,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
    }
   }catch(error){await sharedDomainFailure("expense",key,error);result.errors.push({entity:"expense",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
- const remoteExpenses=await api("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ const remoteExpenses=await apiPaged("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteExpenses))throw new Error("The cloud expense list is invalid.");
  for(const r of remoteExpenses){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='expense' AND cloud_id=?",[org,device,r.id]);
@@ -2075,7 +2091,7 @@ async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:Sh
    }
   }catch(error){await sharedDomainFailure("employee_payroll_profile",key,error);result.errors.push({entity:"employee_payroll_profile",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
- const remoteRows=await api("/rest/v1/elitext_payroll_tax_profiles?select=id,employee_id,version,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption&organization_id=eq."+encodeURIComponent(org)+"&limit="+limit,{method:"GET"},token) as any[];
+ const remoteRows=await apiPaged("/rest/v1/elitext_payroll_tax_profiles?select=id,employee_id,version,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption&organization_id=eq."+encodeURIComponent(org)+"&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteRows))throw new Error("The restricted payroll profile list is invalid.");
  for(const r of remoteRows){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee_payroll_profile' AND cloud_id=?",[org,device,r.id]);
