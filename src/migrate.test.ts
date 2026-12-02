@@ -72,6 +72,16 @@ describe.skipIf(!DatabaseSync)("V14 shared offline sync queue",()=>{
   expect(rows).toHaveLength(2);expect(rows[0].entity_type).toBe("order_instruction");expect(rows[0].local_key).toBe("1");
   expect(JSON.parse(rows[1].payload_json).instructions).toBe("Updated brief");
  });
+
+ it("backfills existing local order briefs into the offline sync queue exactly once",async()=>{
+  const {db,a}=mk();v21(db);applyAll(db,3019);
+  db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");
+  for(const migration of MIGRATIONS.filter(m=>m.version<=3019))db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${migration.version},'legacy')`);
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,instructions) VALUES(?,?,?,?,?,?)").run("ORD-LEGACY-SYNC",1,"Existing order",1,"2026-12-10","Existing desktop brief");
+  expect(await runMigrations(a,save)).toEqual([3020]);
+  expect(cnt(db,"sync_shared_outbox")).toBe(1);
+  expect(JSON.parse(db.prepare("SELECT payload_json FROM sync_shared_outbox").get().payload_json).instructions).toBe("Existing desktop brief");
+ });
  it("restores shared sync state without generating duplicate upload events",async()=>{
   const {db,a}=mk();await runMigrations(a,save);
   db.prepare("INSERT INTO clients(name,email) VALUES(?,?)").run("Instruction client","restore-instructions@example.com");
