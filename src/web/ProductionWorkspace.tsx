@@ -30,7 +30,7 @@ export default function ProductionWorkspace({session,section}:Props){
  useEffect(()=>{void load()},[session]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!saving)void load()},15000);return()=>window.clearInterval(timer)},[session,saving]);
  const canWriterManage=admin||permissions.includes("writers.manage"),canRateManage=admin||permissions.includes("writers.manage")||permissions.includes("writers.rates");
- const canEarningManage=admin||permissions.includes("writer_earnings.manage"),canApprove=admin||permissions.includes("writer_earnings.approve"),canPay=admin||permissions.includes("writer_earnings.pay");
+ const canEarningManage=admin||permissions.includes("writer_earnings.manage")||permissions.includes("writer_earnings.approve"),canApprove=admin||permissions.includes("writer_earnings.approve"),canPay=admin||permissions.includes("writer_earnings.pay");
  const canTaskManage=admin||permissions.includes("tasks.manage");
  const canAssign=admin||permissions.includes("orders.assign"),canStage=admin||permissions.includes("orders.update_stage");
  const workflow=(id:string)=>data.workflows.find((w:any)=>w.order_id===id);
