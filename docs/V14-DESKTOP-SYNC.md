@@ -52,7 +52,7 @@ The existing operational protocol continues to synchronise clients, services, le
 2. Add controlled cloud payment/cancellation support for expenses, including verified actor identity and audit fields.
 3. Complete safe draft-invoice line reconciliation and cloud-to-desktop status refresh for mapped payroll runs.
 4. Add a general conflict review and resolution experience for finance, HR, accounting and payroll. The current Keep local / Use cloud UI is still limited to order instructions; non-instruction conflicts are preserved and reported but are not yet generally resolvable in the UI.
-5. Complete pagination for remote downloads beyond the configured sync batch size.
+5. Validate pagination against real datasets larger than one batch, including exact page-boundary sizes and datasets approaching the 10,000-record safety cap.
 6. Run real two-device tests for offline edits, concurrent changes, duplicate delivery, backoff/retry, reconnect, backup/restore and conflict resolution.
 7. Test RLS with owner, finance, HR, payroll preparer, payroll approver and ordinary employee accounts. Automated CI tests alone do not prove production RLS behaviour.
 
