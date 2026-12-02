@@ -4,7 +4,8 @@ export const CLIENT_INTERACTION_SYNC_TRIGGER = `CREATE TRIGGER IF NOT EXISTS trg
 const sharedSyncTrigger=(table:string,entity:string,columns:string[],key="id",parent?:string,when?:string)=>{
  const pairs=columns.map(c=>"'"+c+"',NEW."+c).join(",");
  const parentValue=parent?"CAST(NEW."+parent+" AS TEXT)":"NULL";
- const condition=when?" WHEN "+when:"";
+ const guard="COALESCE((SELECT value FROM sync_metadata WHERE key='cloud_sync_apply'),'0')<>'1'";
+ const condition=when?" WHEN ("+when+") AND "+guard:" WHEN "+guard;
  return `CREATE TRIGGER IF NOT EXISTS trg_shared_sync_${table} AFTER INSERT ON ${table}${condition} BEGIN
   INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json)
   VALUES(lower(hex(randomblob(16))),'${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
@@ -13,7 +14,8 @@ const sharedSyncTrigger=(table:string,entity:string,columns:string[],key="id",pa
 const sharedSyncUpdateTrigger=(table:string,entity:string,columns:string[],key="id",parent?:string,when?:string)=>{
  const pairs=columns.map(c=>"'"+c+"',NEW."+c).join(",");
  const parentValue=parent?"CAST(NEW."+parent+" AS TEXT)":"NULL";
- const condition=when?" WHEN "+when:"";
+ const guard="COALESCE((SELECT value FROM sync_metadata WHERE key='cloud_sync_apply'),'0')<>'1'";
+ const condition=when?" WHEN ("+when+") AND "+guard:" WHEN "+guard;
  return `CREATE TRIGGER IF NOT EXISTS trg_shared_sync_${table}_update AFTER UPDATE ON ${table}${condition} BEGIN
   INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json)
   VALUES(lower(hex(randomblob(16))),'${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
@@ -108,6 +110,8 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
    sharedSyncUpdateTrigger('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
    sharedSyncTrigger('employees','employee',['id','emp_no','user_id','full_name','id_number','kra_pin','nssf_no','shif_no','email','phone','job_title','department','category','emp_type','start_date','end_date','status','bank_info','emergency_name','emergency_phone','notes','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt','archived','annual_leave_days','created_at']),
    sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','id_number','kra_pin','nssf_no','shif_no','email','phone','job_title','department','category','emp_type','start_date','end_date','status','bank_info','emergency_name','emergency_phone','notes','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt','archived','annual_leave_days','created_at']),
+   sharedSyncTrigger('employees','employee_payroll_profile',['id','id_number','kra_pin','nssf_no','shif_no','bank_info','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt']),
+   sharedSyncUpdateTrigger('employees','employee_payroll_profile',['id','id_number','kra_pin','nssf_no','shif_no','bank_info','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt']),
    sharedSyncTrigger('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
    sharedSyncUpdateTrigger('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
    sharedSyncTrigger('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','decided_by','decided_at','decision_note','created_at'],'id','employee_id'),
@@ -125,7 +129,7 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
    sharedSyncTrigger('journal_entries','journal_entry',['id','number','date','memo','ccy','rate','source','source_id','status','reverses_id','created_by','created_at']),
    sharedSyncUpdateTrigger('journal_entries','journal_entry',['id','number','date','memo','ccy','rate','source','source_id','status','reverses_id','created_by','created_at'],"id",undefined,"NEW.status='posted' OR OLD.status='posted'"),
    sharedSyncTrigger('journal_lines','journal_line',['id','entry_id','account_id','debit_kes','credit_kes','orig_debit','orig_credit','ccy','memo'],'id','entry_id'),
-   "CREATE TRIGGER IF NOT EXISTS trg_shared_sync_payroll_params AFTER INSERT ON payroll_params BEGIN INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json) VALUES(lower(hex(randomblob(16))),'payroll_parameter',NEW.effective_from || ':' || NEW.key,NULL,'upsert',json_object('effective_from',NEW.effective_from,'key',NEW.key,'value',NEW.value)); END",
+   "CREATE TRIGGER IF NOT EXISTS trg_shared_sync_payroll_params AFTER INSERT ON payroll_params WHEN COALESCE((SELECT value FROM sync_metadata WHERE key='cloud_sync_apply'),'0')<>'1' BEGIN INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json) VALUES(lower(hex(randomblob(16))),'payroll_parameter',NEW.effective_from || ':' || NEW.key,NULL,'upsert',json_object('effective_from',NEW.effective_from,'key',NEW.key,'value',NEW.value)); END",
    sharedSyncTrigger('payroll_runs','payroll_run',['id','period','status','params_from','prepared_by','prepared_at','reviewed_by','reviewed_at','approved_by','approved_at','remitted_at','remit_ref','required_levels','current_level','created_at']),
    sharedSyncUpdateTrigger('payroll_runs','payroll_run',['id','period','status','params_from','prepared_by','prepared_at','reviewed_by','reviewed_at','approved_by','approved_at','remitted_at','remit_ref','required_levels','current_level','created_at']),
    sharedSyncTrigger('payslips','payslip',['id','run_id','employee_id','basic_cents','allowances_cents','piece_cents','bonus_cents','overtime_cents','gross_cents','nssf_cents','nssf_er_cents','shif_cents','ahl_cents','ahl_er_cents','nita_cents','taxable_cents','tax_cents','relief_cents','paye_cents','other_ded_cents','net_cents','employer_cost_cents','flags','status','paid_at','pay_ref','days_paid','days_basis','unpaid_leave_days','proration_note'],'id','run_id'),
