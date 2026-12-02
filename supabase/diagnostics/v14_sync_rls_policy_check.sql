@@ -6,8 +6,8 @@ WITH required(table_name,policy_name,qual_pattern,check_pattern) AS (
  ('elitext_finance_expenses','finance_expenses_cancel_update','Approved','cancelled_by'),
  ('elitext_finance_expenses','finance_expenses_payment_update','finance.manage','paid_by'),
  ('elitext_finance_invoices','finance_invoices_update','finance.manage','updated_by'),
- ('elitext_finance_invoice_lines','invoice_lines_insert','finance.manage','created_by'),
- ('elitext_finance_invoice_lines','invoice_lines_delete','finance.manage','Draft'),
+ ('elitext_finance_invoice_lines','invoice_lines_insert',NULL,'%finance.manage%created_by%Draft%'),
+ ('elitext_finance_invoice_lines','invoice_lines_delete','%finance.manage%Draft%',NULL),
  ('elitext_accounting_journals','accounting_journals_read','accounting.view',NULL),
  ('elitext_accounting_bank_reconciliations','bank_recon_read','accounting.view',NULL)
 )
