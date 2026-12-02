@@ -515,7 +515,7 @@ export async function webProductionRows(session:WebSession){
  const [writers,rates,earnings,tasks,comments,orders,workflows,activities,services,members]=await Promise.all([
   allRows("/rest/v1/elitext_writers?select=id,user_id,full_name,email,phone,classification,status,notes,version,updated_at&deleted_at=is.null"+org+"&order=full_name.asc",token),
   allRows("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version,updated_at"+org+"&order=effective_from.desc",token),
-  allRows("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at"+org+"&order=created_at.desc",token),
+  allRows("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,wht_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at"+org+"&order=created_at.desc",token),
   allRows("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,link_type,link_ref,done_at,version,updated_at,created_at&deleted_at=is.null"+org+"&order=updated_at.desc",token),
   allRows("/rest/v1/elitext_task_comments?select=id,task_id,by_user,text,created_at"+org+"&order=created_at.asc",token),
   webRows(session,"elitext_orders"),
@@ -563,7 +563,7 @@ export async function webAddTaskComment(session:WebSession,taskId:string,textVal
  if(!Array.isArray(rows)||rows.length!==1)throw new Error("Comment was not saved.");
  return rows[0];
 }
-export async function webCreateWriterEarning(session:WebSession,input:{writer_id:string;order_id:string;pages:number;rate_cents:number;gross_cents:number;bonus_cents:number;currency:"KES"|"USD";required_levels:number}){
+export async function webCreateWriterEarning(session:WebSession,input:{writer_id:string;order_id:string;pages:number;rate_cents:number;gross_cents:number;bonus_cents:number;wht_cents:number;currency:"KES"|"USD";required_levels:number}){
  const token=await webToken(session);
  const rows=await request("/rest/v1/elitext_writer_earnings",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,updated_by:session.user.id})},token);
  if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer earning was not created. It may already exist for this order.");
