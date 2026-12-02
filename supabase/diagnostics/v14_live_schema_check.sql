@@ -73,10 +73,10 @@ required_functions(function_name, signature, migration) as (
     ('elitext_approve_payroll_run', 'public.elitext_approve_payroll_run(uuid,uuid,bigint,text,text)', '20261202100303'),
     ('elitext_mark_payroll_slip_paid', 'public.elitext_mark_payroll_slip_paid(uuid,uuid,text)', '20261202100117'),
     ('elitext_record_payroll_remittance', 'public.elitext_record_payroll_remittance(uuid,uuid,text,bigint,date,text)', '20261202100117'),
-    ('elitext_post_accounting_journal', 'public.elitext_post_accounting_journal(uuid,text,date,text,text,numeric,text,uuid,jsonb)', '20261202095708'),
+    ('elitext_post_accounting_journal', 'public.elitext_post_accounting_journal(uuid,text,date,text,text,numeric,text,text,jsonb)', '20261202095708'),
     ('elitext_match_bank_statement_line', 'public.elitext_match_bank_statement_line(uuid,uuid,uuid,uuid)', '20261202101433'),
     ('elitext_complete_bank_reconciliation', 'public.elitext_complete_bank_reconciliation(uuid,uuid)', '20261202101433'),
-    ('elitext_create_invoice_with_lines', 'public.elitext_create_invoice_with_lines(uuid,text,uuid,date,date,text,jsonb)', '20261202100956')
+    ('elitext_create_invoice_with_lines', 'public.elitext_create_invoice_with_lines(uuid,jsonb,jsonb)', '20261202100956')
 )
 select
   'TABLE' as object_type,
