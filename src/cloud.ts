@@ -2759,6 +2759,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      let map=await sharedDomainMap("writer",key);
      if(!map){
       const remoteUser=await cloudUserForLocal(local.user_id?String((await q("SELECT username FROM users WHERE id=?",[local.user_id]))[0]?.username||""):null);
+      if(local.user_id&&!remoteUser)throw new Error("The linked writer account could not be matched uniquely to a cloud team member; the link was preserved locally.");
       const created=await api("/rest/v1/elitext_writers",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,user_id:remoteUser,full_name:local.full_name,email:local.email||null,phone:local.phone||null,classification:local.classification,status:local.status==="Active"?"Active":"Inactive",notes:local.notes||null,updated_by:session.user.id})},token) as any[];
       if(!Array.isArray(created)||created.length!==1)throw new Error("Cloud writer creation could not be confirmed.");
       await saveSharedDomainMap("writer",key,String(created[0].id),Number(created[0].version),await fingerprint({full_name:created[0].full_name,email:created[0].email,phone:created[0].phone,classification:created[0].classification,status:created[0].status,notes:created[0].notes}));
@@ -2786,6 +2787,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      let map=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=?",[org,device,remote.id]);
      if(map.length)continue;
      const localUser=await localUserForCloud(remote.user_id);
+     if(remote.user_id&&!localUser)throw new Error("Cloud writer account has no matching local user. The profile was not imported to avoid losing its account link.");
      const created=await sharedApplyLocal(()=>xs("INSERT INTO writers(user_id,full_name,email,phone,classification,status,notes) VALUES(?,?,?,?,?,?,?)",[localUser?.id??null,remote.full_name,remote.email,remote.phone,remote.classification,remote.status,remote.notes]));
      const localId=Number((created as any).lastInsertId);
      await saveSharedDomainMap("writer",String(localId),String(remote.id),Number(remote.version),await fingerprint({full_name:remote.full_name,email:remote.email,phone:remote.phone,classification:remote.classification,status:remote.status,notes:remote.notes}));
