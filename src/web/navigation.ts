@@ -5,7 +5,8 @@ type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
 const has=(p:string[],g:string[])=>p.some(x=>g.includes(x));
 /** Only real browser workspaces are registered here; no cosmetic links to missing pages. */
-export const WEB_NAV_GROUPS:WebNavGroup[]=[\n{id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true}]},
+export const WEB_NAV_GROUPS:WebNavGroup[]=[
+{id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true}]},
 {id:"work",label:"Sales & Delivery",items:[
 {id:"leads",label:"Leads",table:"elitext_leads",visible:()=>true},{id:"clients",label:"Clients",table:"elitext_clients",visible:()=>true},{id:"orders",label:"Orders",table:"elitext_orders",visible:()=>true},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:()=>true},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
 {id:"finance",label:"Finance",items:[{id:"finance",label:"Finance",visible:(s,p)=>admin(s)||has(["finance.view","finance.manage"],p)},{id:"accounting",label:"Accounting",visible:(s,p)=>admin(s)||has(["accounting.view","accounting.post","accounting.manage"],p)}]},
