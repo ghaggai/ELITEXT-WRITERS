@@ -330,3 +330,11 @@ describe("V14 mapped payroll run refresh",()=>{
   expect(cloud).toContain("canPushRunStatus");
  });
 });
+
+describe("V14 sync issue view model",()=>{
+ it("returns the camel-case fields consumed by the cloud sync settings UI",()=>{
+  expect(cloud).toContain("entityType:String(row.entity_type)");
+  expect(cloud).toContain("localId:String(row.local_key)");
+  expect(cloud).toContain("attempts:Number(row.attempt_count||0)");
+ });
+});
