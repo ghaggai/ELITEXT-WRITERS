@@ -115,7 +115,7 @@ begin
   v_id:=new.id;v_amount:=new.amount_cents;v_source:='payment';v_number:='FIN-PAY-'||substr(replace(v_id::text,'-',''),1,20);
   v_memo:='Payment '||new.reference;
   if v_currency='USD' then v_cash:='1010';
-  elsif lower(new.method) like '%mpesa%' or lower(new.method) like '%mobile%' then v_cash:='1020';
+  elsif lower(new.method) like '%mpesa%' or lower(new.method) like '%m-pesa%' or lower(new.method) like '%mobile%' then v_cash:='1020';
   elsif lower(new.method) like '%cash%' then v_cash:='1040';
   else v_cash:='1030';end if;
   v_ar:='1110';if v_currency='USD' then v_ar:='1100';end if;
@@ -142,7 +142,7 @@ begin
   if v_currency not in ('USD','KES') then raise exception 'Ledger posting currently supports KES and USD refunds only';end if;
   select method into v_memo from public.elitext_finance_payments where organization_id=v_org and id=new.payment_id;
   if v_currency='USD' then v_cash:='1010';
-  elsif lower(new.method) like '%mpesa%' or lower(new.method) like '%mobile%' then v_cash:='1020';
+  elsif lower(new.method) like '%mpesa%' or lower(new.method) like '%m-pesa%' or lower(new.method) like '%mobile%' then v_cash:='1020';
   elsif lower(new.method) like '%cash%' then v_cash:='1040';
   else v_cash:='1030';end if;
   v_ar:=case v_currency when 'USD' then '1100' else '1110' end;
