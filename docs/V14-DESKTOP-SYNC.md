@@ -48,10 +48,10 @@ The existing operational protocol continues to synchronise clients, services, le
 
 ## Remaining acceptance before production sign-off
 
-The desktop sync adapters, permission boundaries, retry handling and conflict preservation are implemented and automated validation is green. These external acceptance checks remain before production use:
+The desktop sync adapters, permission boundaries, retry handling and conflict preservation have automated coverage. A new local two-device simulation verifies device-scoped offline queues, concurrent-edit conflict decisions and restoring pending events/mappings. This simulation does not exercise two real desktop installations or the live Supabase network path. These external acceptance checks remain before production use:
 
-1. Run two independent desktop installations against the same organisation and verify offline edits, reconnect, concurrent edits, duplicate delivery, interrupted uploads, exponential retry, backup/restore and conflict recheck.
-2. Run signed-in RLS tests with separate owner, finance, HR, payroll preparer, first-level approver, final approver and ordinary employee accounts. Automated tests do not prove production role isolation.
+1. Run two independent desktop installations against the same organisation and verify offline edits, reconnect in both orders, concurrent edits, duplicate delivery, interrupted uploads, exponential retry, backup/restore and conflict recheck. This is still an outstanding real-device acceptance test.
+2. Run signed-in RLS tests with separate owner, finance, HR, payroll preparer, first-level approver, final approver and ordinary employee accounts. The current live policy-definition diagnostic passes 10/10 checks, but it is not a substitute for requests authenticated as each separate role.
 3. Exercise pagination with real datasets larger than one batch, exact page boundaries and data approaching the configured safety cap.
 4. Verify partial payroll payment, remittance and payroll journal posting end-to-end using real test accounts and confirm that a failed step can be safely retried without duplicate financial records.
 
@@ -63,7 +63,7 @@ The expanded read-only schema diagnostic was executed against the connected Supa
 
 This validates deployed schema presence and policy definitions. It does not substitute for signed-in tests using separate accounts with different permissions.
 
-The focused live RLS diagnostic also passes 10/10 policy checks, including payroll approval, expense payment/cancellation and draft invoice line guards. The focused policy diagnostic verifies the key financial/workflow RPCs used by desktop sync use `SECURITY INVOKER` where required and enforce the signed-in member's permissions. The consent audit trigger function is no longer directly executable by API roles. Supabase's remaining security advisor warnings are four authenticated security-definer helpers used by existing permission/assignment workflows, plus the project-level leaked-password protection setting; these are documented for the hosting security review.
+The focused live RLS diagnostic passes 10/10 policy checks, including payroll approval, expense payment/cancellation and draft invoice line guards. The focused policy diagnostic verifies the key financial/workflow RPCs used by desktop sync use `SECURITY INVOKER` where required and enforce the signed-in member's permissions. The consent audit trigger function is no longer directly executable by API roles. Supabase's remaining security advisor warnings are four authenticated security-definer helpers used by existing permission/assignment workflows, plus the project-level leaked-password protection setting; these are documented for the hosting security review.
 
 ## Validation boundary
 
