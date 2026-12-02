@@ -3017,9 +3017,23 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
   const remoteRates=await apiPaged("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version&organization_id=eq."+encodeURIComponent(org)+"&effective_from=lte."+new Date().toISOString().slice(0,10)+"&order=effective_from.desc",limit,token) as any[];
   for(const remote of remoteRates){
    try{
-    if(remote.currency!=="KES")continue;
     if(remote.effective_to&&remote.effective_to<new Date().toISOString().slice(0,10))continue;
-    const exists=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer_rate' AND cloud_id=?",[org,device,remote.id]);if(exists.length)continue;
+    const exists=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer_rate' AND cloud_id=?",[org,device,remote.id]);
+    if(exists.length){
+     const localKey=String(exists[0].local_key),parts=localKey.split(":"),writerId=Number(parts[0]),serviceId=Number(parts[1]||0),map=await sharedDomainMap("writer_rate",localKey);
+     const local=await q("SELECT rate_cents FROM writer_rates WHERE writer_id=? AND service_id=?",[writerId,serviceId]);
+     if(!map||!local.length)continue;
+     if(remote.currency!=="KES"){await sharedDomainConflict("writer_rate",localKey,"Cloud writer rate currency is not supported by the desktop KES rate model.");continue;}
+     if(Number(remote.version)>Number(map.base_remote_version)){
+      const localHash=await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:Number(local[0].rate_cents),currency:"KES",effective_from:remote.effective_from,effective_to:remote.effective_to});
+      const remoteHash=await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:remote.rate_cents,currency:remote.currency,effective_from:remote.effective_from,effective_to:remote.effective_to});
+      const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='writer_rate' AND local_key=? AND status='pending' LIMIT ?",[org,device,localKey,1]);
+      if(!pending.length&&localHash===map.last_synced_fingerprint){await sharedApplyLocal(()=>xs("UPDATE writer_rates SET rate_cents=? WHERE writer_id=? AND service_id=?",[remote.rate_cents,writerId,serviceId]));await saveSharedDomainMap("writer_rate",localKey,String(remote.id),Number(remote.version),remoteHash);}
+      else if(remoteHash!==map.last_synced_fingerprint)await sharedDomainConflict("writer_rate",localKey,"Writer rate changed on desktop and cloud. Neither version was overwritten.");
+     }
+     continue;
+    }
+    if(remote.currency!=="KES")continue;
     const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);if(!writer.length)continue;
     let serviceId=0;
     if(remote.service_id){const service=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='service' AND cloud_id=? AND sync_state='synced'",[org,device,remote.service_id]);if(!service.length)continue;serviceId=Number(service[0].local_id);}
