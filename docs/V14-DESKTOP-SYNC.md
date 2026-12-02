@@ -27,8 +27,8 @@ The existing operational protocol continues to synchronise clients, services, le
 | Expenses | Bidirectional sync for submitted, approved, rejected, paid and cancelled states, including payment account, reference, date, cancellation reason and actor; reference-based retry recovery | Terminal payment/cancellation and final approval sync require the original local actor to match the signed-in cloud identity |
 | Invoices | Multi-line invoice push/pull, version-checked draft line replacement, mapped draft refresh, status refresh and duplicate-safe first upload | Issued invoice lines remain immutable; voiding must use the cloud workflow |
 | Payments | Immutable payment push/pull with unique references and invoice-currency validation | A payment without a reference is held for review |
-| Credit notes | Credit note header/line push/pull; mapped cloud issue/void status refresh after content verification | Desktop authoring UI is not yet available |
-| Refunds | Immutable refund push/pull, requiring mapped original payment and invoice | Desktop authoring UI is not yet available |
+| Credit notes | Credit note header/line push/pull; mapped cloud issue/void status refresh after content verification | Desktop authoring UI is now implemented; controlled cloud voiding and live acceptance remain |
+| Refunds | Immutable refund push/pull, requiring mapped original payment and invoice | Desktop authoring UI is now implemented; live cross-device and retry acceptance remain |
 | Chart of accounts | Bidirectional account sync, including mapped read-only refresh | Posted journal references prevent unsafe account deletion |
 | Exchange rates | Effective-dated sync; existing dates are append-only | Corrections require a new effective date |
 | Journals | Posted journals upload through the server-side balanced-journal RPC; cloud journals and lines download transactionally | Posted entries remain immutable; reversal linking needs further validation |
@@ -55,7 +55,7 @@ The desktop sync adapters, permission boundaries, retry handling and conflict pr
 3. Exercise pagination with real datasets larger than one batch, exact page boundaries and data approaching the configured safety cap.
 4. Verify partial payroll payment, remittance and payroll journal posting end-to-end using real test accounts and confirm that a failed step can be safely retried without duplicate financial records.
 
-The Settings Recheck action safely retries a conflict only after the user has reconciled the local and cloud records; unresolved differences are detected again and remain blocked. One-click per-entity Keep local / Use cloud choices beyond order instructions are a possible usability enhancement, not an automatic conflict policy. Credit-note and refund authoring screens remain part of the separate desktop-parity stage.
+The Settings Recheck action safely retries a conflict only after the user has reconciled the local and cloud records; unresolved differences are detected again and remain blocked. One-click per-entity Keep local / Use cloud choices beyond order instructions are a possible usability enhancement, not an automatic conflict policy. Credit-note and refund authoring screens are implemented in `src/CreditRefund.tsx`; the screens use the existing local SQLite tables and outbox triggers. Credit notes are created as drafts and issued as immutable records; refunds are immutable and cannot exceed the unrefunded amount of the original payment. The UI and sync changes still require the validation and live acceptance listed above.
 
 ## Live Supabase verification
 
