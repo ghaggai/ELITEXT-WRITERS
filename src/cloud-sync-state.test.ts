@@ -429,3 +429,22 @@ describe("V14 bank and effective-dated payroll queue acknowledgement",()=>{
   expect(cloud).toContain("entity_type='payroll_parameter'");
  });
 });
+
+describe("V14 role-aware payroll approval synchronisation",()=>{
+ it("runs the local payroll adapter for preparers, approvers and payers without letting them create runs unless permitted",()=>{
+  expect(cloud).toContain("if(canPrepare||canApprove||canApproveL1||canPay)");
+  expect(cloud).toContain("if(!map&&!canPrepare)continue");
+  expect(cloud).toContain("if(canPrepare&&canPushRunStatus");
+ });
+ it("replays each approval only when the original local approver is signed in",()=>{
+  expect(cloud).toContain("approval_steps WHERE kind='payroll'");
+  expect(cloud).toContain("remoteApprovals");
+  expect(cloud).toContain("Sign in as that approver to record the same decision in the cloud");
+  expect(cloud).toContain("p_decision:decision");
+ });
+ it("acknowledges payroll run and payslip events for approvers and payers but profile events only for preparers",()=>{
+  expect(cloud).toContain("canPayroll||canPayrollApprove||canPayrollApproveL1||canPayrollPay");
+  expect(cloud).toContain('ack(["payroll_run","payslip"],true)');
+  expect(cloud).toContain('ack(["employee_payroll_profile"],true)');
+ });
+});
