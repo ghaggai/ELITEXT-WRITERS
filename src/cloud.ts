@@ -923,6 +923,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  }
  await syncHrEmployees(token,limit,result);
  await syncFinanceSuppliersAndExpenses(token,limit,result);
+ await syncAccountingMasterData(token,limit,result);
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
@@ -1113,6 +1114,73 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
 
+}
+
+
+async function syncAccountingMasterData(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!await cloudPermission("accounting.manage",token))return;
+ const org=membership!.organization_id,device=await cloudDeviceId(),version=(v:string)=>Math.max(1,Date.parse(v)||1);
+ const accountValue=(r:any)=>({code:String(r.code),name:String(r.name),account_type:String(r.type||r.account_type),currency:r.ccy||r.currency||null,is_cash:!!r.is_cash,is_system:!!(r.system??r.is_system),active:!!r.active});
+ const accounts=await q("SELECT * FROM accounts ORDER BY code LIMIT ?",[limit]);
+ for(const row of accounts){
+  const key=String(row.id),map=await sharedDomainMap("account",key),value=accountValue(row),hash=await sharedDomainFingerprint(value);
+  try{
+   if(!map){
+    const found=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&code=eq."+encodeURIComponent(String(row.code)),{method:"GET"},token) as any[];
+    if(!Array.isArray(found))throw new Error("The cloud chart-of-accounts lookup is invalid.");
+    if(found.length){
+     const r=found[0],remoteHash=await sharedDomainFingerprint(accountValue(r));
+     await saveSharedDomainMap("account",key,String(r.id),version(r.updated_at),remoteHash);
+     if(remoteHash!==hash){await sharedDomainConflict("account",key,"An account with this code already exists in the cloud with different settings.");result.conflicts++;}
+    }else{
+     const created=await api("/rest/v1/elitext_accounting_accounts?select=id,updated_at",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the chart-of-accounts entry.");
+     await saveSharedDomainMap("account",key,String(created[0].id),version(created[0].updated_at),hash);
+    }
+   }else if(map.sync_state!=="conflict"){
+    const remote=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud account is missing or inaccessible.");
+    const r=remote[0],remoteHash=await sharedDomainFingerprint(accountValue(r));
+    if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("account",key,"The chart-of-accounts entry changed on both devices.");result.conflicts++;continue;}
+    if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
+     await sharedApplyLocal(()=>xs("UPDATE accounts SET name=?,type=?,ccy=?,is_cash=?,system=?,active=? WHERE id=?",[r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0,Number(row.id)]));
+     await saveSharedDomainMap("account",key,map.cloud_id,version(r.updated_at),remoteHash);
+    }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
+     const patched=await api("/rest/v1/elitext_accounting_accounts?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&updated_at=eq."+encodeURIComponent(String(r.updated_at)),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value})},token) as any[];
+     if(!Array.isArray(patched)||patched.length!==1){await sharedDomainConflict("account",key,"The chart-of-accounts entry changed in the cloud during the update.");result.conflicts++;continue;}
+     await saveSharedDomainMap("account",key,map.cloud_id,version(patched[0].updated_at),hash);
+    }
+   }
+  }catch(error){result.errors.push({entity:"account",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const remoteAccounts=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=code.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteAccounts))throw new Error("The cloud chart of accounts is invalid.");
+ for(const r of remoteAccounts){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
+  const duplicate=await q("SELECT id FROM accounts WHERE code=?",[r.code]),value={code:String(r.code),name:String(r.name),account_type:String(r.account_type),currency:r.currency||null,is_cash:!!r.is_cash,is_system:!!r.is_system,active:!!r.active},hash=await sharedDomainFingerprint(value);
+  if(duplicate.length){const local=await q("SELECT * FROM accounts WHERE id=?",[Number(duplicate[0].id)]);if(await sharedDomainFingerprint(accountValue(local[0]))!==hash){result.errors.push({entity:"account",localId:String(duplicate[0].id),message:"A local account with this code differs from the cloud chart of accounts."});continue;}await saveSharedDomainMap("account",String(duplicate[0].id),String(r.id),version(r.updated_at),hash);}
+  else{await sharedApplyLocal(()=>xs("INSERT INTO accounts(code,name,type,ccy,is_cash,system,active) VALUES(?,?,?,?,?,?,?)",[r.code,r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0]));const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");if(!localId)throw new Error("Downloaded account could not be mapped locally.");await saveSharedDomainMap("account",localId,String(r.id),version(r.updated_at),hash);}
+ }
+ const rates=await q("SELECT * FROM exchange_rates ORDER BY date LIMIT ?",[limit]);
+ for(const row of rates){
+  const key=String(row.id),map=await sharedDomainMap("exchange_rate",key),value={effective_date:String(row.date),kes_per_usd:Number(row.kes_per_usd),note:row.note||null},hash=await sharedDomainFingerprint(value);
+  try{
+   if(!map){
+    const found=await api("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note&organization_id=eq."+encodeURIComponent(org)+"&effective_date=eq."+encodeURIComponent(value.effective_date),{method:"GET"},token) as any[];
+    if(!Array.isArray(found))throw new Error("The cloud exchange-rate lookup is invalid.");
+    if(found.length){const r=found[0],remoteHash=await sharedDomainFingerprint({effective_date:String(r.effective_date),kes_per_usd:Number(r.kes_per_usd),note:r.note||null});await saveSharedDomainMap("exchange_rate",key,String(r.id),1,remoteHash);if(remoteHash!==hash){await sharedDomainConflict("exchange_rate",key,"An exchange rate already exists for this effective date with different values.");result.conflicts++;}}
+    else{const created=await api("/rest/v1/elitext_accounting_exchange_rates?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the exchange rate.");await saveSharedDomainMap("exchange_rate",key,String(created[0].id),1,hash);}
+   }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){await sharedDomainConflict("exchange_rate",key,"Exchange-rate history is append-only; a changed local rate needs a new effective date.");result.conflicts++;}
+  }catch(error){result.errors.push({entity:"exchange_rate",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const remoteRates=await api("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=effective_date.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteRates))throw new Error("The cloud exchange-rate history is invalid.");
+ for(const r of remoteRates){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='exchange_rate' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
+  const duplicate=await q("SELECT id,kes_per_usd,note FROM exchange_rates WHERE date=?",[r.effective_date]),value={effective_date:String(r.effective_date),kes_per_usd:Number(r.kes_per_usd),note:r.note||null},hash=await sharedDomainFingerprint(value);
+  if(duplicate.length){const localHash=await sharedDomainFingerprint({effective_date:String(r.effective_date),kes_per_usd:Number(duplicate[0].kes_per_usd),note:duplicate[0].note||null});if(localHash!==hash){result.errors.push({entity:"exchange_rate",localId:String(duplicate[0].id),message:"A local exchange rate differs from the cloud rate for this effective date."});continue;}await saveSharedDomainMap("exchange_rate",String(duplicate[0].id),String(r.id),1,hash);}
+  else{await sharedApplyLocal(()=>xs("INSERT INTO exchange_rates(date,kes_per_usd,note,created_by,created_at) VALUES(?,?,?,?,?)",[r.effective_date,r.kes_per_usd,r.note,r.created_by||"cloud",r.created_at]));const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");if(!localId)throw new Error("Downloaded exchange rate could not be mapped locally.");await saveSharedDomainMap("exchange_rate",localId,String(r.id),1,hash);}
+ }
 }
 
 
