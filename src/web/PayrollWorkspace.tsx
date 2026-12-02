@@ -34,7 +34,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
      webPayrollRows(session,"elitext_payroll_compensation"),webPayrollRows(session,"elitext_payroll_parameters"));
    }
    const data=await Promise.all(baseTables);
-   setRuns(data[0]);setSlips(data[1]);setApprovals(data[2]);setRemittances(data[3]);\n   if(isAdmin||grants.includes("accounting.view")||grants.includes("accounting.post"))setLedgerJournals(await webPayrollRows(session,"elitext_payroll_run_journals" as any));
+   setRuns(data[0]);setSlips(data[1]);setApprovals(data[2]);setRemittances(data[3]);\n   if(isAdmin||grants.includes("accounting.view")||grants.includes("accounting.post"))setLedgerJournals(await webPayrollRows(session,"elitext_payroll_run_journals"));
    if(data.length>4){setEmployees(data[4]);setProfiles(data[5]);setComp(data[6]);setParamsRows(data[7]);}
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
