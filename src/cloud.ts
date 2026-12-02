@@ -1191,7 +1191,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      }
      if(row.status==="cancelled"&&r.status!=="Void"){await sharedDomainConflict("invoice",key,"The desktop invoice is cancelled but the cloud invoice is not void. Use the cloud void workflow before resolving this conflict.");result.conflicts++;continue;}
      if(r.status==="Void"&&row.status!=="cancelled"){await sharedApplyLocal(()=>xs("UPDATE invoices SET status='cancelled' WHERE id=?",[Number(row.id)]));await saveSharedDomainMap("invoice",key,map.cloud_id,Number(r.version),remoteHash);continue;}
-     if(row.status==="draft"&&r.status!=="Draft"){await sharedApplyLocal(()=>xs("UPDATE invoices SET status='sent' WHERE id=?",[Number(row.id)]));}
+     if(row.status==="draft"&&r.status!=="Draft")await sharedApplyLocal(()=>xs("UPDATE invoices SET status='sent' WHERE id=?",[Number(row.id)]));
+     if(remoteHash===map.last_synced_fingerprint&&hash===map.last_synced_fingerprint)await saveSharedDomainMap("invoice",key,map.cloud_id,Number(r.version),remoteHash);
      if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("invoice",key,"Invoice header or line items changed independently on both devices. Neither copy was overwritten.");result.conflicts++;continue;}
      if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
       const localStatus=String(row.status),remoteStatus=String(r.status);
