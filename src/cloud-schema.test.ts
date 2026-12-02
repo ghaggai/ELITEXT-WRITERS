@@ -125,7 +125,7 @@ const payrollApprovalPermissionMigration=fs.readFileSync(
   "utf8"
 );
 describe("V14 payroll first-level approval permission parity",()=>{
- it("allows payroll.approve or payroll.approve_l1 for level one, but payroll.approve for final level",()=>{
+ it("requires payroll.approve_l1 for level one and payroll.approve for final level",()=>{
   expect(payrollApprovalPermissionMigration).toContain("v_required_permission:=case when v.required_approvals=2 and v_level=1 then");
   expect(payrollApprovalPermissionMigration).toContain("'payroll.approve_l1'");
   expect(payrollApprovalPermissionMigration).toContain("if not public.elitext_has_permission(p_organization_id,v_required_permission) then");
