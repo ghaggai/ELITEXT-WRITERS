@@ -10,7 +10,7 @@ const types=["Asset","Liability","Equity","Revenue","Cost of Sales","Expense"];
 export default function AccountingWorkspace({session}:{session:WebSession}){
  const [permissions,setPermissions]=useState<string[]>([]);
  const [tab,setTab]=useState<Tab>("journals"),[accounts,setAccounts]=useState<any[]>([]),[journals,setJournals]=useState<any[]>([]),[lines,setLines]=useState<any[]>([]),[rates,setRates]=useState<any[]>([]);
- const [trial,setTrial]=useState<any[]>([]),[pl,setPl]=useState<any[]>([]),[bs,setBs]=useState<any[]>([]),[bankRecons,setBankRecons]=useState<any[]>([]),[bankLines,setBankLines]=useState<any[]>([]);
+ const [bankRecons,setBankRecons]=useState<any[]>([]),[bankLines,setBankLines]=useState<any[]>([]),[reportFrom,setReportFrom]=useState(today().slice(0,4)+"-01-01"),[reportTo,setReportTo]=useState(today());
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [showForm,setShowForm]=useState(false),[form,setForm]=useState<any>({});
  const [selectedRecon,setSelectedRecon]=useState(""),[reconForm,setReconForm]=useState<any>({account_id:"",statement_date:today(),opening:"0",closing:"0",currency:"KES"}),[statementForm,setStatementForm]=useState<any>({statement_date:today(),description:"",reference:"",amount:""}),[matchSelections,setMatchSelections]=useState<Record<string,string>>({});
@@ -21,18 +21,36 @@ export default function AccountingWorkspace({session}:{session:WebSession}){
   try{
    const grants=await webMyPermissions(session);setPermissions(grants);
    if(["owner","admin"].includes(session.role)||grants.includes("accounting.manage"))await webSeedAccountingChart(session);
-   const [a,j,l,r,t,p,b,br,bl]=await Promise.all([
+   const [a,j,l,r,br,bl]=await Promise.all([
     webAccountingRows(session,"elitext_accounting_accounts"),webAccountingRows(session,"elitext_accounting_journals"),
     webAccountingRows(session,"elitext_accounting_journal_lines"),webAccountingRows(session,"elitext_accounting_exchange_rates"),
     webAccountingRows(session,"elitext_accounting_trial_balance"),webAccountingRows(session,"elitext_accounting_profit_loss"),
     webAccountingRows(session,"elitext_accounting_balance_sheet")
    ]);
-   setAccounts(a);setJournals(j);setLines(l);setRates(r);setTrial(t);setPl(p);setBs(b);setBankRecons(br);setBankLines(bl);if(!selectedRecon&&br.length)setSelectedRecon(br[0].id);
+   setAccounts(a);setJournals(j);setLines(l);setRates(r);setBankRecons(br);setBankLines(bl);if(!selectedRecon&&br.length)setSelectedRecon(br[0].id);
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
  useEffect(()=>{void load()},[session]);
  const latestRate=Number(rates[0]?.kes_per_usd||0);
  const grouped=useMemo(()=>journals.map(j=>({...j,lines:lines.filter(l=>l.journal_id===j.id)})),[journals,lines]);
+ const reports=useMemo(()=>{
+  const asOf=grouped.filter(j=>j.status==="posted"&&j.journal_date<=reportTo);
+  const period=asOf.filter(j=>j.journal_date>=reportFrom);
+  const totals=(account:any,rows:any[])=>rows.flatMap(j=>j.lines.filter((l:any)=>l.account_id===account.id)).reduce((v:any,l:any)=>({debit:v.debit+Number(l.debit_base_cents),credit:v.credit+Number(l.credit_base_cents)}),{debit:0,credit:0});
+  const trialRows=accounts.map(a=>{const t=totals(a,asOf);return {...a,debit:t.debit,credit:t.credit,net:t.debit-t.credit}});
+  const plRows=accounts.filter(a=>["Revenue","Cost of Sales","Expense"].includes(a.account_type)).map(a=>{const t=totals(a,period);return {...a,amount:a.account_type==="Revenue"?t.credit-t.debit:t.debit-t.credit}});
+  const revenue=plRows.filter(a=>a.account_type==="Revenue").reduce((n,a)=>n+a.amount,0);
+  const costOfSales=plRows.filter(a=>a.account_type==="Cost of Sales").reduce((n,a)=>n+a.amount,0);
+  const expenses=plRows.filter(a=>a.account_type==="Expense").reduce((n,a)=>n+a.amount,0);
+  const balanceRows=accounts.filter(a=>["Asset","Liability","Equity"].includes(a.account_type)).map(a=>{const t=totals(a,asOf);return {...a,balance:a.account_type==="Asset"?t.debit-t.credit:t.credit-t.debit}});
+  const allPl=accounts.filter(a=>["Revenue","Cost of Sales","Expense"].includes(a.account_type)).map(a=>{const t=totals(a,asOf);return a.account_type==="Revenue"?t.credit-t.debit:t.debit-t.credit});
+  const unclosedEarnings=allPl.filter((_,i)=>accounts.filter(a=>["Revenue","Cost of Sales","Expense"].includes(a.account_type))[i]).reduce((n,v)=>n+v,0);
+  const assetTotal=balanceRows.filter(a=>a.account_type==="Asset").reduce((n,a)=>n+a.balance,0);
+  const liabilityTotal=balanceRows.filter(a=>a.account_type==="Liability").reduce((n,a)=>n+a.balance,0);
+  const equityTotal=balanceRows.filter(a=>a.account_type==="Equity").reduce((n,a)=>n+a.balance,0);
+  if(unclosedEarnings!==0)balanceRows.push({id:"unclosed-earnings",code:"3200",name:"Unclosed earnings",account_type:"Equity",balance:unclosedEarnings});
+  return {trialRows,trialDebit:trialRows.reduce((n,a)=>n+a.debit,0),trialCredit:trialRows.reduce((n,a)=>n+a.credit,0),plRows,revenue,costOfSales,expenses,netProfit:revenue-costOfSales-expenses,balanceRows,assetTotal,liabilityTotal,equityTotal:equityTotal+unclosedEarnings};
+ },[accounts,grouped,reportFrom,reportTo]);
  const openNew=()=>{
   setError("");setNotice("");setShowForm(true);
   if(tab==="accounts")setForm({code:"",name:"",account_type:"Expense",currency:"KES",is_cash:false});
@@ -91,7 +109,7 @@ export default function AccountingWorkspace({session}:{session:WebSession}){
      </>}
     </>}
    </>}
-   {tab==="reports"&&<><h3>Trial balance</h3><div className="table-wrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Debit</th><th>Credit</th><th>Net debit</th></tr></thead><tbody>{trial.map(r=><tr key={r.account_id}><td>{r.code}</td><td>{r.name}</td><td>{r.account_type}</td><td>{fmt(r.debit_base_cents)}</td><td>{fmt(r.credit_base_cents)}</td><td>{fmt(r.net_debit_base_cents)}</td></tr>)}</tbody></table></div><h3>Profit and loss</h3><div className="table-wrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Amount (KES)</th></tr></thead><tbody>{pl.map(r=><tr key={r.account_id}><td>{r.code}</td><td>{r.name}</td><td>{r.account_type}</td><td>{fmt(r.amount_base_cents)}</td></tr>)}</tbody></table></div><h3>Balance sheet</h3><div className="table-wrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Balance (KES)</th></tr></thead><tbody>{bs.map(r=><tr key={r.account_id}><td>{r.code}</td><td>{r.name}</td><td>{r.account_type}</td><td>{fmt(r.balance_base_cents)}</td></tr>)}</tbody></table></div></>}
+   {tab==="reports"&&<><div className="workspace-form"><label>Profit and loss from<input type="date" value={reportFrom} onChange={e=>setReportFrom(e.target.value)}/></label><label>Reports through<input type="date" value={reportTo} onChange={e=>setReportTo(e.target.value)}/></label></div><h3>Trial balance · as of {reportTo}</h3><div className="table-wrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Debit</th><th>Credit</th><th>Net debit</th></tr></thead><tbody>{reports.trialRows.map(r=><tr key={r.id}><td>{r.code}</td><td>{r.name}</td><td>{r.account_type}</td><td>{fmt(r.debit)}</td><td>{fmt(r.credit)}</td><td>{fmt(r.net)}</td></tr>)}<tr><th colSpan={3}>Totals</th><th>{fmt(reports.trialDebit)}</th><th>{fmt(reports.trialCredit)}</th><th>{fmt(reports.trialDebit-reports.trialCredit)}</th></tr></tbody></table></div><h3>Profit and loss · {reportFrom} to {reportTo}</h3><div className="table-wrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Amount (KES)</th></tr></thead><tbody>{reports.plRows.map(r=><tr key={r.id}><td>{r.code}</td><td>{r.name}</td><td>{r.account_type}</td><td>{fmt(r.amount)}</td></tr>)}<tr><th colSpan={3}>Revenue</th><th>{fmt(reports.revenue)}</th></tr><tr><th colSpan={3}>Cost of sales</th><th>{fmt(reports.costOfSales)}</th></tr><tr><th colSpan={3}>Operating expenses</th><th>{fmt(reports.expenses)}</th></tr><tr><th colSpan={3}>Net profit / (loss)</th><th>{fmt(reports.netProfit)}</th></tr></tbody></table></div><h3>Balance sheet · as of {reportTo}</h3><div className="table-wrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Balance (KES)</th></tr></thead><tbody>{reports.balanceRows.map(r=><tr key={r.id}><td>{r.code}</td><td>{r.name}</td><td>{r.account_type}</td><td>{fmt(r.balance)}</td></tr>)}<tr><th colSpan={3}>Assets</th><th>{fmt(reports.assetTotal)}</th></tr><tr><th colSpan={3}>Liabilities + equity (including unclosed earnings)</th><th>{fmt(reports.liabilityTotal+reports.equityTotal)}</th></tr></tbody></table></div></>}
    {showForm&&<form className="workspace-form" onSubmit={submit}>
     {tab==="accounts"?<><label>Account code<input value={form.code} onChange={e=>set("code",e.target.value)} maxLength={4} required/></label><label>Account name<input value={form.name} onChange={e=>set("name",e.target.value)} required/></label><label>Account type<select value={form.account_type} onChange={e=>set("account_type",e.target.value)}>{types.map(x=><option key={x}>{x}</option>)}</select></label><label>Currency<select value={form.currency} onChange={e=>set("currency",e.target.value)}><option value="">Multi-currency</option>{["KES","USD"].map(x=><option key={x}>{x}</option>)}</select></label><label className="inline-check"><input type="checkbox" checked={!!form.is_cash} onChange={e=>set("is_cash",e.target.checked)}/> Cash or bank account</label></>:
     tab==="rates"?<><label>Effective date<input type="date" value={form.effective_date} onChange={e=>set("effective_date",e.target.value)} required/></label><label>KES per USD<input type="number" min="0.000001" step="0.000001" value={form.kes_per_usd} onChange={e=>set("kes_per_usd",e.target.value)} required/></label><label>Note<input value={form.note} onChange={e=>set("note",e.target.value)}/></label></>:
