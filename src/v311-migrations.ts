@@ -168,5 +168,17 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   sharedSyncUpdateTrigger('refunds','refund',['id','payment_id','invoice_id','amount','ccy','date','method','reference','notes','created_at'])
  ]
 }
+,
+{
+ version:3023,
+ name:"V14 preserve local leave request actor identity for permission-aware sync",
+ sql:[
+  "ALTER TABLE leave_requests ADD COLUMN requested_by TEXT",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_leave_requests",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_leave_requests_update",
+  sharedSyncTrigger('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','requested_by','decided_by','decided_at','decision_note','created_at'],'id','employee_id'),
+  sharedSyncUpdateTrigger('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','requested_by','decided_by','decided_at','decision_note','created_at'],'id','employee_id')
+ ]
+}
 
 ];
