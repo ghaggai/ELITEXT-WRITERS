@@ -61,3 +61,26 @@ describe.skipIf(!DatabaseSync)("backup and restore",()=>{
  });
 
 });
+describe.skipIf(!DatabaseSync)("V14 shared offline sync queue",()=>{
+ it("captures initial and subsequent order-instruction changes in the durable local outbox",async()=>{
+  const {db,a}=mk();await runMigrations(a,save);
+  db.prepare("INSERT INTO clients(name,email) VALUES(?,?)").run("Instruction client","instructions@example.com");
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,instructions) VALUES(?,?,?,?,?,?)").run("ORD-SYNC-1",1,"Test order",1,"2026-12-10","Initial brief");
+  expect(cnt(db,"sync_shared_outbox")).toBe(1);
+  db.prepare("UPDATE orders SET instructions=? WHERE id=1").run("Updated brief");
+  const rows=db.prepare("SELECT entity_type,local_key,parent_local_key,operation,payload_json FROM sync_shared_outbox ORDER BY id").all();
+  expect(rows).toHaveLength(2);expect(rows[0].entity_type).toBe("order_instruction");expect(rows[0].local_key).toBe("1");
+  expect(JSON.parse(rows[1].payload_json).instructions).toBe("Updated brief");
+ });
+ it("restores shared sync state without generating duplicate upload events",async()=>{
+  const {db,a}=mk();await runMigrations(a,save);
+  db.prepare("INSERT INTO clients(name,email) VALUES(?,?)").run("Instruction client","restore-instructions@example.com");
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,instructions) VALUES(?,?,?,?,?,?)").run("ORD-SYNC-2",1,"Test order",1,"2026-12-10","Brief");
+  const backup=await dumpAll(a),queued=cnt(db,"sync_shared_outbox");
+  expect(queued).toBe(1);
+  await restoreAll(a,backup);
+  expect(cnt(db,"sync_shared_outbox")).toBe(queued);
+  expect(cnt(db,"sync_shared_record_map")).toBe(0);
+  expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name='trg_shared_sync_order_instructions'").get().n).toBe(1);
+ });
+});
