@@ -3018,6 +3018,8 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
      map=await sharedDomainMap("writer_earning",key);
     }
     if(!remote)throw new Error("Mapped writer earning is missing from cloud.");
+    if(local.status==="Paid"&&remote.status!=="Paid"&&!canEarningPay){await sharedDomainConflict("writer_earning",key,"Local payment status changed without writer payment permission.");continue;}
+    if(["Approved","Rejected"].includes(local.status)&&remote.status!==local.status&&!canEarningApprove&&!canEarningManage){await sharedDomainConflict("writer_earning",key,"Local approval status changed without approval permission.");continue;}
     // First reconcile the monetary basis. An approval cannot be replayed against stale amounts.
     const amountMatches=Number(remote.pages)===value.pages&&Number(remote.rate_cents)===value.rate_cents&&Number(remote.gross_cents)===value.gross_cents&&Number(remote.bonus_cents||0)===value.bonus_cents&&Number(remote.wht_cents||0)===value.wht_cents&&Number(remote.required_levels)===value.required_levels;
     if(!amountMatches){
