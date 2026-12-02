@@ -1260,7 +1260,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   const replaced=await api("/rest/v1/rpc/elitext_replace_draft_invoice_lines",{method:"POST",body:JSON.stringify({p_organization_id:org,p_invoice_id:map.cloud_id,p_expected_version:Number(remoteInvoice.version),p_invoice:payload.invoice,p_lines:payload.lines})},token) as any;
   if(!replaced||String(replaced.id)!==String(map.cloud_id)||!Number.isSafeInteger(Number(replaced.version)))throw new Error("The server-side draft invoice replacement did not return a valid confirmation.");
   const confirmed=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
-  const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
+  const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
   if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="Draft"||!Array.isArray(lines)||lines.length!==payload.lines.length)throw new Error("The replaced draft invoice could not be confirmed with its complete line set.");
   const r=confirmed[0],verified=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:lines.map(invoiceLineValue)});
   const hash=await invoiceHash(payload);
@@ -1278,6 +1278,9 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   if(!client.length)throw new Error("Synchronise the invoice client before applying its cloud draft edits.");
   const clientRows=await q("SELECT * FROM clients WHERE id=?",[Number(client[0].local_id)]);
   if(!clientRows.length)throw new Error("The mapped invoice client no longer exists locally.");
+  const payloadLines=remoteLines.map(invoiceLineValue);
+  const verifiedRemoteHash=await invoiceHash({invoice:{invoice_number:remoteInvoice.invoice_number,client_id:remoteInvoice.client_id,issue_date:remoteInvoice.issue_date,due_date:remoteInvoice.due_date,currency:remoteInvoice.currency,description:remoteInvoice.description,notes:remoteInvoice.notes||null},lines:payloadLines});
+  if(verifiedRemoteHash!==remoteHash)throw new Error("The cloud draft changed while it was being prepared for download.");
   const oldLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[localInvoiceId]);
   const snap=JSON.stringify({name:clientRows[0].name||"",email:clientRows[0].email||"",phone:clientRows[0].phone||"",currency:String(remoteInvoice.currency),ccy:String(remoteInvoice.currency)});
   await xs("BEGIN IMMEDIATE");
@@ -1294,7 +1297,6 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
       [localInvoiceId,line.description,null,qty,"unit",rate,gross>0?discount/gross*100:0,Number(line.line_total_cents||Math.round(gross-discount+Math.round((gross-discount)*Number(line.tax_rate)/100)))/100]);
      const inserted=await q("SELECT last_insert_rowid() AS id");localIds.push(Number(inserted[0]?.id));
     }
-    const payloadLines=remoteLines.map(invoiceLineValue);
     await saveInvoiceLineMaps(localInvoiceId,localIds,remoteLines,payloadLines);
    });
    await xs("COMMIT");
