@@ -1554,19 +1554,35 @@ if(canEditInvoices){
  }
  }
  if(canViewInvoices){
-const remoteCredits=await apiPaged("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
+const remoteCredits=await apiPaged("/rest/v1/elitext_finance_credit_notes?select=id,version,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteCredits))throw new Error("The cloud credit note list is invalid.");
  for(const remote of remoteCredits){
-  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='credit_note' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='credit_note' AND cloud_id=?",[org,device,remote.id]);
   const invoice=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.invoice_id]);if(!invoice.length)continue;
   const lines=await apiPaged("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",limit,token) as any[];
   if(!Array.isArray(lines))throw new Error("Cloud credit note lines are invalid.");
-  const status=remote.status==="Draft"?"draft":remote.status==="Void"?"void":"issued";
+  const normalized=lines.map((line:any,i:number)=>({line_no:Number(line.line_no||i+1),description:String(line.description),quantity:Number(line.quantity),unit_price_cents:Number(line.unit_price_cents),discount_cents:Number(line.discount_cents),tax_rate:Number(line.tax_rate)}));
+  const remoteValue={invoice_id:String(remote.invoice_id),credit_number:String(remote.credit_number),issue_date:String(remote.issue_date),reason:String(remote.reason),currency:String(remote.currency),lines:normalized};
+  const remoteHash=await sharedDomainFingerprint(remoteValue),status=remote.status==="Draft"?"draft":remote.status==="Void"?"void":"issued";
+  if(found.length){
+   const localId=String(found[0].local_key),map=await sharedDomainMap("credit_note",localId),local=await q("SELECT * FROM credit_notes WHERE id=?",[Number(localId)]);
+   if(!map||!local.length||map.sync_state==="conflict")continue;
+   const invoiceTax=await q("SELECT tax_rate FROM invoices WHERE id=?",[Number(local[0].invoice_id)]);
+   const localLines=await q("SELECT * FROM credit_note_items WHERE credit_note_id=? ORDER BY line_no,id",[Number(localId)]);
+   const localValue={invoice_id:String(remote.invoice_id),credit_number:String(local[0].number),issue_date:String(local[0].issue_date),reason:String(local[0].reason),currency:String(local[0].ccy),lines:localLines.map((line:any,i:number)=>({line_no:Number(line.line_no||i+1),description:String(line.description),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(invoiceTax[0]?.tax_rate||0)}))};
+   const localHash=await sharedDomainFingerprint(localValue);
+   if(remoteHash!==map.last_synced_fingerprint||localHash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("credit_note",localId,"The credit note content changed locally or in the cloud after synchronisation. The immutable document was preserved for manual review.");result.conflicts++;continue;
+   }
+   if(String(local[0].status)!==status)await sharedApplyLocal(()=>xs("UPDATE credit_notes SET status=? WHERE id=?",[status,Number(localId)]));
+   await saveSharedDomainMap("credit_note",localId,String(remote.id),Number(remote.version||1),remoteHash);
+   continue;
+  }
   await sharedApplyLocal(async()=>{
    await xs("INSERT INTO credit_notes(number,invoice_id,issue_date,reason,ccy,subtotal,tax,total,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",[remote.credit_number,Number(invoice[0].local_key),remote.issue_date,remote.reason,remote.currency,Number(remote.subtotal_cents)/100,Number(remote.tax_cents)/100,Number(remote.total_cents)/100,status,remote.created_at]);
    const local=await q("SELECT last_insert_rowid() AS id"),localId=String(local[0]?.id||"");if(!localId)throw new Error("Downloaded credit note could not be mapped locally.");
-   for(const line of lines){await xs("INSERT INTO credit_note_items(credit_note_id,line_no,description,qty,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?)",[Number(localId),line.line_no,line.description,Number(line.quantity),Number(line.unit_price_cents)/100,Number(line.discount_cents)/(Number(line.quantity)*Number(line.unit_price_cents)||1)*100,Number(line.line_total_cents)/100]);const ll=await q("SELECT last_insert_rowid() AS id");await saveSharedDomainMap("credit_note_line",String(ll[0].id),String(line.id),1,await sharedDomainFingerprint(line));}
-   await saveSharedDomainMap("credit_note",localId,String(remote.id),1,await sharedDomainFingerprint({invoice:remote.invoice_id,number:remote.credit_number,total_cents:Number(remote.total_cents),status:remote.status}));
+   for(let i=0;i<lines.length;i++){const line=lines[i];await xs("INSERT INTO credit_note_items(credit_note_id,line_no,description,qty,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?)",[Number(localId),line.line_no,line.description,Number(line.quantity),Number(line.unit_price_cents)/100,Number(line.discount_cents)/(Number(line.quantity)*Number(line.unit_price_cents)||1)*100,Number(line.line_total_cents)/100]);const ll=await q("SELECT last_insert_rowid() AS id");await saveSharedDomainMap("credit_note_line",String(ll[0].id),String(line.id),1,await sharedDomainFingerprint(normalized[i]));}
+   await saveSharedDomainMap("credit_note",localId,String(remote.id),Number(remote.version||1),remoteHash);
   });
  }
  }
