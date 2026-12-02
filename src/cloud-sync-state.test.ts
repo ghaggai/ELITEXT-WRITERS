@@ -541,3 +541,18 @@ describe("V14 finance read isolation during desktop sync",()=>{
   expect(cloud).toContain('canViewExpenses=(canManage&&(allowed("expenses.view")');
  });
 });
+
+describe("V14 mapped bank reconciliation refresh",()=>{
+ it("pulls cloud matching and completion changes into an existing mapped desktop reconciliation",()=>{
+  const start=cloud.indexOf("async function syncBankReconciliations");
+  const end=cloud.indexOf("async function syncPayrollRuns",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(found.length)");
+  expect(adapter).toContain("localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint");
+  expect(adapter).toContain("UPDATE statement_lines SET date=?,description=?,ref=?,amount_cents=?,ledger_line_id=?,status=?");
+  expect(adapter).toContain("UPDATE reconciliations SET statement_cents=?,status=?,done_at=?");
+ });
+ it("preserves simultaneous local and cloud bank statement changes as conflicts",()=>{
+  expect(cloud).toContain("The cloud statement or matching status changed while this desktop also has local reconciliation changes");
+ });
+});
