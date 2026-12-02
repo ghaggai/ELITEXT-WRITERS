@@ -1,4 +1,6 @@
-import React,{useEffect,useState} from "react";\nimport DashboardWorkspace from "./DashboardWorkspace";\nimport {WEB_SECTIONS,visibleWebGroups,type WebSection} from "./navigation";
+import React,{useEffect,useState} from "react";
+import DashboardWorkspace from "./DashboardWorkspace";
+import {WEB_SECTIONS,visibleWebGroups,type WebSection} from "./navigation";
 import {webRows,webSignIn,webSignOut,webOrganizationSummary,webTouchDevice,webDeviceRows,webMyPermissions,type WebSession} from "./cloud";
 import {clearWebSession,requestWebPasswordReset,restoreWebSession,saveWebSession} from "./session-store";
 import Campaigns from "./Campaigns";
@@ -12,21 +14,8 @@ import AccountingWorkspace from "./AccountingWorkspace";
 import PayrollWorkspace from "./PayrollWorkspace";
 import "./style.css";
 
-type Section="clients"|"services"|"leads"|"orders"|"campaigns"|"consent"|"onboarding"|"team"|"finance"|"people"|"accounting"|"payroll";
-const sections:{id:Section;label:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders"}[]=[
- {id:"clients",label:"Clients",table:"elitext_clients"},
- {id:"services",label:"Services",table:"elitext_services"},
- {id:"leads",label:"Leads",table:"elitext_leads"},
- {id:"orders",label:"Orders",table:"elitext_orders"},
- {id:"campaigns",label:"Campaigns"},
- {id:"consent",label:"Consent"},
- {id:"onboarding",label:"Onboarding"},
- {id:"team",label:"Team access"},
- {id:"finance",label:"Finance"},
- {id:"people",label:"People & HR"},
- {id:"accounting",label:"Accounting"},
- {id:"payroll",label:"Payroll"}
-];
+type Section=WebSection;
+const sections=WEB_SECTIONS;
 export default function WebApp(){
  const [session,setSession]=useState<WebSession|null>(null);
  const [restoring,setRestoring]=useState(true);
@@ -71,6 +60,8 @@ export default function WebApp(){
  async function logout(){if(session)await webSignOut(session);clearWebSession();setSession(null);setRecords({dashboard:[],clients:[],services:[],leads:[],orders:[],campaigns:[],consent:[],onboarding:[],team:[],finance:[],people:[],accounting:[],payroll:[]});setPermissions([]);setNotice("");setError("");}
  if(restoring)return <main className="login-wrap"><section className="login-card"><div className="brand-mark">E</div><p className="eyebrow">ELITEXT WRITERS MANAGER</p><h1>Restoring your session</h1><p className="muted">Checking your secure cloud session…</p></section></main>;
  if(!session)return <main className="login-wrap"><section className="login-card"><div className="brand-mark">E</div><p className="eyebrow">ELITEXT WRITERS MANAGER</p><h1>Sign in to your workspace</h1><p className="muted">Access your organisation's cloud workspace from a browser.</p><form onSubmit={login}><label>Email address<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label><button disabled={loading}>{loading?"Connecting…":"Sign in"}</button><button type="button" className="recovery-action" disabled={loading} onClick={recoverPassword}>Forgot password?</button></form>{error&&<p className="error">{error}</p>}{notice&&<p className="notice">{notice}</p>}<p className="footnote">Owners and administrators have management access. Staff accounts receive only the browser modules and capabilities explicitly granted by an owner or administrator.</p></section></main>;
- const visibleGroups=visibleWebGroups(session,permissions);\n const visibleSections=visibleGroups.flatMap(g=>g.items);\n const current=sections.find(x=>x.id===active)!;const rows=records[active];
+ const visibleGroups=visibleWebGroups(session,permissions);
+ 
+ const current=sections.find(x=>x.id===active)!;const rows=records[active];
  return <div className="web-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark small">E</span><div><b>Elitext</b><small>Writers Manager</small></div></div><div className="org-label">{organizationName.toUpperCase()}</div><nav>{visibleGroups.map(g=><div className="nav-group" key={g.id}><div className="nav-group-label">{g.label}</div>{g.items.map(s=><button key={s.id} className={active===s.id?"selected":""} onClick={()=>setActive(s.id)}>{s.label}</button>)}</div>)}</nav><div className="sidebar-bottom"><span>{session.user.email}</span><small className="device-presence">{deviceStatus}</small><button className="signout" onClick={logout}>Sign out</button></div></aside><main className="content"><header><div><p className="eyebrow">OVERVIEW</p><h1>{current.label}</h1><p className="muted">{organizationName} · {session.role}</p></div>{active!=="leads"&&active!=="orders"&&active!=="clients"&&active!=="services"&&active!=="campaigns"&&active!=="consent"&&active!=="onboarding"&&active!=="team"&&active!=="finance"&&active!=="people"&&active!=="accounting"&&active!=="payroll"&&<button className="refresh" onClick={()=>refresh()} disabled={loading}>{loading?"Loading…":"Refresh"}</button>}</header>{error&&<div className="alert">{error}</div>}{notice&&<p className="notice">{notice}</p>}{active==="dashboard"?<DashboardWorkspace session={session} onNavigate={setActive}/>:active==="team"?<TeamAccess session={session}/>:active==="finance"?<AdminWorkspace session={session} area="finance"/>:active==="people"?<AdminWorkspace session={session} area="people"/>:active==="accounting"?<AccountingWorkspace session={session}/>:active==="payroll"?<PayrollWorkspace session={session}/>:active==="campaigns"?<Campaigns session={session}/>:active==="consent"?<Consent session={session}/>:active==="onboarding"?<OnboardingManager session={session}/>:active==="leads"||active==="orders"?<React.Fragment key={active}><SalesWorkspace session={session} section={active}/></React.Fragment>:active==="clients"||active==="services"?<React.Fragment key={active}><MasterDataWorkspace session={session} section={active}/></React.Fragment>:<section className="data-card"><div className="data-head"><div><b>{current.label}</b><small>{rows.length} records loaded</small></div><span className="live-dot">Cloud connected</span></div>{loading?<p className="empty">Loading records…</p>:rows.length===0?<p className="empty">Nothing to display yet.</p>:<div className="table-wrap"><table><thead><tr>{Object.keys(rows[0]).filter(k=>k!=="id").map(k=><th key={k}>{k.replaceAll("_"," ")}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={r.id||i}>{Object.entries(r).filter(([k])=>k!=="id").map(([k,v])=><td key={k}>{v==null?"—":String(v)}</td>)}</tr>)}</tbody></table></div>}</section>}{active==="clients"||active==="services"?<p className="footnote">Basic client contacts and service catalogue fields are editable here. Billing details and service/custom rates remain desktop-only.</p>:active==="leads"||active==="orders"?<p className="footnote">Leads and safe order headers can be edited here with optimistic version checks. Orders also support audited assignment and production stages. Internal instructions, writer compensation and payroll remain excluded from the browser.</p>:active==="team"||active==="finance"||active==="people"||active==="accounting"||active==="payroll"?null:<p className="footnote">{session.role==="staff"?"Staff web access is limited to capabilities granted by an administrator.":"Finance and HR records are available only through separately permission-gated workspaces."}</p>}</main></div>;
 }
