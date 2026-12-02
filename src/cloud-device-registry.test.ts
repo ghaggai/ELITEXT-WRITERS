@@ -112,7 +112,8 @@ describe("V14.0 shared desktop and browser identity",()=>{
   const master=fs.readFileSync(new URL("./web/MasterDataWorkspace.tsx",import.meta.url),"utf8");
   const sales=fs.readFileSync(new URL("./web/SalesWorkspace.tsx",import.meta.url),"utf8");
   expect(web).toContain('["owner","admin","staff"]');
-  expect(webApp).toContain("visibleWebGroups(session,permissions)");\n  expect(webApp).toContain("WEB_SECTIONS");
+  expect(webApp).toContain("visibleWebGroups(session,permissions)");
+  expect(webApp).toContain("WEB_SECTIONS");
   expect(master).toContain('const canManage=["owner","admin"].includes(session.role)');
   expect(sales).toContain('const canManage=["owner","admin"].includes(session.role)');
  });
@@ -126,7 +127,9 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(teamWorkflow).toContain("public.elitext_is_org_admin(organization_id)");
   expect(teamWorkflow).toContain("p_expected_version is null");
   expect(teamWorkflow).toContain("The order is already at this production stage");
-  expect(teamWorkflow).not.toMatch(/\nas \$(?:\r?\n)/);
+  expect(teamWorkflow).not.toMatch(/
+as \$(?:\r?
+)/);
   expect(teamWorkflow).toContain("granted_by=auth.uid()");
   expect(teamWorkflow).toContain("revoke all on public.elitext_member_permissions from anon,authenticated");
  });
