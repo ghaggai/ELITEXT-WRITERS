@@ -32,8 +32,10 @@ describe("V14 desktop shared-record offline sync foundation",()=>{
   expect(migrations).toContain("sync_state IN('pending','synced','conflict')");
  });
  it("queues local domain snapshots in SQLite transactions rather than relying on UI callbacks",()=>{
-  for(const table of ["suppliers","expenses","employees","employee_comp","leave_requests","invoices","invoice_items","payments","accounts","exchange_rates","journal_entries","journal_lines","payroll_params","payroll_runs","payslips","order_instructions"])
-   expect(migrations).toContain("trg_shared_sync_"+table);
+  for(const table of ["suppliers","expenses","employees","employee_comp","leave_requests","invoices","invoice_items","payments","accounts","exchange_rates","journal_entries","journal_lines","payroll_runs","payslips"])
+   expect(migrations).toContain("sharedSyncTrigger('"+table+"'");
+  expect(migrations).toContain("trg_shared_sync_payroll_params");
+  expect(migrations).toContain("trg_shared_sync_order_instructions");
   expect(migrations).toContain("sync_shared_outbox");
   expect(migrations).toContain("json_object(");
  });
