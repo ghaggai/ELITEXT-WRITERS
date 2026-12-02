@@ -978,6 +978,7 @@ async function syncSharedDesktopRecordsUnlocked(limit=100):Promise<SharedDesktop
  await runAdapter("bank_reconciliation",()=>syncBankReconciliations(token,limit,result));
  await runAdapter("payroll_parameter",()=>syncPayrollParameters(token,limit,result));
  await runAdapter("payroll_run",()=>syncPayrollRuns(token,limit,result));
+ await runAdapter("production_tasks",()=>syncProductionTaskRecords(token,limit,result));
  if(adaptersSucceeded){
   const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token),canPayrollConfig=await cloudPermission("payroll.config",token),canPayrollApprove=await cloudPermission("payroll.approve",token),canPayrollApproveL1=await cloudPermission("payroll.approve_l1",token),canPayrollPay=await cloudPermission("payroll.pay",token),canSelfLeave=allowed("self.service")&&membership!.role==="employee";
   const ack=async(types:string[],permitted:boolean)=>{if(permitted)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type IN("+types.map(()=>"?").join(",")+") AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,...types,org,device]);};
@@ -2667,4 +2668,133 @@ export async function resolveSharedDesktopSyncConflict(localOrderId:number,choic
  await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state,last_error) VALUES(?,?, 'order_instruction',?,?,?,?, 'synced',NULL) ON CONFLICT(organization_id,device_id,entity_type,local_key) DO UPDATE SET cloud_id=excluded.cloud_id,base_remote_version=excluded.base_remote_version,last_synced_fingerprint=excluded.last_synced_fingerprint,sync_state='synced',last_error=NULL,updated_at=CURRENT_TIMESTAMP",
   [org,device,localKey,orderMap.cloud_id,Number(remote.version),await operationalFingerprint({instructions:String(remote.instructions||"")})]);
  await xs("UPDATE sync_shared_outbox SET status='synced',last_error=NULL,synced_at=CURRENT_TIMESTAMP,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=? AND status IN('pending','conflict','failed')",[org,device,localKey]);
+}
+
+
+/** Bidirectional V14 production master and task sync. All writes are version checked;
+ * unresolved divergent edits remain in the shared outbox as conflicts. */
+async function syncProductionTaskRecords(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!session||!membership)return;
+ const org=membership.organization_id,device=await cloudDeviceId();
+ const canWriterView=await cloudPermission("writers.view",token),canWriterManage=await cloudPermission("writers.manage",token);
+ const canTaskView=await cloudPermission("tasks.view_all",token)||allowed("tasks.manage");
+ const canTaskManage=await cloudPermission("tasks.manage",token);
+ if(!canWriterView&&!canWriterManage&&!canTaskView&&!canTaskManage)return;
+ const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
+ const localUserForCloud=async(id:string|null)=>{
+  if(!id)return null;
+  const profile=profiles.find((p:any)=>p.user_id===id);
+  if(!profile?.display_name)return null;
+  const users=await q("SELECT id,username,full_name FROM users WHERE active=1 AND lower(trim(full_name))=lower(trim(?))",[profile.display_name]);
+  return users.length===1?users[0]:null;
+ };
+ const cloudUserForLocal=async(username:string|null)=>{
+  if(!username)return null;
+  if(username===me()?.username)return session!.user.id;
+  const users=await q("SELECT full_name FROM users WHERE lower(username)=lower(?) AND active=1",[username]);
+  if(users.length!==1)return null;
+  const matches=profiles.filter((p:any)=>String(p.display_name||"").trim().toLowerCase()===String(users[0].full_name||"").trim().toLowerCase());
+  return matches.length===1?String(matches[0].user_id):null;
+ };
+ const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
+ const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
+ const fingerprint=(v:any)=>sharedDomainFingerprint(v);
+ if(canWriterView||canWriterManage){
+  const remoteRows=await apiPaged("/rest/v1/elitext_writers?select=id,user_id,full_name,email,phone,classification,status,notes,version,updated_at,deleted_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc,id.asc",limit,token) as any[];
+  if(!Array.isArray(remoteRows))throw new Error("Cloud writer list is invalid.");
+  if(canWriterManage&&allowed("writers.edit")){
+   const locals=await q("SELECT * FROM writers ORDER BY id LIMIT ?",[limit]);
+   for(const local of locals){
+    const key=String(local.id);
+    try{
+     if(!(await sharedDomainDue("writer",key)))continue;
+     const hash=await fingerprint({full_name:local.full_name,email:local.email||null,phone:local.phone||null,classification:local.classification,status:local.status,notes:local.notes||null});
+     let map=await sharedDomainMap("writer",key);
+     if(!map){
+      const remoteUser=await cloudUserForLocal(local.user_id?String((await q("SELECT username FROM users WHERE id=?",[local.user_id]))[0]?.username||""):null);
+      const created=await api("/rest/v1/elitext_writers",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,user_id:remoteUser,full_name:local.full_name,email:local.email||null,phone:local.phone||null,classification:local.classification,status:local.status==="Active"?"Active":"Inactive",notes:local.notes||null,updated_by:session.user.id})},token) as any[];
+      if(!Array.isArray(created)||created.length!==1)throw new Error("Cloud writer creation could not be confirmed.");
+      await saveSharedDomainMap("writer",key,String(created[0].id),Number(created[0].version),await fingerprint({full_name:created[0].full_name,email:created[0].email,phone:created[0].phone,classification:created[0].classification,status:created[0].status,notes:created[0].notes}));
+     }else{
+      const remote=remoteRows.find((r:any)=>r.id===map!.cloud_id);
+      if(!remote)throw new Error("Mapped cloud writer was removed; local record preserved.");
+      if(Number(remote.version)!==Number(map.base_remote_version)){
+       const localUnchanged=hash===map.last_synced_fingerprint;
+       if(!localUnchanged){await sharedDomainConflict("writer",key,"Writer profile changed on desktop and cloud. Neither version was overwritten.");continue;}
+       await sharedApplyLocal(()=>xs("UPDATE writers SET full_name=?,email=?,phone=?,classification=?,status=?,notes=? WHERE id=?",[remote.full_name,remote.email,remote.phone,remote.classification,remote.status,remote.notes,local.id]));
+       await saveSharedDomainMap("writer",key,String(remote.id),Number(remote.version),await fingerprint({full_name:remote.full_name,email:remote.email,phone:remote.phone,classification:remote.classification,status:remote.status,notes:remote.notes}));
+      }else if(hash!==map.last_synced_fingerprint){
+       const updated=await api("/rest/v1/elitext_writers?id=eq."+encodeURIComponent(map.cloud_id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({full_name:local.full_name,email:local.email||null,phone:local.phone||null,classification:local.classification,status:local.status==="Active"?"Active":"Inactive",notes:local.notes||null,updated_by:session.user.id})},token) as any[];
+       if(!Array.isArray(updated)||updated.length!==1)throw new Error("Writer changed during desktop upload.");
+       await saveSharedDomainMap("writer",key,String(updated[0].id),Number(updated[0].version),await fingerprint({full_name:updated[0].full_name,email:updated[0].email,phone:updated[0].phone,classification:updated[0].classification,status:updated[0].status,notes:updated[0].notes}));
+      }
+     }
+     await ack("writer",key);
+    }catch(error){fail("writer",key,error);await sharedDomainFailure("writer",key,error)}
+   }
+  }
+  if(canWriterView){
+   for(const remote of remoteRows){
+    try{
+     let map=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=?",[org,device,remote.id]);
+     if(map.length)continue;
+     const localUser=await localUserForCloud(remote.user_id);
+     const created=await sharedApplyLocal(()=>xs("INSERT INTO writers(user_id,full_name,email,phone,classification,status,notes) VALUES(?,?,?,?,?,?,?)",[localUser?.id??null,remote.full_name,remote.email,remote.phone,remote.classification,remote.status,remote.notes]));
+     const localId=Number((created as any).lastInsertId);
+     await saveSharedDomainMap("writer",String(localId),String(remote.id),Number(remote.version),await fingerprint({full_name:remote.full_name,email:remote.email,phone:remote.phone,classification:remote.classification,status:remote.status,notes:remote.notes}));
+    }catch(error){fail("writer",String(remote.id),error)}
+   }
+  }
+ }
+ if(canTaskView||canTaskManage){
+  const remoteTasks=await apiPaged("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,link_type,link_ref,done_at,version,updated_at,created_at,deleted_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc,id.asc",limit,token) as any[];
+  if(!Array.isArray(remoteTasks))throw new Error("Cloud task list is invalid.");
+  if(canTaskManage||allowed("tasks.manage")){
+   const locals=await q("SELECT * FROM tasks ORDER BY id LIMIT ?",[limit]);
+   for(const local of locals){
+    const key=String(local.id);
+    try{
+     if(!(await sharedDomainDue("task",key)))continue;
+     const assignee=await cloudUserForLocal(String(local.assignee||"")),creator=await cloudUserForLocal(String(local.created_by||""));
+     if(!assignee||!creator)throw new Error("Task assignee or creator could not be matched uniquely to an active cloud team member. Link the account before synchronising.");
+     const value={title:local.title,description:local.description||null,assignee_id:assignee,priority:local.priority,status:local.status,due_date:local.due_date||null,link_type:local.link_type||null,link_ref:local.link_ref||null,done_at:local.done_at||null};
+     const hash=await fingerprint(value),map=await sharedDomainMap("task",key);
+     if(!map){
+      const created=await api("/rest/v1/elitext_tasks",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,organization_id:org,created_by:creator,updated_by:session.user.id})},token) as any[];
+      if(!Array.isArray(created)||created.length!==1)throw new Error("Cloud task creation could not be confirmed.");
+      await saveSharedDomainMap("task",key,String(created[0].id),Number(created[0].version),await fingerprint({title:created[0].title,description:created[0].description,assignee_id:created[0].assignee_id,priority:created[0].priority,status:created[0].status,due_date:created[0].due_date,link_type:created[0].link_type,link_ref:created[0].link_ref,done_at:created[0].done_at}));
+     }else{
+      const remote=remoteTasks.find((r:any)=>r.id===map.cloud_id);
+      if(!remote)throw new Error("Mapped cloud task was removed; local task preserved.");
+      const remoteValue={title:remote.title,description:remote.description,assignee_id:remote.assignee_id,priority:remote.priority,status:remote.status,due_date:remote.due_date,link_type:remote.link_type,link_ref:remote.link_ref,done_at:remote.done_at};
+      if(Number(remote.version)!==Number(map.base_remote_version)){
+       if(hash!==map.last_synced_fingerprint){await sharedDomainConflict("task",key,"Task changed on desktop and cloud. Neither version was overwritten.");continue;}
+       const localAssignee=await localUserForCloud(remote.assignee_id),localCreator=await localUserForCloud(remote.created_by);
+       if(!localAssignee||!localCreator)throw new Error("Cloud task users do not have matching local accounts.");
+       await sharedApplyLocal(()=>xs("UPDATE tasks SET title=?,description=?,assignee=?,created_by=?,priority=?,status=?,due_date=?,link_type=?,link_ref=?,done_at=? WHERE id=?",[remote.title,remote.description,localAssignee.username,localCreator.username,remote.priority,remote.status,remote.due_date,remote.link_type,remote.link_ref,remote.done_at,local.id]));
+       await saveSharedDomainMap("task",key,String(remote.id),Number(remote.version),await fingerprint(remoteValue));
+      }else if(hash!==map.last_synced_fingerprint){
+       const updated=await api("/rest/v1/elitext_tasks?id=eq."+encodeURIComponent(map.cloud_id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,updated_by:session.user.id})},token) as any[];
+       if(!Array.isArray(updated)||updated.length!==1)throw new Error("Task changed during desktop upload.");
+       await saveSharedDomainMap("task",key,String(updated[0].id),Number(updated[0].version),await fingerprint({title:updated[0].title,description:updated[0].description,assignee_id:updated[0].assignee_id,priority:updated[0].priority,status:updated[0].status,due_date:updated[0].due_date,link_type:updated[0].link_type,link_ref:updated[0].link_ref,done_at:updated[0].done_at}));
+      }
+     }
+     await ack("task",key);
+    }catch(error){fail("task",key,error);await sharedDomainFailure("task",key,error)}
+   }
+  }
+  if(canTaskView){
+   for(const remote of remoteTasks){
+    try{
+     const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='task' AND cloud_id=?",[org,device,remote.id]);
+     if(existing.length)continue;
+     const assignee=await localUserForCloud(remote.assignee_id),creator=await localUserForCloud(remote.created_by);
+     if(!assignee||!creator)continue;
+     const created=await sharedApplyLocal(()=>xs("INSERT INTO tasks(title,description,assignee,created_by,priority,status,due_date,link_type,link_ref,done_at) VALUES(?,?,?,?,?,?,?,?,?,?)",[remote.title,remote.description,assignee.username,creator.username,remote.priority,remote.status,remote.due_date,remote.link_type,remote.link_ref,remote.done_at]));
+     const localId=Number((created as any).lastInsertId);
+     await saveSharedDomainMap("task",String(localId),String(remote.id),Number(remote.version),await fingerprint({title:remote.title,description:remote.description,assignee_id:remote.assignee_id,priority:remote.priority,status:remote.status,due_date:remote.due_date,link_type:remote.link_type,link_ref:remote.link_ref,done_at:remote.done_at}));
+    }catch(error){fail("task",String(remote.id),error)}
+   }
+  }
+ }
 }
