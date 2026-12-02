@@ -3028,7 +3028,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
       const localHash=await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:Number(local[0].rate_cents),currency:"KES",effective_from:remote.effective_from,effective_to:remote.effective_to});
       const remoteHash=await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:remote.rate_cents,currency:remote.currency,effective_from:remote.effective_from,effective_to:remote.effective_to});
       const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='writer_rate' AND local_key=? AND status='pending' LIMIT ?",[org,device,localKey,1]);
-      if(!pending.length&&localHash===map.last_synced_fingerprint){await sharedApplyLocal(()=>xs("UPDATE writer_rates SET rate_cents=? WHERE writer_id=? AND service_id=?",[remote.rate_cents,writerId,serviceId]));await saveSharedDomainMap("writer_rate",localKey,String(remote.id),Number(remote.version),remoteHash);}
+      if(!pending.length){await sharedApplyLocal(()=>xs("UPDATE writer_rates SET rate_cents=? WHERE writer_id=? AND service_id=?",[remote.rate_cents,writerId,serviceId]));await saveSharedDomainMap("writer_rate",localKey,String(remote.id),Number(remote.version),remoteHash);}
       else if(remoteHash!==map.last_synced_fingerprint)await sharedDomainConflict("writer_rate",localKey,"Writer rate changed on desktop and cloud. Neither version was overwritten.");
      }
      continue;
