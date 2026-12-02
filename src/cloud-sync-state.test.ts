@@ -164,3 +164,20 @@ describe("V14 immutable accounting journal sync",()=>{
   expect(cloud).toContain("UPDATE journal_entries SET status='posted'");
  });
 });
+
+describe("V14 statutory payroll parameter sync",()=>{
+ it("syncs effective-dated parameter sets under payroll.config and payroll.prepare",()=>{
+  expect(cloud).toContain("syncPayrollParameters");
+  expect(cloud).toContain('cloudPermission("payroll.config"');
+  expect(cloud).toContain('cloudPermission("payroll.prepare"');
+  expect(cloud).toContain("elitext_payroll_parameters");
+ });
+ it("uses remote version checks and refuses to overwrite independently changed statutory rates",()=>{
+  const start=cloud.indexOf("async function syncPayrollParameters");
+  const end=cloud.indexOf("async function syncAccountingJournals",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("version=eq.");
+  expect(adapter).toContain("sharedDomainConflict");
+  expect(adapter).toContain("effective_from");
+ });
+});
