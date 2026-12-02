@@ -181,3 +181,21 @@ describe("V14 statutory payroll parameter sync",()=>{
   expect(adapter).toContain("effective_from");
  });
 });
+
+describe("V14 bank reconciliation sync",()=>{
+ it("syncs bank statements against mapped bank accounts and posted journal lines",()=>{
+  expect(cloud).toContain("syncBankReconciliations");
+  expect(cloud).toContain("elitext_accounting_bank_reconciliations");
+  expect(cloud).toContain("elitext_accounting_bank_statement_lines");
+  expect(cloud).toContain("elitext_match_bank_statement_line");
+  expect(cloud).toContain("elitext_complete_bank_reconciliation");
+ });
+ it("requires journal-line mappings and server completion before marking a reconciliation complete",()=>{
+  const start=cloud.indexOf("async function syncBankReconciliations");
+  const end=cloud.indexOf("async function syncPayrollParameters",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("Synchronise the matching posted journal");
+  expect(adapter).toContain("payload.lines.some((line:any)=>line.status!==\"Matched\")");
+  expect(adapter).toContain("server did not confirm reconciliation completion");
+ });
+});
