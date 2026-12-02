@@ -38,7 +38,7 @@ describe("V3.11 browser sales workspace",()=>{
   expect(schema).not.toContain("writer_rate");
  });
  it("connects the browser editor and desktop cloud conflict resolution",()=>{
-  expect(app).toContain('<SalesWorkspace session={session} section={active==="leads"?"leads":"orders"}/>');
+  expect(app).toContain('<SalesWorkspace key={active} session={session} section={active==="leads"?"leads":"orders"}/>');
   expect(desktop).toContain("syncSalesEntity");
   expect(desktop).toContain("resolveCloudSyncConflict");
   expect(conflictUi).toContain("CloudSyncConflicts");
