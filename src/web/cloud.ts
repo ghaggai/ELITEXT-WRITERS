@@ -337,9 +337,9 @@ const adminFields:Record<AdminTable,string>={
  elitext_finance_suppliers:"id,name,email,phone,address,notes,active,created_at,updated_at",
  elitext_finance_invoices:"id,invoice_number,client_id,issue_date,due_date,currency,description,quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents,status,notes,version,created_at,updated_at",
  elitext_finance_payments:"id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at",
- elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,created_at,updated_at",
+ elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,version,created_at,updated_at",
  elitext_hr_employees:"id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at,updated_at",
- elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,created_at,updated_at"
+ elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,version,created_at,updated_at"
 };
 export async function webAdminRows(session:WebSession,table:AdminTable){
  const token=await webToken(session);
@@ -359,7 +359,7 @@ export async function webAdminCreate(session:WebSession,table:AdminTable,input:a
 }
 export async function webAdminUpdate(session:WebSession,table:AdminTable,id:string,input:any,expectedVersion?:number){
  const token=await webToken(session);
- const payload={...input,...(table==="elitext_finance_invoices"?{updated_by:session.user.id}:{}),...(table==="elitext_hr_employees"?{updated_by:session.user.id}:{})};
+ const payload={...input,...(["elitext_finance_invoices","elitext_finance_expenses","elitext_hr_employees","elitext_hr_leave_requests"].includes(table)?{updated_by:session.user.id}:{})};
  const versionFilter=expectedVersion===undefined?"":"&version=eq."+encodeURIComponent(String(expectedVersion));
  const rows=await request("/rest/v1/"+table+"?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+versionFilter,{
   method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)
