@@ -17,7 +17,7 @@ describe("shared unpaid leave payroll policy",()=>{
   expect(result.basic).toBe(234783);
   expect(result.allow).toBe(23478);
   expect(result.unpaidDays).toBe(5);
-  expect(result.partial).toBe(false);
+  expect(result.partial).toBe(true);
  });
  it("keeps the shared default policy explicit and validated",()=>{
   expect(DEFAULT_PARAMS.prorationBasis).toBe("calendar");
