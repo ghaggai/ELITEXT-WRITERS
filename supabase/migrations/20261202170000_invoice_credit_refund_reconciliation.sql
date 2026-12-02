@@ -147,15 +147,16 @@ begin
  select coalesce(sum(total_cents),0) into v_credited from public.elitext_finance_credit_notes where organization_id=p_organization_id and invoice_id=p_invoice_id and status='Issued';
  if v_total<=0 or v_credited+v_total>v_invoice.total_cents then raise exception 'Credit note exceeds the remaining invoice value';end if;
  insert into public.elitext_finance_credit_notes(organization_id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_by,updated_by)
- values(p_organization_id,p_invoice_id,trim(p_credit_number),p_issue_date,trim(p_reason),v_invoice.currency,v_sub,v_tax,v_total,'Issued',auth.uid(),auth.uid()) returning id into v_id;
+ values(p_organization_id,p_invoice_id,trim(p_credit_number),p_issue_date,trim(p_reason),v_invoice.currency,v_sub,v_tax,v_total,'Draft',auth.uid(),auth.uid()) returning id into v_id;
  v_no:=0;
  for v_line in select value from jsonb_array_elements(p_lines) loop
   v_no:=v_no+1;v_q:=(v_line->>'quantity')::numeric;v_price:=(v_line->>'unit_price_cents')::bigint;v_disc:=coalesce((v_line->>'discount_cents')::bigint,0);v_taxrate:=coalesce((v_line->>'tax_rate')::numeric,0);v_gross:=round(v_q*v_price)::bigint-v_disc;
   insert into public.elitext_finance_credit_note_lines(organization_id,credit_note_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_by)
   values(p_organization_id,v_id,v_no,trim(v_line->>'description'),v_q,v_price,v_disc,v_taxrate,v_gross,round(v_gross*v_taxrate/100)::bigint,v_gross+round(v_gross*v_taxrate/100)::bigint,auth.uid());
  end loop;
+ update public.elitext_finance_credit_notes set status='Issued',updated_by=auth.uid(),updated_at=now(),version=version+1 where organization_id=p_organization_id and id=v_id;
  return v_id;
-end $$;
+end $;
 revoke all on function public.elitext_issue_credit_note(uuid,uuid,text,date,text,jsonb) from public,anon;
 grant execute on function public.elitext_issue_credit_note(uuid,uuid,text,date,text,jsonb) to authenticated;
 
@@ -199,7 +200,7 @@ create table if not exists public.elitext_accounting_bank_statement_lines (
  status text not null default 'Unmatched' check(status in ('Unmatched','Matched','Excluded')),created_by uuid not null references auth.users(id),created_at timestamptz not null default now(),
  unique(organization_id,id),
  foreign key(organization_id,reconciliation_id) references public.elitext_accounting_bank_reconciliations(organization_id,id) on delete restrict,
- foreign key(organization_id,matched_journal_line_id) references public.elitext_accounting_journal_lines(organization_id,id) on delete restrict
+ foreign key(matched_journal_line_id) references public.elitext_accounting_journal_lines(id) on delete restrict
 );
 create unique index if not exists ix_elitext_bank_matched_line on public.elitext_accounting_bank_statement_lines(organization_id,matched_journal_line_id) where matched_journal_line_id is not null;
 create index if not exists ix_elitext_bank_recon_lines on public.elitext_accounting_bank_statement_lines(organization_id,reconciliation_id,statement_date);
@@ -226,7 +227,7 @@ begin
  if v_recon.id is null or v_line.id is null or v_jl.id is null then raise exception 'Reconciliation, statement line or journal line not found';end if;
  select * into v_j from public.elitext_accounting_journals where organization_id=p_organization_id and id=v_jl.journal_id and status='posted';
  select * into v_account from public.elitext_accounting_accounts where organization_id=p_organization_id and id=v_recon.account_id;
- if v_j.id is null or v_jl.account_id<>v_recon.account_id or v_jl.currency<>v_recon.currency or v_account.is_cash is not true then raise exception 'Journal line does not belong to the selected cash or bank account';end if;
+ if v_j.id is null or v_jl.account_id<>v_recon.account_id or v_jl.currency<>v_recon.currency or v_account.is_cash is not true or (v_account.currency is not null and v_account.currency<>v_recon.currency) then raise exception 'Journal line does not belong to the selected cash or bank account';end if;
  if (v_line.amount_cents>0 and v_jl.debit_original_cents<>v_line.amount_cents) or (v_line.amount_cents<0 and v_jl.credit_original_cents<>abs(v_line.amount_cents)) then raise exception 'Statement amount does not match the journal line';end if;
  update public.elitext_accounting_bank_statement_lines set status='Matched',matched_journal_line_id=p_journal_line_id where organization_id=p_organization_id and id=p_statement_line_id;
 end $$;
@@ -240,7 +241,7 @@ begin
  if not public.elitext_has_permission(p_organization_id,'accounting.manage') then raise exception 'Permission denied: accounting.manage' using errcode='42501';end if;
  select * into v from public.elitext_accounting_bank_reconciliations where organization_id=p_organization_id and id=p_reconciliation_id and status='Draft' for update;
  if not found then raise exception 'Draft reconciliation not found';end if;
- select count(*),coalesce(sum(amount_cents),0) into v_count,v_statement from public.elitext_accounting_bank_statement_lines where organization_id=p_organization_id and reconciliation_id=p_reconciliation_id and status<>'Matched';
+ select count(*) filter(where status<>'Matched'),coalesce(sum(amount_cents),0) into v_count,v_statement from public.elitext_accounting_bank_statement_lines where organization_id=p_organization_id and reconciliation_id=p_reconciliation_id;
  if v_count>0 then raise exception 'Every bank statement line must be matched before completing reconciliation';end if;
  if v.opening_balance_cents+v_statement<>v.closing_balance_cents then raise exception 'Statement opening balance plus transactions does not equal closing balance';end if;
  select coalesce(sum(case when l.currency=v.currency then l.debit_original_cents-l.credit_original_cents else 0 end),0)
