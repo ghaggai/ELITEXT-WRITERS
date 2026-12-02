@@ -28,7 +28,7 @@ export default function WebApp(){
  const [active,setActive]=useState<Section>("dashboard");
  useEffect(()=>{const handler=(event:Event)=>{const id=(event as CustomEvent<string>).detail;if(sections.some(x=>x.id===id))setActive(id as Section)};window.addEventListener("elitext:navigate",handler);return()=>window.removeEventListener("elitext:navigate",handler)},[]);
  const [collapsedGroups,setCollapsedGroups]=useState<string[]>(()=>{try{const saved=JSON.parse(localStorage.getItem("elitext.web.nav.collapsed.v1")||"[]");return Array.isArray(saved)?saved.filter(x=>typeof x==="string"):[]}catch{return []}});
- const [records,setRecords]=useState<Record<Section,any[]>>({dashboard:[],clients:[],services:[],leads:[],orders:[],campaigns:[],consent:[],onboarding:[],team:[],users:[],journey:[],production:[],writers:[],"writer-earnings":[],tasks:[],finance:[],invoices:[],payments:[],credit-notes:[],refunds:[],expenses:[],suppliers:[],people:[],attendance:[],accounting:[],payroll:[],billing-reports:[]});
+ const [records,setRecords]=useState<Record<Section,any[]>>({dashboard:[],journey:[],production:[],writers:[],"writer-earnings":[],tasks:[],leads:[],clients:[],orders:[],services:[],campaigns:[],consent:[],onboarding:[],invoices:[],payments:[],"credit-notes":[],refunds:[],expenses:[],suppliers:[],accounting:[],people:[],attendance:[],payroll:[],"billing-reports":[],users:[]});
  const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const [permissions,setPermissions]=useState<string[]>([]);
  useEffect(()=>{let active=true;restoreWebSession().then(s=>{if(active)setSession(s)}).finally(()=>{if(active)setRestoring(false)});return()=>{active=false}},[]);
