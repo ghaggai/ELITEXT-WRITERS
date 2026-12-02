@@ -42,6 +42,16 @@ The desktop application remains a local-first SQLite application. Its business w
 - Sensitive employee payroll details use a separate permission-gated entity and are excluded from ordinary employee sync.
 - Payroll approval identities are never impersonated during replay.
 
+## Live Supabase verification
+
+Checked against project `tcccvqwwpyecnoasoqmg` on 2 December 2026:
+
+- Project status is healthy.
+- All 25 relevant finance, accounting, HR and payroll tables have row-level security enabled; none of those tables were found with RLS disabled.
+- The live refund guard locks the original payment row before checking cumulative refunds.
+- The live credit-note RPC permits Issued, Part Paid and Paid invoices and locks the invoice while checking the remaining credit allowance.
+- The Supabase security linter still reports leaked-password protection disabled and four callable SECURITY DEFINER functions. These are separate security-hardening items; they do not indicate that the 25 checked tables lack RLS and should be reviewed before production sign-off.
+
 ## Required release acceptance
 
 The code and schema are not production-sign-off until all of the following are completed:
