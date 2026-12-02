@@ -295,7 +295,7 @@ describe("V14 permission-aware retry and employee self-service sync",()=>{
  });
  it("does not let payroll-only access push employee master-data changes",()=>{
   expect(cloud).toContain("if(canManage){");
-  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canSelf)return;");
+  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canView&&!canSelf)return;");
  });
 });
 
