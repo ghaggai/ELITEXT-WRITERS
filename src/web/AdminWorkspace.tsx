@@ -6,8 +6,8 @@ const financeTabs=[["invoices","Invoices"],["expenses","Expenses"],["suppliers",
 const peopleTabs=[["employees","Employees"],["leave","Leave requests"]] as const;
 const currency=(cents:number,code:string)=>new Intl.NumberFormat("en",{style:"currency",currency:code,maximumFractionDigits:2}).format((Number(cents)||0)/100);
 const dateToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
-export default function AdminWorkspace({session,area}:{session:WebSession;area:Area}){
- const [tab,setTab]=useState<string>(area==="finance"?"invoices":"employees");
+export default function AdminWorkspace({session,area,initialTab}:{session:WebSession;area:Area;initialTab?:string}){
+ const [tab,setTab]=useState<string>(initialTab||(area==="finance"?"invoices":"employees"));
  const [permissions,setPermissions]=useState<string[]>([]);
  const [clients,setClients]=useState<any[]>([]),[suppliers,setSuppliers]=useState<any[]>([]),[employees,setEmployees]=useState<any[]>([]);
  const [invoices,setInvoices]=useState<any[]>([]),[invoiceLines,setInvoiceLines]=useState<any[]>([]),[payments,setPayments]=useState<any[]>([]),[expenses,setExpenses]=useState<any[]>([]),[creditNotes,setCreditNotes]=useState<any[]>([]),[refunds,setRefunds]=useState<any[]>([]),[leave,setLeave]=useState<any[]>([]);
