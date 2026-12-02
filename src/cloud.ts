@@ -1238,13 +1238,14 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
  if(canPrepare){
   const localRuns=await q("SELECT * FROM payroll_runs ORDER BY period LIMIT ?",[limit]);
   for(const run of localRuns){
-   const key=String(run.id),map=await sharedDomainMap("payroll_run",key);
+   const key=String(run.id),map=await sharedDomainMap("payroll_run",key);let cloudRunId=map?.cloud_id||"";
    try{
     const params=await sharedDomainMap("payroll_parameter",String(run.params_from));if(!params)throw new Error("Synchronise the effective-dated statutory parameters before this payroll run.");
     const slips=await localSlipPayload(Number(run.id)),hash=await fingerprint(String(run.period),params.cloud_id,Number(run.required_levels||1),slips);
     if(!map){
      const created=await api("/rest/v1/rpc/elitext_create_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_period:String(run.period),p_parameters_id:params.cloud_id,p_required_approvals:Math.max(1,Math.min(2,Number(run.required_levels||1))),p_slips:slips})},token) as string;
      if(typeof created!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(created))throw new Error("The server-side payroll preparation workflow returned an invalid ID.");
+     cloudRunId=created;
      const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status,required_approvals&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The prepared payroll run could not be confirmed.");
      await saveSharedDomainMap("payroll_run",key,created,Number(remote[0].version),hash);
@@ -1255,13 +1256,14 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("payroll_run",key,"Prepared payroll calculations are immutable. A changed local payroll requires a new run or an explicit correction.");result.conflicts++;
     }
+    if(map)cloudRunId=map.cloud_id;
     if(run.status==="Reviewed"||run.status==="Approved"||run.status==="Paid"){
      const localReviewer=String(run.reviewed_by||"");
      const identity=await q("SELECT email FROM users WHERE username=?",[localReviewer]);
      if(!identity.length||String(identity[0].email||"").toLowerCase()!==String(session!.user.email||"").toLowerCase()){
       result.errors.push({entity:"payroll_run",localId:key,message:"The desktop review was performed by a different user. It has not been attributed to the current cloud user; review this run in the cloud."});
      }else{
-      const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map?.cloud_id||""),{method:"GET"},token) as any[];
+      const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
       if(Array.isArray(remote)&&remote.length===1&&remote[0].status==="Prepared"){
        const reviewed=await api("/rest/v1/rpc/elitext_review_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:remote[0].id,p_expected_version:remote[0].version})},token) as any;
        await saveSharedDomainMap("payroll_run",key,String(remote[0].id),Number(reviewed.version),hash);
@@ -1272,7 +1274,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      const approvals=await q("SELECT level,by_user FROM approval_steps WHERE kind='payroll' AND ref_id=? AND decision='Approved' ORDER BY level",[Number(run.id)]);
      const currentApproval=approvals.length===1&&String(approvals[0].by_user)===String(run.approved_by)&&String((await q("SELECT email FROM users WHERE username=?",[String(approvals[0].by_user)]))[0]?.email||"").toLowerCase()===String(session!.user.email||"").toLowerCase();
      if(Number(run.required_levels||1)===1&&currentApproval){
-      const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map!.cloud_id),{method:"GET"},token) as any[];
+      const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
       if(Array.isArray(remote)&&remote.length===1&&remote[0].status==="Reviewed"){
        const approved=await api("/rest/v1/rpc/elitext_approve_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:remote[0].id,p_expected_version:remote[0].version,p_decision:"Approved",p_note:"Approved on desktop; identity verified during sync"})},token) as any;
        await saveSharedDomainMap("payroll_run",key,String(remote[0].id),Number(approved.version),hash);
@@ -1298,8 +1300,8 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
       const amount=Number(totals[0][type.toLowerCase()]||0);if(amount<=0)continue;
       const reference=String(run.remit_ref)+"-"+type;
       const existing=await api("/rest/v1/elitext_payroll_remittances?select=id,amount_cents,paid_at,reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(map!.cloud_id)+"&contribution_type=eq."+type,{method:"GET"},token) as any[];
-      if(Array.isArray(existing)&&existing.length){if(Number(existing[0].amount_cents)!==amount||String(existing[0].paid_at)!==String(run.remitted_at))result.errors.push({entity:"payroll_remittance",localId:key,message:"A cloud statutory remittance differs from the desktop record for "+type+".");}
-      else await api("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:map!.cloud_id,p_type:type,p_amount_cents:amount,p_paid_at:String(run.remitted_at),p_reference:reference})},token);
+      if(Array.isArray(existing)&&existing.length){if(Number(existing[0].amount_cents)!==amount||String(existing[0].paid_at)!==String(run.remitted_at))result.errors.push({entity:"payroll_remittance",localId:key,message:"A cloud statutory remittance differs from the desktop record for "+type+"."});}
+      else await api("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:cloudRunId,p_type:type,p_amount_cents:amount,p_paid_at:String(run.remitted_at),p_reference:reference})},token);
      }
     }
    }catch(error){result.errors.push({entity:"payroll_run",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
@@ -1322,7 +1324,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
     await xs("BEGIN IMMEDIATE");
     try{
      await sharedApplyLocal(async()=>{
-      await xs("INSERT INTO payroll_runs(period,status,params_from,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,remitted_at,remit_ref,required_levels,current_level,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[remote.period,localStatus,String(param[0].local_key),remote.prepared_by,remote.prepared_at,remote.reviewed_by,remote.reviewed_at,remote.approved_by,remote.approved_at,remote.paid_at||null,null,remote.required_approvals,0,remote.created_at]);
+      await xs("INSERT INTO payroll_runs(period,status,params_from,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,remitted_at,remit_ref,required_levels,current_level,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[remote.period,localStatus,String(param[0].local_key),remote.prepared_by,remote.prepared_at,remote.reviewed_by,remote.reviewed_at,remote.approved_by,remote.approved_at,null,null,remote.required_approvals,0,remote.created_at]);
       const inserted=await q("SELECT last_insert_rowid() AS id"),localRunId=Number(inserted[0]?.id);if(!localRunId)throw new Error("Downloaded payroll run could not be created locally.");
       for(let i=0;i<remoteSlips.length;i++){
        const slip=remoteSlips[i],values=[localRunId,employees[i],slip.basic_cents,slip.allowances_cents,slip.piece_cents,slip.bonus_cents,slip.overtime_cents,slip.gross_cents,slip.nssf_cents,slip.nssf_employer_cents,slip.shif_cents,slip.ahl_cents,slip.ahl_employer_cents,slip.nita_cents,slip.taxable_cents,slip.tax_cents,slip.relief_cents,slip.paye_cents,slip.other_deductions_cents,slip.net_cents,slip.employer_cost_cents,JSON.stringify(slip.flags||[]),slip.payment_status,slip.paid_at,slip.payment_reference];
