@@ -1646,7 +1646,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      }
     }
     if((run.status==="Paid"||hasPendingSlipEvent)&&!canPay){await sharedDomainConflict("payroll_run",key,"Payroll payment history requires payroll.pay permission and has not been synchronised.");result.conflicts++;}
-    if(run.status==="Paid"&&canPay){
+    if((run.status==="Paid"||hasPendingSlipEvent)&&canPay){
      const remoteSlips=await apiPaged("/rest/v1/elitext_payroll_slips?select=id,payment_status&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),limit,token) as any[];
      const localPaid=await q("SELECT id,pay_ref,status FROM payslips WHERE run_id=? AND status='Paid'",[Number(run.id)]);
      for(const local of localPaid){
