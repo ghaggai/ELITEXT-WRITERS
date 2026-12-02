@@ -8,6 +8,8 @@ const migration=read("../supabase/migrations/20261202093000_web_finance_hr.sql")
 const paymentFix=read("../supabase/migrations/20261202093200_finance_payment_audit_trigger.sql");
 const team=read("./web/TeamAccess.tsx");
 const sales=read("./web/SalesWorkspace.tsx");
+const instructions=read("../supabase/migrations/20261202093700_order_instructions.sql");
+const instructionGuard=read("../supabase/migrations/20261202093800_order_instruction_membership_guard.sql");
 
 describe("V14 browser finance and people operations",()=>{
  it("routes finance and HR through permission-aware browser sections",()=>{
@@ -39,6 +41,14 @@ describe("V14 browser finance and people operations",()=>{
  });
  it("exposes finance and HR capabilities only through explicit staff permission grants",()=>{
   for(const permission of ['"finance.view"','"finance.manage"','"hr.view"','"hr.manage"'])expect(team).toContain(permission);
+ });
+ it("provides private order instructions only to owners and the active assigned staff member",()=>{
+  expect(sales).toContain("webOrderInstructions");
+  expect(sales).toContain("webSaveOrderInstructions");
+  expect(instructions).toContain("order_instructions_read");
+  expect(instructions).toContain("w.assigned_to=auth.uid()");
+  expect(instructionGuard).toContain("m.active");
+  expect(instructionGuard).toContain("char_length(instructions)<=12000");
  });
  it("does not let assigned staff fetch the admin-only order lifecycle event feed",()=>{
   expect(sales).toContain('canManage?webOrderEvents(session,row.id):Promise.resolve([])');
