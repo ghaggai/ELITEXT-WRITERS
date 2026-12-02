@@ -75,3 +75,16 @@ describe("V14 first-level payroll approver RLS correction",()=>{
   expect(payrollApprovalMigration).toContain("DROP POLICY IF EXISTS payroll_runs_update");
  });
 });
+
+const expenseCancelMigration=fs.readFileSync(
+  new URL("../supabase/migrations/20261202121200_expense_cancellation_after_approval.sql", import.meta.url),
+  "utf8"
+);
+describe("V14 expense cancellation RLS alignment",()=>{
+ it("allows cancellation of approved unpaid expenses only with authenticated actor fields",()=>{
+  expect(expenseCancelMigration).toContain("'Approved'");
+  expect(expenseCancelMigration).toContain("finance.manage");
+  expect(expenseCancelMigration).toContain("cancelled_by=auth.uid()");
+  expect(expenseCancelMigration).toContain("updated_by=auth.uid()");
+ });
+});
