@@ -1261,7 +1261,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      const localReviewer=String(run.reviewed_by||"");
      const identity=await q("SELECT email FROM users WHERE username=?",[localReviewer]);
      if(!identity.length||String(identity[0].email||"").toLowerCase()!==String(session!.user.email||"").toLowerCase()){
-      result.errors.push({entity:"payroll_run",localId:key,message:"The desktop review was performed by a different user. It has not been attributed to the current cloud user; review this run in the cloud."});
+      await sharedDomainConflict("payroll_run",key,"The desktop review was performed by a different user. It has not been attributed to the current cloud user; review this run in the cloud.");result.conflicts++;
      }else{
       const remote=await api("/rest/v1/elitext_payroll_runs?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
       if(Array.isArray(remote)&&remote.length===1&&remote[0].status==="Prepared"){
@@ -1279,10 +1279,11 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
        const approved=await api("/rest/v1/rpc/elitext_approve_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:remote[0].id,p_expected_version:remote[0].version,p_decision:"Approved",p_note:"Approved on desktop; identity verified during sync"})},token) as any;
        await saveSharedDomainMap("payroll_run",key,String(remote[0].id),Number(approved.version),hash);
       }
-     }else if(run.status==="Approved"){
-      result.errors.push({entity:"payroll_run",localId:key,message:"This run has multi-level or system approval history that cannot be replayed as another user's approval. Complete approval in the cloud."});
+     }else if(run.status==="Approved"||run.status==="Paid"){
+      await sharedDomainConflict("payroll_run",key,"This run has multi-level or system approval history that cannot be replayed as another user's approval. Complete approval in the cloud.");result.conflicts++;
      }
     }
+    if(run.status==="Paid"&&!canPay){await sharedDomainConflict("payroll_run",key,"Payroll payment history requires payroll.pay permission and has not been synchronised.");result.conflicts++;}
     if(run.status==="Paid"&&canPay){
      const remoteSlips=await api("/rest/v1/elitext_payroll_slips?select=id,payment_status&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
      const localPaid=await q("SELECT id,pay_ref,status FROM payslips WHERE run_id=? AND status='Paid'",[Number(run.id)]);
