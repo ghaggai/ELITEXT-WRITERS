@@ -1,4 +1,4 @@
-import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure,q,xs,me} from "./lib";
+import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure,q,xs,me,allowed} from "./lib";
 import {cloudRecordPayload,validateCloudId} from "./cloud-sync-core";
 import {authenticateSupabase,refreshSupabaseSession,signOutSupabase,type SharedAuthSession} from "./shared/cloud-auth";
 import {workingDays,holidaySet} from "./holidays";
