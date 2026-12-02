@@ -1595,6 +1595,11 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
   for(const run of localRuns){
    const key=String(run.id);if(!await sharedDomainDue("payroll_run",key))continue;
    const map=await sharedDomainMap("payroll_run",key);let cloudRunId=map?.cloud_id||"";
+   const pendingRunEvents=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND local_key=? AND status='pending' LIMIT 1",[org,device,key]);
+   const localSlipIds=await q("SELECT id FROM payslips WHERE run_id=?",[Number(run.id)]);let hasPendingSlipEvent=false;
+   for(const slip of localSlipIds){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlipEvent=true;break;}}
+   if(map&&!pendingRunEvents.length&&!hasPendingSlipEvent)continue;
+   const canPushRunStatus=!map||pendingRunEvents.length>0;
    try{
     const params=await sharedDomainMap("payroll_parameter",String(run.params_from));if(!params)throw new Error("Synchronise the effective-dated statutory parameters before this payroll run.");
     const slips=await localSlipPayload(Number(run.id)),hash=await fingerprint(String(run.period),params.cloud_id,Number(run.required_levels||1),slips);
@@ -1614,7 +1619,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
     }
     if(map)cloudRunId=map.cloud_id;
     if(map?.sync_state==='conflict')continue;
-    if(run.status==="Reviewed"||run.status==="Approved"||run.status==="Paid"){
+    if(canPushRunStatus&&(run.status==="Reviewed"||run.status==="Approved"||run.status==="Paid")){
      const localReviewer=String(run.reviewed_by||"");
      const identity=await q("SELECT email FROM users WHERE username=?",[localReviewer]);
      if(!identity.length||String(identity[0].email||"").toLowerCase()!==String(session!.user.email||"").toLowerCase()){
@@ -1627,7 +1632,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
       }
      }
     }
-    if(run.status==="Approved"||run.status==="Paid"){
+    if(canPushRunStatus&&(run.status==="Approved"||run.status==="Paid")){
      const approvals=await q("SELECT level,by_user FROM approval_steps WHERE kind='payroll' AND ref_id=? AND decision='Approved' ORDER BY level",[Number(run.id)]);
      const currentApproval=approvals.length===1&&String(approvals[0].by_user)===String(run.approved_by)&&String((await q("SELECT email FROM users WHERE username=?",[String(approvals[0].by_user)]))[0]?.email||"").toLowerCase()===String(session!.user.email||"").toLowerCase();
      if(Number(run.required_levels||1)===1&&currentApproval){
