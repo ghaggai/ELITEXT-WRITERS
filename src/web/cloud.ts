@@ -590,3 +590,18 @@ export async function webReviewOrderWork(session:WebSession,order:any,decision:"
  if(!Number.isFinite(pagesApproved)||pagesApproved<0||pagesApproved>Number(order.pages_submitted||0))throw new Error("Approved pages cannot exceed the submitted pages.");
  return request("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_order_id:order.id,p_decision:decision,p_pages_approved:pagesApproved,p_note:note,p_expected_order_version:Number(order.version),p_expected_workflow_version:Number(order.workflow_version)})},token);
 }
+
+export async function webOwnerRows(session:WebSession){
+ const token=await webToken(session);
+ const [profiles,distributions,accounts,rates]=await Promise.all([
+  allRows("/rest/v1/elitext_owner_profiles?select=organization_id,user_id,employee_id,writer_id,created_at,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId),token),
+  allRows("/rest/v1/elitext_owner_distributions?select=id,owner_user_id,distribution_date,gross_cents,wht_cents,net_cents,currency,paid_from,reference,note,recorded_by,journal_id,version,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=distribution_date.desc,created_at.desc",token),
+  webAccountingRows(session,"elitext_accounting_accounts"),
+  webAccountingRows(session,"elitext_accounting_exchange_rates")
+ ]);
+ return {profiles,distributions,accounts,rates};
+}
+export async function webRecordOwnerDistribution(session:WebSession,input:{date:string;gross_cents:number;wht_cents:number;currency:"KES"|"USD";paid_from:string;reference:string;note:string}){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_record_owner_distribution",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_date:input.date,p_gross_cents:input.gross_cents,p_wht_cents:input.wht_cents,p_currency:input.currency,p_paid_from:input.paid_from,p_reference:input.reference,p_note:input.note})},token);
+}
