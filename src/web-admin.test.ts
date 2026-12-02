@@ -1,0 +1,46 @@
+import {describe,it,expect} from "vitest";
+import fs from "node:fs";
+const read=(path:string)=>fs.readFileSync(new URL(path,import.meta.url),"utf8");
+const app=read("./web/App.tsx");
+const cloud=read("./web/cloud.ts");
+const workspace=read("./web/AdminWorkspace.tsx");
+const migration=read("../supabase/migrations/20261202093000_web_finance_hr.sql");
+const paymentFix=read("../supabase/migrations/20261202093200_finance_payment_audit_trigger.sql");
+const team=read("./web/TeamAccess.tsx");
+const sales=read("./web/SalesWorkspace.tsx");
+
+describe("V14 browser finance and people operations",()=>{
+ it("routes finance and HR through permission-aware browser sections",()=>{
+  expect(app).toContain('area="finance"');
+  expect(app).toContain('area="people"');
+  expect(app).toContain('permissions.includes("finance.view")');
+  expect(app).toContain('permissions.includes("hr.view")');
+ });
+ it("uses allow-listed organisation-scoped cloud tables and server-side row policies",()=>{
+  expect(cloud).toContain('export type AdminTable=');
+  expect(cloud).toContain('organization_id=eq.');
+  expect(migration).toContain("enable row level security");
+  expect(migration).toContain("elitext_has_permission(organization_id,'finance.manage')");
+  expect(migration).toContain("elitext_has_permission(organization_id,'hr.manage')");
+  expect(migration).not.toContain("service_role");
+ });
+ it("keeps invoice payments append-only and prevents currency mismatch and overpayment",()=>{
+  expect(migration).toContain("Payment currency must match the invoice currency");
+  expect(migration).toContain("Payment exceeds the outstanding invoice balance");
+  expect(migration).toContain("grant select,insert on public.elitext_finance_payments");
+  expect(paymentFix).toContain("security definer");
+  expect(paymentFix).toContain("revoke all on function");
+ });
+ it("provides invoices, payments, expenses, suppliers, employees and leave workflows",()=>{
+  for(const name of ["elitext_finance_invoices","elitext_finance_payments","elitext_finance_expenses","elitext_finance_suppliers","elitext_hr_employees","elitext_hr_leave_requests"])expect(cloud).toContain(name);
+  for(const label of ["Invoices","Payments","Expenses","Suppliers","Employees","Leave requests"])expect(workspace).toContain(label);
+  expect(workspace).toContain("webAdminCreate(session,\"elitext_finance_payments\"");
+  expect(workspace).toContain('decideLeave(row,"Approved")');
+ });
+ it("exposes finance and HR capabilities only through explicit staff permission grants",()=>{
+  for(const permission of ['"finance.view"','"finance.manage"','"hr.view"','"hr.manage"'])expect(team).toContain(permission);
+ });
+ it("does not let assigned staff fetch the admin-only order lifecycle event feed",()=>{
+  expect(sales).toContain('canManage?webOrderEvents(session,row.id):Promise.resolve([])');
+ });
+});
