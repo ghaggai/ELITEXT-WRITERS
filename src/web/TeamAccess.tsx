@@ -3,7 +3,11 @@ import {webTeamMembers,webMemberPermissions,webSetMemberPermission,type TeamPerm
 const permissionOptions:{id:TeamPermission;label:string;description:string}[]=[
  {id:"orders.view_all",label:"View all orders",description:"See every order header, not only assigned orders"},
  {id:"orders.assign",label:"Assign orders",description:"Reassign orders currently assigned to you; owners and administrators can assign any order to an active member"},
- {id:"orders.update_stage",label:"Update production stages",description:"Move assigned orders through the production workflow"}
+ {id:"orders.update_stage",label:"Update production stages",description:"Move assigned orders through the production workflow"},
+ {id:"finance.view",label:"View finance",description:"Read invoices, payments, suppliers and expenses"},
+ {id:"finance.manage",label:"Manage finance",description:"Create invoices, record payments and manage expenses"},
+ {id:"hr.view",label:"View HR",description:"Read the employee directory and leave requests"},
+ {id:"hr.manage",label:"Manage HR",description:"Manage employee records and approve leave requests"}
 ];
 export default function TeamAccess({session}:{session:WebSession}){
  const [members,setMembers]=useState<any[]>([]),[permissions,setPermissions]=useState<any[]>([]);
@@ -15,7 +19,7 @@ export default function TeamAccess({session}:{session:WebSession}){
  const staff=members.filter(m=>m.role==="staff"&&m.active);
  return <div className="workspace-stack">
   <section className="workspace-card"><div className="workspace-heading"><div><h2>Team access</h2><p>Grant operational capabilities to individual staff accounts. Owners and administrators retain full management access.</p></div><button className="secondary-action" onClick={load} disabled={loading}>{loading?"Loading…":"Refresh"}</button></div>
-   {loading?<p className="empty">Loading organisation members…</p>:!staff.length?<p className="empty">No active staff members found in this organisation.</p>:<div className="table-wrap"><table><thead><tr><th>Staff account</th><th>View all orders</th><th>Assign orders</th><th>Update production</th></tr></thead><tbody>{staff.map(member=><tr key={member.user_id}><td><b>{member.user_id}</b><div className="muted">Staff · Active</div></td>{permissionOptions.map(option=><td key={option.id}><label className="permission-toggle"><input type="checkbox" checked={enabled(member.user_id,option.id)} disabled={!!saving} onChange={()=>void toggle(member.user_id,option.id)}/><span>{enabled(member.user_id,option.id)?"Enabled":"Disabled"}</span></label></td>)}</tr>)}</tbody></table></div>}
+   {loading?<p className="empty">Loading organisation members…</p>:!staff.length?<p className="empty">No active staff members found in this organisation.</p>:<div className="table-wrap"><table><thead><tr><th>Staff account</th><th>View all orders</th><th>Assign orders</th><th>Update production</th><th>View finance</th><th>Manage finance</th><th>View HR</th><th>Manage HR</th></tr></thead><tbody>{staff.map(member=><tr key={member.user_id}><td><b>{member.display_name||member.user_id.slice(0,8)+"…"}</b><div className="muted">Staff · Active</div></td>{permissionOptions.map(option=><td key={option.id}><label className="permission-toggle"><input type="checkbox" checked={enabled(member.user_id,option.id)} disabled={!!saving} onChange={()=>void toggle(member.user_id,option.id)}/><span>{enabled(member.user_id,option.id)?"Enabled":"Disabled"}</span></label></td>)}</tr>)}</tbody></table></div>}
   </section>
   {error&&<div className="workspace-alert">{error}</div>}{notice&&<div className="workspace-notice">{notice}</div>}
   <section className="workspace-card"><h2>Permission definitions</h2><ul>{permissionOptions.map(p=><li key={p.id}><b>{p.label}</b> <span className="muted">({p.id})</span><div className="muted">{p.description}</div></li>)}</ul><p className="workspace-footnote">Permissions are enforced by Supabase row level security and database functions. Hiding a control in the browser is not the security boundary. Revoking a permission takes effect on the next cloud request.</p></section>
