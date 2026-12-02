@@ -17,8 +17,8 @@ describe("V14 browser finance and people operations",()=>{
  it("routes finance and HR through permission-aware browser sections",()=>{
   expect(app).toContain('area="finance"');
   expect(app).toContain('area="people"');
-  expect(app).toContain('permissions.includes("finance.view")');
-  expect(app).toContain('permissions.includes("hr.view")');
+  expect(navigation).toContain('"finance.view"');
+  expect(navigation).toContain('"hr.view"');
  });
  it("uses allow-listed organisation-scoped cloud tables and server-side row policies",()=>{
   expect(cloud).toContain('export type AdminTable=');
