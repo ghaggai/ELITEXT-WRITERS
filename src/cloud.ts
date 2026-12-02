@@ -925,7 +925,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncFinanceSuppliersAndExpenses(token,limit,result);
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
  return result;
@@ -1182,7 +1182,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
    if(row.supplier_id&&!supplier)throw new Error("Synchronise the supplier before its expense.");
    const value=expenseValue(row,supplier?.cloud_id||null),hash=await sharedDomainFingerprint(value);
    if(!map){
-    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];
+    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id,reviewed_by:["Approved","Rejected"].includes(String(row.status))?session!.user.id:null})},token) as any[];
     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the expense.");
     await saveSharedDomainMap("expense",key,String(created[0].id),timestampVersion(created[0].updated_at),hash);
    }else if(map.sync_state!=="conflict"){
