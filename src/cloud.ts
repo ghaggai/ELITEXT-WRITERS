@@ -829,7 +829,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  const fingerprint=async(value:string)=>operationalFingerprint({instructions:value});
  const markConflict=async(localKey:string,message:string)=>{
   await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=?",[message.slice(0,500),org,device,localKey]);
-  await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id IS NULL AND entity_type='order_instruction' AND local_key=? AND status='pending'",[message.slice(0,500),localKey]).catch(()=>{});
+  await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE entity_type='order_instruction' AND local_key=? AND status='pending'",[message.slice(0,500),localKey]);
   result.conflicts++;
  };
  const saveMap=async(localKey:string,cloudId:string,version:number,hash:string)=>{
