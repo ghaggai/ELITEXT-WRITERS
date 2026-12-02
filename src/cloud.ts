@@ -1407,11 +1407,11 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      remoteVersion=Number(confirmed[0].version);remoteStatus=String(confirmed[0].status);
      await saveSharedDomainMap("credit_note",key,remoteId,remoteVersion,hash);
     }
-    if(credit.status==="issued"&&remoteStatus==="Draft"){
+    if(["issued","approved"].includes(String(credit.status).toLowerCase())&&remoteStatus==="Draft"){
      const issued=await api("/rest/v1/elitext_finance_credit_notes?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId)+"&version=eq."+remoteVersion,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
      if(!Array.isArray(issued)||issued.length!==1)throw new Error("The cloud did not confirm credit note issuance.");
      await saveSharedDomainMap("credit_note",key,remoteId,Number(issued[0].version),hash);
-    }else if(credit.status==="void"&&remoteStatus!=="Void")await sharedDomainConflict("credit_note",key,"Credit note voiding must use the controlled cloud workflow."); 
+    }else if(["void","voided"].includes(String(credit.status).toLowerCase())&&remoteStatus!=="Void")await sharedDomainConflict("credit_note",key,"Credit note voiding must use the controlled cloud workflow."); 
    }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
     await sharedDomainConflict("credit_note",key,"Credit note line edits after initial sync require controlled draft reconciliation.");result.conflicts++;
    }
