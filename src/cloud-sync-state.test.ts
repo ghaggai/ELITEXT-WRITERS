@@ -199,3 +199,23 @@ describe("V14 bank reconciliation sync",()=>{
   expect(adapter).toContain("server did not confirm reconciliation completion");
  });
 });
+
+describe("V14 payroll run and payslip sync",()=>{
+ it("prepares payroll through the validated server-side RPC after employee and statutory data sync",()=>{
+  expect(cloud).toContain("syncPayrollRuns");
+  expect(cloud).toContain("/rpc/elitext_create_payroll_run");
+  expect(cloud).toContain("p_parameters_id");
+  expect(cloud).toContain("p_slips:slips");
+ });
+ it("uses dedicated RPC workflows for review, approval, payment and statutory remittances",()=>{
+  expect(cloud).toContain("/rpc/elitext_review_payroll_run");
+  expect(cloud).toContain("/rpc/elitext_approve_payroll_run");
+  expect(cloud).toContain("/rpc/elitext_mark_payroll_slip_paid");
+  expect(cloud).toContain("/rpc/elitext_record_payroll_remittance");
+ });
+ it("does not replay another user's approval as the current cloud identity",()=>{
+  expect(cloud).toContain("The desktop review was performed by a different user");
+  expect(cloud).toContain("multi-level or system approval history");
+  expect(cloud).toContain("sharedDomainConflict");
+ });
+});
