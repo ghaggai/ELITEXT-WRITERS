@@ -56,6 +56,12 @@ The existing operational protocol continues to synchronise clients, services, le
 6. Run real two-device tests for offline edits, concurrent changes, duplicate delivery, backoff/retry, reconnect, backup/restore and conflict resolution.
 7. Test RLS with owner, finance, HR, payroll preparer, payroll approver and ordinary employee accounts. Automated CI tests alone do not prove production RLS behaviour.
 
+## Live Supabase verification
+
+The expanded read-only schema diagnostic was executed against the connected Supabase project. All 49 required table/column and workflow-function checks passed; every checked finance, HR, accounting and payroll table has RLS enabled. The database policy audit also identified and corrected the missing `payroll.approve_l1` update permission on payroll runs. The correction is recorded in migration history as `payroll_first_approver_update_access` and its deployed policy was re-queried successfully.
+
+This validates deployed schema presence and policy definitions. It does not substitute for signed-in tests using separate accounts with different permissions.
+
 ## Validation boundary
 
 The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
