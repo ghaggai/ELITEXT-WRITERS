@@ -1,4 +1,25 @@
 export const CLIENT_INTERACTION_SYNC_TRIGGER = `CREATE TRIGGER IF NOT EXISTS trg_client_interaction_sync_outbox AFTER INSERT ON client_interactions BEGIN INSERT INTO sync_outbox(event_id,entity_type,entity_id,payload_json) SELECT lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',(random() & 3)+1,1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))),'client_interaction',CAST(NEW.id AS TEXT),json_object('client_code',c.client_code,'kind',NEW.kind,'channel',NEW.channel,'subject',NEW.subject,'detail',NEW.detail,'by_user',NEW.by_user,'created_at',NEW.created_at) FROM clients c WHERE c.id=NEW.client_id; END`;
+
+/** Durable snapshots of local finance, HR, payroll and order-instruction changes. */
+const sharedSyncTrigger=(table:string,entity:string,columns:string[],key="id",parent?:string,when?:string)=>{
+ const pairs=columns.map(c=>"'"+c+"',NEW."+c).join(",");
+ const parentValue=parent?"CAST(NEW."+parent+" AS TEXT)":"NULL";
+ const condition=when?" WHEN "+when:"";
+ return `CREATE TRIGGER IF NOT EXISTS trg_shared_sync_${table} AFTER INSERT ON ${table}${condition} BEGIN
+  INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json)
+  VALUES(lower(hex(randomblob(16))),'${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
+ END`;
+};
+const sharedSyncUpdateTrigger=(table:string,entity:string,columns:string[],key="id",parent?:string,when?:string)=>{
+ const pairs=columns.map(c=>"'"+c+"',NEW."+c).join(",");
+ const parentValue=parent?"CAST(NEW."+parent+" AS TEXT)":"NULL";
+ const condition=when?" WHEN "+when:"";
+ return `CREATE TRIGGER IF NOT EXISTS trg_shared_sync_${table}_update AFTER UPDATE ON ${table}${condition} BEGIN
+  INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json)
+  VALUES(lower(hex(randomblob(16))),'${entity}',CAST(NEW.${key} AS TEXT),${parentValue},'upsert',json_object(${pairs}));
+ END`;
+};
+
 export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  version:3013,
  name:"V3.11 hybrid sync foundation: durable local outbox",
@@ -72,3 +93,46 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  sql:["ALTER TABLE users ADD COLUMN email TEXT"]
 }
 ];
+
+,{
+ version:3020,
+ name:"V14 durable offline queue and local mappings for finance HR payroll and instructions",
+ sql:[
+  "CREATE TABLE IF NOT EXISTS sync_shared_record_map(organization_id TEXT NOT NULL,device_id TEXT NOT NULL,entity_type TEXT NOT NULL,local_key TEXT NOT NULL,cloud_id TEXT NOT NULL,base_remote_version INTEGER NOT NULL DEFAULT 1,last_synced_fingerprint TEXT NOT NULL DEFAULT '',sync_state TEXT NOT NULL DEFAULT 'pending' CHECK(sync_state IN('pending','synced','conflict')),last_error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(organization_id,device_id,entity_type,local_key),UNIQUE(organization_id,device_id,entity_type,cloud_id))",
+  "CREATE INDEX IF NOT EXISTS ix_shared_map_cloud ON sync_shared_record_map(organization_id,entity_type,cloud_id)",
+  "CREATE TABLE IF NOT EXISTS sync_shared_outbox(id INTEGER PRIMARY KEY,event_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL,local_key TEXT NOT NULL,parent_local_key TEXT,operation TEXT NOT NULL CHECK(operation IN('upsert','delete')),payload_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','synced','failed','conflict')),attempt_count INTEGER NOT NULL DEFAULT 0,last_error TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,synced_at TEXT,next_attempt_at TEXT)",
+  "CREATE INDEX IF NOT EXISTS ix_shared_outbox_pending ON sync_shared_outbox(status,next_attempt_at,created_at,id)",
+  "CREATE INDEX IF NOT EXISTS ix_shared_outbox_entity ON sync_shared_outbox(entity_type,local_key,status)",
+  ...[
+   sharedSyncTrigger('suppliers','supplier',['id','code','name','contact','email','phone','kra_pin','ccy','terms_days','notes','active','created_by','created_at']),
+   sharedSyncUpdateTrigger('suppliers','supplier',['id','code','name','contact','email','phone','kra_pin','ccy','terms_days','notes','active','created_by','created_at']),
+   sharedSyncTrigger('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
+   sharedSyncUpdateTrigger('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
+   sharedSyncTrigger('employees','employee',['id','emp_no','user_id','full_name','id_number','kra_pin','nssf_no','shif_no','email','phone','job_title','department','category','emp_type','start_date','end_date','status','bank_info','emergency_name','emergency_phone','notes','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt','archived','annual_leave_days','created_at']),
+   sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','id_number','kra_pin','nssf_no','shif_no','email','phone','job_title','department','category','emp_type','start_date','end_date','status','bank_info','emergency_name','emergency_phone','notes','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt','archived','annual_leave_days','created_at']),
+   sharedSyncTrigger('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
+   sharedSyncUpdateTrigger('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
+   sharedSyncTrigger('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','decided_by','decided_at','decision_note','created_at'],'id','employee_id'),
+   sharedSyncUpdateTrigger('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','decided_by','decided_at','decision_note','created_at'],'id','employee_id'),
+   sharedSyncTrigger('invoices','invoice',['id','number','client_id','issue_date','due_date','reference','po','instructions','notes','discount','tax_rate','subtotal','total','status','snap','created_at','order_id']),
+   sharedSyncUpdateTrigger('invoices','invoice',['id','number','client_id','issue_date','due_date','reference','po','instructions','notes','discount','tax_rate','subtotal','total','status','snap','created_at','order_id']),
+   sharedSyncTrigger('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total'],'id','invoice_id'),
+   sharedSyncUpdateTrigger('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total'],'id','invoice_id'),
+   sharedSyncTrigger('payments','payment',['id','client_id','invoice_id','amount','date','reference','notes','overpay','method','created_at'],'id','invoice_id'),
+   sharedSyncUpdateTrigger('payments','payment',['id','client_id','invoice_id','amount','date','reference','notes','overpay','method','created_at'],'id','invoice_id'),
+   sharedSyncTrigger('accounts','account',['id','code','name','type','ccy','is_cash','system','active']),
+   sharedSyncUpdateTrigger('accounts','account',['id','code','name','type','ccy','is_cash','system','active']),
+   sharedSyncTrigger('exchange_rates','exchange_rate',['id','date','kes_per_usd','note','created_by','created_at']),
+   sharedSyncUpdateTrigger('exchange_rates','exchange_rate',['id','date','kes_per_usd','note','created_by','created_at']),
+   sharedSyncTrigger('journal_entries','journal_entry',['id','number','date','memo','ccy','rate','source','source_id','status','reverses_id','created_by','created_at']),
+   sharedSyncUpdateTrigger('journal_entries','journal_entry',['id','number','date','memo','ccy','rate','source','source_id','status','reverses_id','created_by','created_at'],"id",undefined,"NEW.status='posted' OR OLD.status='posted'"),
+   sharedSyncTrigger('journal_lines','journal_line',['id','entry_id','account_id','debit_kes','credit_kes','orig_debit','orig_credit','ccy','memo'],'id','entry_id'),
+   sharedSyncTrigger('payroll_params','payroll_parameter',['effective_from','key','value'],"effective_from || ':' || key"),
+   sharedSyncTrigger('payroll_runs','payroll_run',['id','period','status','params_from','prepared_by','prepared_at','reviewed_by','reviewed_at','approved_by','approved_at','remitted_at','remit_ref','required_levels','current_level','created_at']),
+   sharedSyncUpdateTrigger('payroll_runs','payroll_run',['id','period','status','params_from','prepared_by','prepared_at','reviewed_by','reviewed_at','approved_by','approved_at','remitted_at','remit_ref','required_levels','current_level','created_at']),
+   sharedSyncTrigger('payslips','payslip',['id','run_id','employee_id','basic_cents','allowances_cents','piece_cents','bonus_cents','overtime_cents','gross_cents','nssf_cents','nssf_er_cents','shif_cents','ahl_cents','ahl_er_cents','nita_cents','taxable_cents','tax_cents','relief_cents','paye_cents','other_ded_cents','net_cents','employer_cost_cents','flags','status','paid_at','pay_ref','days_paid','days_basis','unpaid_leave_days','proration_note'],'id','run_id'),
+   sharedSyncUpdateTrigger('payslips','payslip',['id','run_id','employee_id','basic_cents','allowances_cents','piece_cents','bonus_cents','overtime_cents','gross_cents','nssf_cents','nssf_er_cents','shif_cents','ahl_cents','ahl_er_cents','nita_cents','taxable_cents','tax_cents','relief_cents','paye_cents','other_ded_cents','net_cents','employer_cost_cents','flags','status','paid_at','pay_ref','days_paid','days_basis','unpaid_leave_days','proration_note'],'id','run_id'),
+   "CREATE TRIGGER IF NOT EXISTS trg_shared_sync_order_instructions AFTER UPDATE OF instructions ON orders WHEN NEW.instructions IS NOT OLD.instructions BEGIN INSERT INTO sync_shared_outbox(event_id,entity_type,local_key,parent_local_key,operation,payload_json) VALUES(lower(hex(randomblob(16))),'order_instruction',CAST(NEW.id AS TEXT),CAST(NEW.id AS TEXT),'upsert',json_object('order_id',NEW.id,'instructions',NEW.instructions)); END"
+  ]
+ ]
+}
