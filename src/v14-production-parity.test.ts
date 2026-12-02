@@ -13,6 +13,7 @@ const ownerHardening=read("supabase/migrations/20261202278000_owner_rpc_search_p
 const ownerAccountFix=read("supabase/migrations/20261202279000_restore_writer_withholding_account_name.sql");
 const ownerPrivateRpcs=read("supabase/migrations/20261202280000_private_owner_rpc_implementations.sql");
 const productionPrivateRpcs=read("supabase/migrations/20261202281000_private_production_rpc_implementations.sql");
+const financePrivateRpcs=read("supabase/migrations/20261202282000_private_finance_reference_rpcs.sql");
 const ownerWorkspace=read("src/web/OwnerPayWorkspace.tsx");
 const myHrWorkspace=read("src/web/MyHRWorkspace.tsx");
 const localMigrations=read("src/v311-migrations.ts");
@@ -56,6 +57,8 @@ describe("V14 shared production schema",()=>{
   expect(ownerPrivateRpcs).toContain("create schema if not exists private");
   expect(productionPrivateRpcs).toContain("alter function public.elitext_submit_order_work");
   expect(productionPrivateRpcs).toContain("language sql security invoker");
+  expect(financePrivateRpcs).toContain("public.elitext_expense_supplier_refs");
+  expect(financePrivateRpcs).toContain("language sql security invoker");
   expect(ownerWorkspace).toContain("Record owner distribution");
   expect(ownerWorkspace).toContain("automatic ledger posting");
   expect(ownerWorkspace).toContain("webRecordOwnerDistribution");
