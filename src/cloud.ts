@@ -1257,6 +1257,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      await sharedDomainConflict("payroll_run",key,"Prepared payroll calculations are immutable. A changed local payroll requires a new run or an explicit correction.");result.conflicts++;
     }
     if(map)cloudRunId=map.cloud_id;
+    if(map?.sync_state==='conflict')continue;
     if(run.status==="Reviewed"||run.status==="Approved"||run.status==="Paid"){
      const localReviewer=String(run.reviewed_by||"");
      const identity=await q("SELECT email FROM users WHERE username=?",[localReviewer]);
@@ -1300,7 +1301,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      for(const type of ["PAYE","NSSF","SHIF","AHL","NITA"]){
       const amount=Number(totals[0][type.toLowerCase()]||0);if(amount<=0)continue;
       const reference=String(run.remit_ref)+"-"+type;
-      const existing=await api("/rest/v1/elitext_payroll_remittances?select=id,amount_cents,paid_at,reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(map!.cloud_id)+"&contribution_type=eq."+type,{method:"GET"},token) as any[];
+      const existing=await api("/rest/v1/elitext_payroll_remittances?select=id,amount_cents,paid_at,reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId)+"&contribution_type=eq."+type,{method:"GET"},token) as any[];
       if(Array.isArray(existing)&&existing.length){if(Number(existing[0].amount_cents)!==amount||String(existing[0].paid_at)!==String(run.remitted_at))result.errors.push({entity:"payroll_remittance",localId:key,message:"A cloud statutory remittance differs from the desktop record for "+type+"."});}
       else await api("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:cloudRunId,p_type:type,p_amount_cents:amount,p_paid_at:String(run.remitted_at),p_reference:reference})},token);
      }
