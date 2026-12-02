@@ -757,3 +757,9 @@ describe("V14 bank excluded-line protection",()=>{
   expect(cloud).toContain("The cloud has excluded a statement line that the desktop has matched");
  });
 });
+
+describe("V14 immutable account code identity",()=>{
+ it("does not silently rewrite an account code from a cloud refresh",()=>{
+  expect(cloud).toContain("Account codes are stable ledger identities and cannot be silently rewritten");
+ });
+});
