@@ -34,7 +34,7 @@ The existing operational protocol continues to synchronise clients, services, le
 | Journals | Posted journals upload through the server-side balanced-journal RPC; cloud journals and lines download transactionally | Posted entries remain immutable; reversal linking needs further validation |
 | Bank reconciliation | Reconciliation headers and statement lines sync through mapped cash accounts and posted journal lines; matching/completion use server RPCs | Complex ignored-line and cross-device cases still need live testing |
 | Payroll parameters | Effective-dated parameter sets sync as versioned records | Conflicting statutory settings require manual review |
-| Payroll runs and payslips | Server-side payroll preparation, review, one-level approval, payment and remittance RPCs; cloud runs and payslips can be imported | Multi-level/system approvals are not replayed as another user; mapped-run status refresh and full two-person testing remain |
+| Payroll runs and payslips | Server-side payroll preparation, review, one-level approval, individual salary payments (including partial runs) and statutory remittance RPCs; mapped cloud run status and paid slip refresh | Multi-level/system approvals are not replayed as another user; full two-person testing remains |
 
 ## Important safety rules
 
