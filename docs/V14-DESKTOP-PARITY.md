@@ -65,6 +65,12 @@ All live workflow tests below used temporary rows inside explicit transactions a
 
 The browser finance workspace currently writes invoices, payments, credit notes, refunds and expense approvals to their finance tables, but does not post those events to the shared accounting ledger. A rollback-only live test confirmed that approving an expense creates no ledger journal. Its expense approval handler only updates the expense status. The desktop has a separate local automatic posting queue in `src/acct.ts`; the browser AdminWorkspace does not invoke an equivalent workflow. Consequently, the browser financial statements can omit transactions that exist in the browser finance screens. This remains a release blocker and requires a shared, idempotent finance-to-ledger posting workflow plus browser UI integration.
 
+Additional workflow gaps confirmed by source and schema inspection:
+
+- Browser payroll does not load approved unpaid-leave requests or pass unpaid leave days to `prorate`. Desktop payroll does calculate approved unpaid leave. The server payroll validation RPC also validates compensation and statutory deductions without independently validating unpaid leave. The web workflow can therefore calculate full pay where desktop reduces it.
+- The browser invoice and payment forms offer GBP and EUR, but the live accounting journal RPC and current exchange-rate model support only KES and USD. Those currencies cannot be reliably posted into the current ledger.
+- The browser expense workspace has create and approve/reject actions but no equivalent of the desktop `payExpense` action, payment details or expense-payment journal.
+
 The full Vitest suite, TypeScript check and production build must be rerun after the latest migration and regression test commit. The prior automated-test result recorded below predates these changes.
 
 ## Required release acceptance
