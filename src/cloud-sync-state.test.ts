@@ -825,3 +825,16 @@ describe("V14 payroll calculation conflict isolation",()=>{
   expect(adapter).toContain('result.conflicts++;continue;}');
  });
 });
+
+describe("V14 atomic cloud-originated local applies",()=>{
+ it("uses a nested savepoint and restores the prior trigger-suppression state",()=>{
+  const start=cloud.indexOf("async function sharedApplyLocal");
+  const end=cloud.indexOf("async function cloudPermission",start);
+  const helper=cloud.slice(start,end);
+  expect(helper).toContain("SAVEPOINT shared_cloud_apply");
+  expect(helper).toContain("ROLLBACK TO SAVEPOINT shared_cloud_apply");
+  expect(helper).toContain("RELEASE SAVEPOINT shared_cloud_apply");
+  expect(helper).toContain("previousValue");
+  expect(helper).toContain("excluded.value");
+ });
+});
