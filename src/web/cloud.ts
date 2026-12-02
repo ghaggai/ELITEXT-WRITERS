@@ -336,7 +336,11 @@ export type AdminTable="elitext_finance_suppliers"|"elitext_finance_invoices"|"e
 const adminFields:Record<AdminTable,string>={
  elitext_finance_suppliers:"id,name,email,phone,address,notes,active,created_at,updated_at",
  elitext_finance_invoices:"id,invoice_number,client_id,issue_date,due_date,currency,description,quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents,status,notes,version,created_at,updated_at",
- elitext_finance_payments:"id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at",\n elitext_finance_invoice_lines:"id,invoice_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",\n elitext_finance_credit_notes:"id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,version,created_at",\n elitext_finance_credit_note_lines:"id,credit_note_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",\n elitext_finance_refunds:"id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_by,created_at",
+ elitext_finance_payments:"id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at",
+ elitext_finance_invoice_lines:"id,invoice_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",
+ elitext_finance_credit_notes:"id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,version,created_at",
+ elitext_finance_credit_note_lines:"id,credit_note_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",
+ elitext_finance_refunds:"id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_by,created_at",
  elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,version,created_at,updated_at",
  elitext_hr_employees:"id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at,updated_at",
  elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,version,created_at,updated_at"
@@ -348,7 +352,8 @@ export async function webAdminRows(session:WebSession,table:AdminTable){
 export async function webAdminCreate(session:WebSession,table:AdminTable,input:any){
  const token=await webToken(session),actor=session.user.id;
  const payload={...input,organization_id:session.organizationId,
-  ...(table==="elitext_finance_invoices"||table==="elitext_finance_credit_notes"?{created_by:actor,updated_by:actor}:{}),\n  ...(table==="elitext_finance_refunds"||table==="elitext_finance_invoice_lines"||table==="elitext_finance_credit_note_lines"?{created_by:actor}:{}),
+  ...(table==="elitext_finance_invoices"||table==="elitext_finance_credit_notes"?{created_by:actor,updated_by:actor}:{}),
+  ...(table==="elitext_finance_refunds"||table==="elitext_finance_invoice_lines"||table==="elitext_finance_credit_note_lines"?{created_by:actor}:{}),
   ...(table==="elitext_finance_suppliers"||table==="elitext_finance_expenses"||table==="elitext_hr_employees"?{created_by:actor}:{}),
   ...(table==="elitext_hr_employees"?{updated_by:actor}:{}),
   ...(table==="elitext_finance_payments"?{recorded_by:actor}:{}),
