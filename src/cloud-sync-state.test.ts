@@ -730,3 +730,14 @@ describe("V14 outbox acknowledgement permission isolation",()=>{
   expect(cloud).toContain('if(canPayrollPay)await ack(["payslip"],true)');
  });
 });
+
+describe("V14 payroll outbox acknowledgement permissions",()=>{
+ it("does not acknowledge statutory parameter changes without payroll.config",()=>{
+  expect(cloud).toContain("if(canPayrollConfig)await xs");
+  expect(cloud).not.toContain("if(canPayroll||canPayrollConfig)await xs");
+ });
+ it("lets preparers acknowledge unpaid payslip preparation but not paid-slip changes",()=>{
+  expect(cloud).toContain("p.status<>'Paid'");
+  expect(cloud).toContain("if(canPayrollPay)await ack([\"payslip\"],true)");
+ });
+});
