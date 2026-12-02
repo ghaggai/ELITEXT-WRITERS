@@ -332,11 +332,11 @@ export async function webUpdateOrderStage(session:WebSession,orderId:string,stag
  })},token);
 }
 
-export type AdminTable="elitext_finance_suppliers"|"elitext_finance_invoices"|"elitext_finance_payments"|"elitext_finance_expenses"|"elitext_hr_employees"|"elitext_hr_leave_requests";
+export type AdminTable="elitext_finance_suppliers"|"elitext_finance_invoices"|"elitext_finance_payments"|"elitext_finance_expenses"|"elitext_hr_employees"|"elitext_hr_leave_requests"|"elitext_finance_invoice_lines"|"elitext_finance_credit_notes"|"elitext_finance_credit_note_lines"|"elitext_finance_refunds";
 const adminFields:Record<AdminTable,string>={
  elitext_finance_suppliers:"id,name,email,phone,address,notes,active,created_at,updated_at",
  elitext_finance_invoices:"id,invoice_number,client_id,issue_date,due_date,currency,description,quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents,status,notes,version,created_at,updated_at",
- elitext_finance_payments:"id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at",
+ elitext_finance_payments:"id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at",\n elitext_finance_invoice_lines:"id,invoice_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",\n elitext_finance_credit_notes:"id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,version,created_at",\n elitext_finance_credit_note_lines:"id,credit_note_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",\n elitext_finance_refunds:"id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_by,created_at",
  elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,version,created_at,updated_at",
  elitext_hr_employees:"id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at,updated_at",
  elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,version,created_at,updated_at"
@@ -348,7 +348,7 @@ export async function webAdminRows(session:WebSession,table:AdminTable){
 export async function webAdminCreate(session:WebSession,table:AdminTable,input:any){
  const token=await webToken(session),actor=session.user.id;
  const payload={...input,organization_id:session.organizationId,
-  ...(table==="elitext_finance_invoices"?{created_by:actor,updated_by:actor}:{}),
+  ...(table==="elitext_finance_invoices"||table==="elitext_finance_credit_notes"?{created_by:actor,updated_by:actor}:{}),\n  ...(table==="elitext_finance_refunds"||table==="elitext_finance_invoice_lines"||table==="elitext_finance_credit_note_lines"?{created_by:actor}:{}),
   ...(table==="elitext_finance_suppliers"||table==="elitext_finance_expenses"||table==="elitext_hr_employees"?{created_by:actor}:{}),
   ...(table==="elitext_hr_employees"?{updated_by:actor}:{}),
   ...(table==="elitext_finance_payments"?{recorded_by:actor}:{}),
@@ -472,4 +472,11 @@ export async function webRecordPayrollRemittance(session:WebSession,input:{run_i
 
 export async function webPostPayrollLedger(session:WebSession,runId:string){
  return request("/rest/v1/rpc/elitext_post_payroll_to_ledger",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_run_id:runId})},await webToken(session));
+}
+
+export async function webCreateInvoiceWithLines(session:WebSession,invoice:Record<string,any>,lines:Record<string,any>[]){
+ return request("/rest/v1/rpc/elitext_create_invoice_with_lines",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_invoice:invoice,p_lines:lines})},await webToken(session));
+}
+export async function webIssueCreditNote(session:WebSession,input:{invoice_id:string;credit_number:string;issue_date:string;reason:string;lines:Record<string,any>[]}){
+ return request("/rest/v1/rpc/elitext_issue_credit_note",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_invoice_id:input.invoice_id,p_credit_number:input.credit_number,p_issue_date:input.issue_date,p_reason:input.reason,p_lines:input.lines})},await webToken(session));
 }
