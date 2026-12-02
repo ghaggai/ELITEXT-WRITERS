@@ -64,9 +64,9 @@ export function workingDaysBetween(from:string,to:string):number {
  return count;
 }
 /** Counts distinct approved unpaid-leave weekdays overlapping the employed part of a payroll month. */
-export function approvedUnpaidLeaveDays(from:string,to:string,requests:{from_date:string;to_date:string;status?:string;leave_type?:string}[]):number {
+export function approvedUnpaidLeaveDays(from:string,to:string,requests:{from_date:string;to_date:string;status?:string;leave_type?:string;is_paid?:boolean}[]):number {
  if(from>to)return 0;const days=new Set<string>();
- for(const request of requests){if(request.status&&request.status!=="Approved")continue;if(request.leave_type&&request.leave_type!=="Unpaid")continue;
+ for(const request of requests){if(request.status&&request.status!=="Approved")continue;if(request.is_paid===true)continue;if(request.is_paid!==false&&request.leave_type&&request.leave_type!=="Unpaid")continue;
   const a=request.from_date>from?request.from_date:from,b=request.to_date<to?request.to_date:to;if(a>b)continue;
   for(let d=new Date(a+"T00:00:00Z");d<=new Date(b+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+1)){const day=d.getUTCDay();if(day!==0&&day!==6)days.add(d.toISOString().slice(0,10))}
  }
