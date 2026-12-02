@@ -41,7 +41,8 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
    setEmployees(showNames?data[index++]:[]);
    setProfiles(loadPrivate?data[index++]:[]);
    setComp(loadPrivate?data[index++]:[]);
-   setParamsRows(loadParams?data[index++]:[]);\n   setLeaveRows(loadPrivate?await webAdminRows(session,"elitext_hr_leave_requests"):[]);
+   setParamsRows(loadParams?data[index++]:[]);
+   setLeaveRows(loadPrivate?await webAdminRows(session,"elitext_hr_leave_requests"):[]);
    if(isAdmin||grants.includes("accounting.view")||grants.includes("accounting.post"))setLedgerJournals(await webPayrollRows(session,"elitext_payroll_run_journals"));else setLedgerJournals([]);
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
@@ -62,7 +63,9 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
    for(const employee of employees.filter(e=>(["Active","On leave"].includes(e.status)||(e.status==="Terminated"&&!!e.end_date))&&e.start_date<=monthEnd&&(!e.end_date||e.end_date>=period+"-01"))){
     const history=comp.filter(c=>c.employee_id===employee.id&&c.effective_from<=monthEnd).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
     if(!history.length)continue;
-    const employedFrom=employee.start_date>period+"-01"?employee.start_date:period+"-01",employedTo=employee.end_date&&employee.end_date<monthEnd?employee.end_date:monthEnd;\n    const unpaidDays=p.deductUnpaidLeave===false?0:approvedUnpaidLeaveDays(employedFrom,employedTo,leaveRows.filter(l=>l.employee_id===employee.id).map(l=>({from_date:l.from_date,to_date:l.to_date,status:l.status,leave_type:l.leave_type})));\n    const pr=prorate({period,start:employee.start_date,end:employee.end_date,comps:history.map(c=>({from:c.effective_from,basic:Number(c.basic_salary_cents),allow:Number(c.regular_allowances_cents)})),basis:p.prorationBasis||"calendar",unpaidDays});
+    const employedFrom=employee.start_date>period+"-01"?employee.start_date:period+"-01",employedTo=employee.end_date&&employee.end_date<monthEnd?employee.end_date:monthEnd;
+    const unpaidDays=p.deductUnpaidLeave===false?0:approvedUnpaidLeaveDays(employedFrom,employedTo,leaveRows.filter(l=>l.employee_id===employee.id).map(l=>({from_date:l.from_date,to_date:l.to_date,status:l.status,leave_type:l.leave_type})));
+    const pr=prorate({period,start:employee.start_date,end:employee.end_date,comps:history.map(c=>({from:c.effective_from,basic:Number(c.basic_salary_cents),allow:Number(c.regular_allowances_cents)})),basis:p.prorationBasis||"calendar",unpaidDays});
     if(pr.none)continue;
     const prof=profiles.find(x=>x.employee_id===employee.id)||{};
     const adj=adjustments[employee.id]||{piece:"",bonus:"",overtime:"",other:""};
