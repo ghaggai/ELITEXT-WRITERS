@@ -7,7 +7,8 @@ const fmt=(n:any,ccy="KES")=>new Intl.NumberFormat("en-KE",{style:"currency",cur
 const amount=(v:string)=>{const n=Number(v);if(!Number.isFinite(n)||n<0)throw new Error("Enter a valid non-negative amount.");const cents=Math.round(n*100);if(!Number.isSafeInteger(cents))throw new Error("Amount is too large.");return cents};
 const types=["Asset","Liability","Equity","Revenue","Cost of Sales","Expense"];
 export default function AccountingWorkspace({session}:{session:WebSession}){
- const [permissions,setPermissions]=useState<string[]>([]);\n const [tab,setTab]=useState<Tab>("journals"),[accounts,setAccounts]=useState<any[]>([]),[journals,setJournals]=useState<any[]>([]),[lines,setLines]=useState<any[]>([]),[rates,setRates]=useState<any[]>([]);
+ const [permissions,setPermissions]=useState<string[]>([]);
+ const [tab,setTab]=useState<Tab>("journals"),[accounts,setAccounts]=useState<any[]>([]),[journals,setJournals]=useState<any[]>([]),[lines,setLines]=useState<any[]>([]),[rates,setRates]=useState<any[]>([]);
  const [trial,setTrial]=useState<any[]>([]),[pl,setPl]=useState<any[]>([]),[bs,setBs]=useState<any[]>([]);
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [showForm,setShowForm]=useState(false),[form,setForm]=useState<any>({});
@@ -16,7 +17,8 @@ export default function AccountingWorkspace({session}:{session:WebSession}){
  const load=async()=>{
   setLoading(true);setError("");
   try{
-   const grants=await webMyPermissions(session);setPermissions(grants);\n   if(["owner","admin"].includes(session.role)||grants.includes("accounting.manage"))await webSeedAccountingChart(session);
+   const grants=await webMyPermissions(session);setPermissions(grants);
+   if(["owner","admin"].includes(session.role)||grants.includes("accounting.manage"))await webSeedAccountingChart(session);
    const [a,j,l,r,t,p,b]=await Promise.all([
     webAccountingRows(session,"elitext_accounting_accounts"),webAccountingRows(session,"elitext_accounting_journals"),
     webAccountingRows(session,"elitext_accounting_journal_lines"),webAccountingRows(session,"elitext_accounting_exchange_rates"),
@@ -57,7 +59,9 @@ export default function AccountingWorkspace({session}:{session:WebSession}){
  };
  const changeLine=(i:number,k:string,v:string)=>setJournalLines(old=>old.map((l,n)=>n===i?{...l,[k]:v}:l));
  const total=(key:"debit"|"credit")=>journalLines.reduce((s,l)=>s+(Number(l[key])||0),0);
- const isAdmin=["owner","admin"].includes(session.role);\n const canPost=isAdmin||permissions.includes("accounting.post");\n const canManage=isAdmin||permissions.includes("accounting.manage");
+ const isAdmin=["owner","admin"].includes(session.role);
+ const canPost=isAdmin||permissions.includes("accounting.post");
+ const canManage=isAdmin||permissions.includes("accounting.manage");
  return <div className="workspace-stack">
   <section className="workspace-card">
    <div className="workspace-heading"><div><h2>Accounting ledger</h2><p>Double-entry books in KES base currency, with original currency amounts retained. Posted journals are immutable.</p></div><div className="campaign-actions"><button className="secondary-action" onClick={()=>void load()} disabled={loading}>{loading?"Loading…":"Refresh"}</button></div></div>
