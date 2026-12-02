@@ -107,7 +107,7 @@ const invoiceLineSyncMigration=fs.readFileSync(
 );
 describe("V14 atomic draft invoice line replacement",()=>{
  it("uses SECURITY INVOKER, finance.manage and expected-version checks",()=>{
-  expect(invoiceLineSyncMigration).toContain("security invoker");
+  expect(invoiceLineSyncMigration).toMatch(/security invoker/i);
   expect(invoiceLineSyncMigration).toContain("finance.manage");
   expect(invoiceLineSyncMigration).toContain("v_invoice.version<>p_expected_version");
   expect(invoiceLineSyncMigration).toContain("status<>'Draft'");
@@ -129,7 +129,7 @@ describe("V14 payroll first-level approval permission parity",()=>{
   expect(payrollApprovalPermissionMigration).toContain("v_required_permission:=case when v.required_approvals=2 and v_level=1 then");
   expect(payrollApprovalPermissionMigration).toContain("'payroll.approve_l1'");
   expect(payrollApprovalPermissionMigration).toContain("if not public.elitext_has_permission(p_organization_id,v_required_permission) then");
-  expect(payrollApprovalPermissionMigration).toContain("SECURITY INVOKER");
+  expect(payrollApprovalPermissionMigration).toMatch(/security invoker/i);
  });
 });
 
