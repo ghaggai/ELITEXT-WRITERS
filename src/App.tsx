@@ -40,12 +40,12 @@ const {q,x,note,confirmBox}=L;
 function useQ(sql:string,a:any[]=[]){const {tick}=useC();const [r,setR]=useState<any[]>([]);useEffect(()=>{let ok=true;q(sql,a).then(x=>{if(ok)setR(x)}).catch(console.error);return()=>{ok=false}},[sql,JSON.stringify(a),tick]);return r}
 const CN=()=>A("clients.view")?"c.name":"c.client_code";
 const snapOf=(j:string,label:string)=>A("clients.view")?JSON.parse(j):{name:label};
-const INV=()=>`SELECT i.*,${CN()} client,COALESCE((SELECT SUM(amount) FROM payments p WHERE p.invoice_id=i.id),0) paid,COALESCE((SELECT SUM(amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) wo FROM invoices i JOIN clients c ON c.id=i.client_id`;
-const PAY=()=>`SELECT p.*,${CN()} client,i.number inv_no,i.total,COALESCE((SELECT SUM(amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) wo,r.number receipt FROM payments p JOIN clients c ON c.id=p.client_id JOIN invoices i ON i.id=p.invoice_id LEFT JOIN receipts r ON r.payment_id=p.id`;
+const INV=()=>`SELECT i.*,${CN()} client,COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id),0)) FROM payments p WHERE p.invoice_id=i.id),0) paid,COALESCE((SELECT SUM(n.total) FROM credit_notes n WHERE n.invoice_id=i.id AND n.status='issued'),0) credited,COALESCE((SELECT SUM(amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) wo FROM invoices i JOIN clients c ON c.id=i.client_id`;
+const PAY=()=>`SELECT p.*,${CN()} client,i.number inv_no,i.total,COALESCE((SELECT SUM(amount) FROM refunds rf WHERE rf.payment_id=p.id),0) refunded,COALESCE((SELECT SUM(amount) FROM write_offs w WHERE w.invoice_id=i.id AND w.reversed_at IS NULL),0) wo,r.number receipt FROM payments p JOIN clients c ON c.id=p.client_id JOIN invoices i ON i.id=p.invoice_id LEFT JOIN receipts r ON r.payment_id=p.id`;
 const st=(i:any)=>invStatus(i);
 const A=(p:string)=>L.allowed(p);const AA=(p:string|string[])=>([] as string[]).concat(p).some(A);const fm=(v:any)=>v==null?"—":usd(v);
 const mkc=(c:any)=>{const f=A("invoices.view");return {...c,email:A("clients.contact")?c.email:null,invoiced:f?c.invoiced:null,paid:f?c.paid:null,outstanding:f?c.outstanding:null}};
-const bl0=(i:any)=>i.total-i.paid-(i.wo||0);
+const bl0=(i:any)=>i.total-i.paid-(i.wo||0)-(i.credited||0);
 const B=({s}:{s:string})=><span className={"b "+s.replace(/\s/g,"").toLowerCase()}>{s}</span>;
 const I=({l,o,k,set,t="text",...r}:any)=><label className="f">{l}<input type={t} value={o[k]??""} onChange={e=>set({...o,[k]:e.target.value})} {...r}/></label>;
 const Sel=({l,o,k,set,opts}:any)=><label className="f">{l}<select value={o[k]??""} onChange={e=>set({...o,[k]:e.target.value})}>{opts.map((v:any)=>Array.isArray(v)?<option key={v[0]} value={v[0]}>{v[1]}</option>:<option key={v}>{v}</option>)}</select></label>;
