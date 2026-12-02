@@ -46,7 +46,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
    if(isAdmin||grants.includes("accounting.view")||grants.includes("accounting.post"))setLedgerJournals(await webPayrollRows(session,"elitext_payroll_run_journals"));else setLedgerJournals([]);
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
- useEffect(()=>{void load()},[session]);
+ useEffect(()=>{void load()},[session]);\n useEffect(()=>{if(saving)return;const timer=window.setInterval(()=>{void load()},15000);return()=>window.clearInterval(timer)},[session,saving]);
  useEffect(()=>{if(!employeeId)return;const p=profiles.find(x=>x.employee_id===employeeId)||{};setProfile({resident:p.resident??true,insurance:String((p.insurance_premiums_cents||0)/100),other:String((p.other_deductions_cents||0)/100),id_number:p.id_number||"",kra_pin:p.kra_pin||"",nssf_number:p.nssf_number||"",shif_number:p.shif_number||"",bank_name:p.bank_name||"",bank_account:p.bank_account||"",paye_exemption:p.paye_exemption||"",nssf_exemption:p.nssf_exemption||"",shif_exemption:p.shif_exemption||"",ahl_exemption:p.ahl_exemption||""});},[employeeId,profiles]);
  const activeRun=runs.find(r=>r.id===selectedRun)||runs[0]||null;
  const runSlips=activeRun?slips.filter(s=>s.run_id===activeRun.id):[];
