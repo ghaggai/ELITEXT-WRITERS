@@ -1,7 +1,8 @@
 import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 const read=(path:string)=>fs.readFileSync(new URL(path,import.meta.url),"utf8");
-const app=read("./web/App.tsx");\nconst navigation=read("./web/navigation.ts");
+const app=read("./web/App.tsx");
+const navigation=read("./web/navigation.ts");
 const cloud=read("./web/cloud.ts");
 const workspace=read("./web/AdminWorkspace.tsx");
 const migration=read("../supabase/migrations/20261202093000_web_finance_hr.sql");
