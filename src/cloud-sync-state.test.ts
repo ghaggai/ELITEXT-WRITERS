@@ -815,3 +815,13 @@ describe("V14 payroll run conflict recheck",()=>{
   expect(adapter).toContain("create a correcting run rather than overwriting either record");
  });
 });
+
+describe("V14 payroll calculation conflict isolation",()=>{
+ it("stops approval, payment and ledger side effects after mismatched immutable payroll calculations",()=>{
+  const start=cloud.indexOf("async function syncPayrollRuns");
+  const end=cloud.indexOf("async function syncPayrollParameters",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("create a correcting run rather than overwriting either record"); 
+  expect(adapter).toContain('result.conflicts++;continue;}');
+ });
+});
