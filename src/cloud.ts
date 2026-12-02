@@ -1244,6 +1244,63 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   return {invoice:{invoice_number:String(row.number),client_id:client.cloud_id,issue_date:String(row.issue_date),due_date:String(row.due_date),currency,description:String(row.instructions||remoteLines[0]?.description||"Invoice").slice(0,500),notes:row.notes||null},lines:remoteLines,clientLocalId:Number(row.client_id)};
  };
  const invoiceHash=async(payload:any)=>sharedDomainFingerprint({invoice:payload.invoice,lines:payload.lines});
+ const invoiceLineValue=(line:any)=>({description:String(line.description),quantity:Number(line.quantity),unit_price_cents:Number(line.unit_price_cents),discount_cents:Number(line.discount_cents),tax_rate:Number(line.tax_rate)});
+ const clearInvoiceLineMaps=async(localInvoiceId:number,localLineIds:number[])=>{
+  for(const id of localLineIds)await xs("DELETE FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND local_key=?",[org,device,String(id)]);
+  await xs("DELETE FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND local_key IN (SELECT DISTINCT local_key FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND parent_local_key=?)",[org,device,org,device,String(localInvoiceId)]);
+ };
+ const saveInvoiceLineMaps=async(localInvoiceId:number,localLineIds:number[],remoteLines:any[],payloadLines:any[])=>{
+  if(localLineIds.length!==remoteLines.length||localLineIds.length!==payloadLines.length)throw new Error("Invoice line mapping count does not match the confirmed cloud line set.");
+  await clearInvoiceLineMaps(localInvoiceId,localLineIds);
+  for(let i=0;i<localLineIds.length;i++)await saveSharedDomainMap("invoice_line",String(localLineIds[i]),String(remoteLines[i].id),1,await sharedDomainFingerprint(payloadLines[i]));
+  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND parent_local_key=? AND status IN('pending','failed')",[org,device,String(localInvoiceId)]);
+ };
+ const syncDraftInvoiceLinesToCloud=async(localInvoiceId:number,map:SharedDomainMap,remoteInvoice:any,payload:any,remoteLines:any[])=>{
+  if(remoteInvoice.status!=="Draft")throw new Error("Issued invoices are immutable; draft line changes cannot be pushed.");
+  const replaced=await api("/rest/v1/rpc/elitext_replace_draft_invoice_lines",{method:"POST",body:JSON.stringify({p_organization_id:org,p_invoice_id:map.cloud_id,p_expected_version:Number(remoteInvoice.version),p_invoice:payload.invoice,p_lines:payload.lines})},token) as any;
+  if(!replaced||String(replaced.id)!==String(map.cloud_id)||!Number.isSafeInteger(Number(replaced.version)))throw new Error("The server-side draft invoice replacement did not return a valid confirmation.");
+  const confirmed=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+  const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
+  if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="Draft"||!Array.isArray(lines)||lines.length!==payload.lines.length)throw new Error("The replaced draft invoice could not be confirmed with its complete line set.");
+  const r=confirmed[0],verified=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:lines.map(invoiceLineValue)});
+  const hash=await invoiceHash(payload);
+  if(verified!==hash)throw new Error("The server-confirmed invoice lines differ from the desktop draft.");
+  const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[localInvoiceId]);
+  await saveInvoiceLineMaps(localInvoiceId,localLines.map((line:any)=>Number(line.id)),lines,payload.lines);
+  await saveSharedDomainMap("invoice",String(localInvoiceId),String(map.cloud_id),Number(r.version),verified);
+ };
+ const applyCloudDraftInvoice=async(localInvoiceId:number,remoteInvoice:any,remoteLines:any[],remoteHash:string)=>{
+  if(remoteInvoice.status!=="Draft")throw new Error("Only cloud draft invoice line edits can be downloaded automatically.");
+  if(!Array.isArray(remoteLines)||!remoteLines.length)throw new Error("The cloud draft invoice has no line items.");
+  const taxRates=[...new Set(remoteLines.map((line:any)=>Number(line.tax_rate)))];
+  if(taxRates.length!==1)throw new Error("The cloud draft uses multiple tax rates that the current desktop invoice editor cannot represent safely.");
+  const client=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='client' AND cloud_id=? AND sync_state='synced'",[org,device,remoteInvoice.client_id]);
+  if(!client.length)throw new Error("Synchronise the invoice client before applying its cloud draft edits.");
+  const clientRows=await q("SELECT * FROM clients WHERE id=?",[Number(client[0].local_id)]);
+  if(!clientRows.length)throw new Error("The mapped invoice client no longer exists locally.");
+  const oldLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[localInvoiceId]);
+  const snap=JSON.stringify({name:clientRows[0].name||"",email:clientRows[0].email||"",phone:clientRows[0].phone||"",currency:String(remoteInvoice.currency),ccy:String(remoteInvoice.currency)});
+  await xs("BEGIN IMMEDIATE");
+  try{
+   await sharedApplyLocal(async()=>{
+    await clearInvoiceLineMaps(localInvoiceId,oldLines.map((line:any)=>Number(line.id)));
+    await xs("DELETE FROM invoice_items WHERE invoice_id=?",[localInvoiceId]);
+    await xs("UPDATE invoices SET number=?,client_id=?,issue_date=?,due_date=?,instructions=?,notes=?,discount=0,tax_rate=?,subtotal=?,total=?,status='draft',snap=? WHERE id=?",
+     [remoteInvoice.invoice_number,Number(client[0].local_id),remoteInvoice.issue_date,remoteInvoice.due_date,remoteInvoice.description,remoteInvoice.notes||null,Number(taxRates[0]),Number(remoteInvoice.subtotal_cents)/100,Number(remoteInvoice.total_cents)/100,snap,localInvoiceId]);
+    const localIds:number[]=[];
+    for(const line of remoteLines){
+     const qty=Number(line.quantity),rate=Number(line.unit_price_cents)/100,gross=qty*Number(line.unit_price_cents),discount=Number(line.discount_cents);
+     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?,?)",
+      [localInvoiceId,line.description,null,qty,"unit",rate,gross>0?discount/gross*100:0,Number(line.line_total_cents||Math.round(gross-discount+Math.round((gross-discount)*Number(line.tax_rate)/100)))/100]);
+     const inserted=await q("SELECT last_insert_rowid() AS id");localIds.push(Number(inserted[0]?.id));
+    }
+    const payloadLines=remoteLines.map(invoiceLineValue);
+    await saveInvoiceLineMaps(localInvoiceId,localIds,remoteLines,payloadLines);
+   });
+   await xs("COMMIT");
+  }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
+ };
+
  if(await cloudPermission("finance.manage",token)){
   if(canManage){
  const localInvoices=await q("SELECT * FROM invoices ORDER BY id LIMIT ?",[limit]);
