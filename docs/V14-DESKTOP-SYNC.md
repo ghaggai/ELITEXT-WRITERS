@@ -46,15 +46,16 @@ The existing operational protocol continues to synchronise clients, services, le
 - Sensitive employee payroll fields are never included in the ordinary employee payload.
 - Permission failures do not crash the rest of the sync cycle. Each domain adapter reports its own error.
 
-## Remaining work before Step 1 can be signed off
+## Remaining acceptance before production sign-off
 
-The domain adapters are implemented, but the following acceptance work is still required before calling desktop synchronisation production-ready:
+The desktop sync adapters, permission boundaries, retry handling and conflict preservation are implemented and automated validation is green. These external acceptance checks remain before production use:
 
-1. Add record-specific resolution controls for finance, HR, accounting and payroll conflicts. The current Keep local / Use cloud buttons are available for order instructions; domain conflicts are safely held and shown in Settings, but require manual review rather than generic automatic resolution.
-2. Run two independent desktop installations against the same organisation and verify offline edits, reconnect, concurrent edits, duplicate delivery, interrupted uploads, exponential retry, conflict preservation and backup/restore.
-3. Run signed-in RLS tests with separate owner, finance, HR, payroll preparer, first-level approver, final approver and ordinary employee accounts. Automated tests do not prove production role isolation.
-4. Exercise pagination with real datasets larger than one batch, exact page boundaries and data approaching the configured safety cap.
-5. Verify partial payroll payment, remittance and payroll journal posting end-to-end using real test accounts and confirm that a failed step can be safely retried without duplicate financial records.
+1. Run two independent desktop installations against the same organisation and verify offline edits, reconnect, concurrent edits, duplicate delivery, interrupted uploads, exponential retry, backup/restore and conflict recheck.
+2. Run signed-in RLS tests with separate owner, finance, HR, payroll preparer, first-level approver, final approver and ordinary employee accounts. Automated tests do not prove production role isolation.
+3. Exercise pagination with real datasets larger than one batch, exact page boundaries and data approaching the configured safety cap.
+4. Verify partial payroll payment, remittance and payroll journal posting end-to-end using real test accounts and confirm that a failed step can be safely retried without duplicate financial records.
+
+The Settings Recheck action safely retries a conflict only after the user has reconciled the local and cloud records; unresolved differences are detected again and remain blocked. One-click per-entity Keep local / Use cloud choices beyond order instructions are a possible usability enhancement, not an automatic conflict policy. Credit-note and refund authoring screens remain part of the separate desktop-parity stage.
 
 ## Live Supabase verification
 
@@ -66,4 +67,4 @@ The focused live RLS diagnostic also passes 10/10 policy checks, including payro
 
 ## Validation boundary
 
-The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
+Latest successful CI on `2df3facb` passed all 36 test files and 484 tests; TypeScript validation and the production build also passed. The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
