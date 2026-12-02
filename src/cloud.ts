@@ -2799,6 +2799,35 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
     }catch(error){fail("task",String(remote.id),error)}
    }
   }
+  // Comments are append-only. Stable local/cloud maps make retries idempotent.
+  if(canTaskView||canTaskManage){
+   const localComments=await q("SELECT * FROM task_comments ORDER BY id LIMIT ?",[limit]);
+   for(const comment of localComments){
+    const key=String(comment.id);
+    try{
+     if(!(await sharedDomainDue("task_comment",key)))continue;
+     if(await sharedDomainMap("task_comment",key))continue;
+     const task=await sharedDomainMap("task",String(comment.task_id)),author=await cloudUserForLocal(String(comment.by_user||""));
+     if(!task||!author)throw new Error("Synchronise the task and link its comment author to a cloud team member.");
+     const created=await api("/rest/v1/elitext_task_comments",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,task_id:task.cloud_id,by_user:author,text:comment.text})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("Task comment upload could not be confirmed.");
+     await saveSharedDomainMap("task_comment",key,String(created[0].id),1,await fingerprint({task_id:task.cloud_id,by_user:author,text:comment.text}));
+     await ack("task_comment",key);
+    }catch(error){fail("task_comment",key,error);await sharedDomainFailure("task_comment",key,error)}
+   }
+   const remoteComments=await apiPaged("/rest/v1/elitext_task_comments?select=id,task_id,by_user,text,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc,id.asc",limit,token) as any[];
+   for(const comment of remoteComments){
+    try{
+     const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='task_comment' AND cloud_id=?",[org,device,comment.id]);if(existing.length)continue;
+     const task=await q("SELECT local_id FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='task' AND cloud_id=? AND sync_state='synced'",[org,device,comment.task_id]);if(!task.length)continue;
+     const profile=profiles.find((p:any)=>p.user_id===comment.by_user),author=await localUserForCloud(comment.by_user);
+     const byUser=author?.username||profile?.display_name||"Cloud team member";
+     const created=await sharedApplyLocal(()=>xs("INSERT INTO task_comments(task_id,by_user,text,at) VALUES(?,?,?,?)",[Number(task[0].local_id),byUser,comment.text,comment.created_at]));
+     const localId=String((created as any).lastInsertId);
+     await saveSharedDomainMap("task_comment",localId,String(comment.id),1,await fingerprint({task_id:comment.task_id,by_user:comment.by_user,text:comment.text}));
+    }catch(error){fail("task_comment",String(comment.id),error)}
+   }
+  }
  }
 }
 
