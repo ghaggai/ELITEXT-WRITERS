@@ -29,7 +29,8 @@ export default function AccountingWorkspace({session,initialTab}:{session:WebSes
    setAccounts(a);setJournals(j);setLines(l);setRates(r);setBankRecons(br);setBankLines(bl);if(!selectedRecon&&br.length)setSelectedRecon(br[0].id);
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
- useEffect(()=>{void load()},[session]);\n useEffect(()=>{if(showForm)return;const timer=window.setInterval(()=>{void load()},15000);return()=>window.clearInterval(timer)},[session,showForm]);
+ useEffect(()=>{void load()},[session]);
+ useEffect(()=>{if(showForm)return;const timer=window.setInterval(()=>{void load()},15000);return()=>window.clearInterval(timer)},[session,showForm]);
  const latestRate=Number(rates[0]?.kes_per_usd||0);
  const grouped=useMemo(()=>journals.map(j=>({...j,lines:lines.filter(l=>l.journal_id===j.id)})),[journals,lines]);
  const reports=useMemo(()=>{
