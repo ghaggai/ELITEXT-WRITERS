@@ -36,7 +36,7 @@ async function api(path:string,init:RequestInit={},token?:string){
  return body;
 }
 async function apiPaged(path:string,requestedPageSize:number,token:string):Promise<any[]>{
- const pageSize=Math.max(1,Math.min(250,Math.floor(requestedPageSize)||100));
+ const pageSize=Math.max(1,Math.min(100,Math.floor(requestedPageSize)||100));
  let base=path.replace(/&limit=\d+/g,"").replace(/\?limit=\d+/g,"").replace(/[?&]$/,"");
  if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order=id.asc";
  else if(!/[?&]order=[^&]*\bid\.(asc|desc)/.test(base))base=base.replace(/([?&]order=[^&]+)/,"$1,id.asc");
