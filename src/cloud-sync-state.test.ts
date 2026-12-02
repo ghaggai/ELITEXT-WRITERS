@@ -396,3 +396,18 @@ describe("V14 sensitive compensation permissions",()=>{
   expect(cloud).toContain('ack(["employee_compensation"],canPayroll)');
  });
 });
+
+describe("V14 bidirectional draft invoice line reconciliation",()=>{
+ it("pushes local draft edits through the atomic version-checked RPC",()=>{
+  expect(cloud).toContain("syncDraftInvoiceLinesToCloud");
+  expect(cloud).toContain("/rpc/elitext_replace_draft_invoice_lines");
+  expect(cloud).toContain("p_expected_version:Number(remoteInvoice.version)");
+  expect(cloud).toContain("The server-confirmed invoice lines differ from the desktop draft");
+ });
+ it("downloads cloud draft edits transactionally and rebuilds local line mappings",()=>{
+  expect(cloud).toContain("applyCloudDraftInvoice");
+  expect(cloud).toContain("BEGIN IMMEDIATE");
+  expect(cloud).toContain("saveInvoiceLineMaps");
+  expect(cloud).toContain("Invoice header or line items changed independently on both devices");
+ });
+});
