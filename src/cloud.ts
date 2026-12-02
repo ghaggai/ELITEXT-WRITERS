@@ -956,7 +956,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await runAdapter("payroll_parameter",()=>syncPayrollParameters(token,limit,result));
  await runAdapter("payroll_run",()=>syncPayrollRuns(token,limit,result));
  if(adaptersSucceeded){
-  const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token),canSelfLeave=allowed("self.service")&&membership!.role==="employee";
+  const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token),canPayrollConfig=await cloudPermission("payroll.config",token),canSelfLeave=allowed("self.service")&&membership!.role==="employee";
   const ack=async(types:string[],allowed:boolean)=>{if(allowed)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type IN("+types.map(()=>"?").join(",")+") AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,...types,org,device]);};
   await ack(["employee"],canHr);
   await ack(["leave_request"],canHr||canSelfLeave);
@@ -965,6 +965,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   await ack(["account","exchange_rate"],canAccounting);
   await ack(["journal_entry"],canPost);
   if(canPost)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device,org,device]);
+  if(canPayroll||canPayrollConfig)await ack(["payroll_parameter"],true);
   if(canPayroll)await ack(["payroll_run","payslip","employee_payroll_profile"],true);
  }
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type<>'order_instruction'",[org,device]))[0]?.n||0);
