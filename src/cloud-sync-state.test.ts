@@ -462,3 +462,27 @@ describe("V14 payroll approver read-only prerequisites",()=>{
   expect(cloud).toContain("Synchronise the effective-dated statutory parameters before preparing a new payroll run");
  });
 });
+
+describe("V14 shared outbox automatic retry lifecycle",()=>{
+ it("honours next_attempt_at and clears stale retry metadata only when a retry is due",()=>{
+  const start=cloud.indexOf("async function sharedDomainDue");
+  const end=cloud.indexOf("async function sharedApplyLocal",start);
+  const helper=cloud.slice(start,end);
+  expect(helper).toContain("next_attempt_at<=CURRENT_TIMESTAMP");
+  expect(helper).toContain("if(!due.length)return false");
+  expect(helper).toContain("SET last_error=NULL,next_attempt_at=NULL");
+ });
+ it("uses exponential backoff and keeps failed events pending until their next attempt",()=>{
+  const start=cloud.indexOf("async function sharedDomainFailure");
+  const end=cloud.indexOf("async function sharedDomainDue",start);
+  const helper=cloud.slice(start,end);
+  expect(helper).toContain("attempt_count=attempt_count+1");
+  expect(helper).toContain("30*(1 << attempt_count)");
+  expect(helper).toContain("status='pending'");
+ });
+ it("checks payslip retry schedules independently of payroll-run retry schedules",()=>{
+  expect(cloud).toContain("runDue=await sharedDomainDue(\"payroll_run\",key)");
+  expect(cloud).toContain('sharedDomainDue("payslip",String(slip.id))');
+  expect(cloud).toContain("const canPushRunStatus=runDue&&(!map||pendingRunEvents.length>0)");
+ });
+});
