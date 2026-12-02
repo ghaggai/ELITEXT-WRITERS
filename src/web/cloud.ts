@@ -544,6 +544,21 @@ export async function webProductionRows(session:WebSession){
  ]);
  return {writers,rates,earnings,tasks,comments,orders,workflows,activities,services,members};
 }
+export async function webAnalyticsRows(session:WebSession){
+ const token=await webToken(session),org="&organization_id=eq."+encodeURIComponent(session.organizationId);
+ const grants=await webMyPermissions(session),admin=["owner","admin"].includes(session.role);
+ const writersAllowed=admin||grants.includes("analytics.writers"),staffAllowed=admin||grants.includes("analytics.staff");
+ const [writers,orders,workflows,workflowEvents,orderEvents,tasks,members]=await Promise.all([
+  writersAllowed?allRows("/rest/v1/elitext_writers?select=id,user_id,full_name,classification,status,deleted_at"+org+"&deleted_at=is.null&order=full_name.asc",token):Promise.resolve([]),
+  (writersAllowed||staffAllowed)?allRows("/rest/v1/elitext_orders?select=id,order_number,title,pages,deadline,status,pages_submitted,pages_approved,submitted_at,created_at"+org+"&deleted_at=is.null",token):Promise.resolve([]),
+  (writersAllowed||staffAllowed)?allRows("/rest/v1/elitext_order_workflows?select=order_id,assigned_to,production_stage,version,updated_at"+org,token):Promise.resolve([]),
+  (writersAllowed||staffAllowed)?allRows("/rest/v1/elitext_order_workflow_events?select=id,order_id,event_type,from_value,to_value,actor_user_id,occurred_at"+org+"&order=occurred_at.asc,id.asc",token):Promise.resolve([]),
+  (writersAllowed||staffAllowed)?allRows("/rest/v1/elitext_order_events?select=id,order_id,event_type,from_status,to_status,actor_user_id,occurred_at"+org+"&order=occurred_at.asc,id.asc",token):Promise.resolve([]),
+  staffAllowed?allRows("/rest/v1/elitext_tasks?select=id,title,assignee_id,created_by,status,due_date,done_at,created_at"+org+"&deleted_at=is.null",token):Promise.resolve([]),
+  staffAllowed?webTeamMembers(session):Promise.resolve([])
+ ]);
+ return {writers,orders,workflows,workflowEvents,orderEvents,tasks,members,writersAllowed,staffAllowed};
+}
 export async function webCreateWriter(session:WebSession,input:{user_id:string|null;full_name:string;email:string|null;phone:string|null;classification:string;status:string;notes:string|null}){
  const token=await webToken(session);
  const rows=await request("/rest/v1/elitext_writers",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,updated_by:session.user.id})},token);
