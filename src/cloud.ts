@@ -2408,9 +2408,18 @@ const expenseStatus=(status:string)=>status==="Submitted"?"Recorded":status==="R
    const value=expenseValue(row,supplier?.cloud_id||null),hash=await sharedDomainFingerprint(value);
    const cloudValue={...value,paid_by:String(row.status)==="Paid"?session!.user.id:null,cancelled_by:String(row.status)==="Cancelled"?session!.user.id:null,updated_by:session!.user.id};
    if(!map){
-    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...cloudValue,created_by:session!.user.id,reviewed_by:reviewActor?session!.user.id:null})},token) as any[];
-    if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the expense.");
-    await saveSharedDomainMap("expense",key,String(created[0].id),timestampVersion(created[0].updated_at),hash);
+    const existing=await api("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_by,updated_at,version&organization_id=eq."+encodeURIComponent(org)+"&reference=eq."+encodeURIComponent(String(value.reference||"")),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The cloud expense idempotency lookup is invalid.");
+    if(existing.length>1)throw new Error("More than one cloud expense uses this reference; manual identity review is required.");
+    if(existing.length){
+     const remoteHash=await sharedDomainFingerprint(expenseValue(existing[0],existing[0].supplier_id||null));
+     if(remoteHash!==hash){await sharedDomainConflict("expense",key,"An expense with this reference already exists in the cloud with different details. Both records were preserved.");result.conflicts++;continue;}
+     await saveSharedDomainMap("expense",key,String(existing[0].id),timestampVersion(existing[0].updated_at),hash);
+    }else{
+     const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...cloudValue,created_by:session!.user.id,reviewed_by:reviewActor?session!.user.id:null})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the expense.");
+     await saveSharedDomainMap("expense",key,String(created[0].id),timestampVersion(created[0].updated_at),hash);
+    }
    }else if(map.sync_state!=="conflict"){
     const remote=await api("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_by,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud expense is missing or inaccessible.");
