@@ -23,8 +23,8 @@ The existing operational protocol continues to synchronise clients, services, le
 | Leave | Bidirectional leave-request sync; employee self-service is restricted to the current employee identity | Legacy requests without a recorded requester are held; local approvals by another user are uploaded as Pending for cloud re-approval |
 | Compensation | Effective-dated compensation history sync | Conflicting histories require manual review |
 | Payroll profiles | Separate permission-gated sync for tax identifiers, bank details, statutory exemptions and deductions | Requires payroll.prepare and live privacy/RLS testing |
-| Suppliers | Bidirectional sync for name, email, phone, notes and active state | Supplier code, contact person, KRA PIN, currency and payment terms are not yet represented in the cloud supplier schema |
-| Expenses | Bidirectional sync for Recorded/Submitted, Approved and Rejected states | Paid and Cancelled states are not yet supported by the cloud schema; approval identity must be verified |
+| Suppliers | Bidirectional sync for supplier code, contact, email, phone, KRA PIN, currency, payment terms, notes and active state | Concurrent edits and identity collisions require manual review |
+| Expenses | Bidirectional sync for submitted, approved, rejected, paid and cancelled states, including payment account, reference, date, cancellation reason and actor | Terminal payment/cancellation and final approval sync require the original local actor to match the signed-in cloud identity; otherwise they are held as conflicts |
 | Invoices | Multi-line invoice push and pull; server-side total validation; version-guarded draft-to-issued transition; duplicate-safe first upload | Post-sync draft line edits are conflicts until safe line reconciliation is implemented; voiding uses the cloud workflow |
 | Payments | Immutable payment push and pull with unique references and invoice-currency validation | A payment without a reference is held for review |
 | Credit notes | Credit note header and line push/pull; issue transition uses a remote version guard | Desktop authoring UI is not yet available |
