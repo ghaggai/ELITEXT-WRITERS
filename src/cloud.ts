@@ -979,6 +979,7 @@ async function syncSharedDesktopRecordsUnlocked(limit=100):Promise<SharedDesktop
  await runAdapter("payroll_parameter",()=>syncPayrollParameters(token,limit,result));
  await runAdapter("payroll_run",()=>syncPayrollRuns(token,limit,result));
  await runAdapter("production_tasks",()=>syncProductionTaskRecords(token,limit,result));
+ await runAdapter("writer_rates_earnings",()=>syncWriterRatesAndEarnings(token,limit,result));
  if(adaptersSucceeded){
   const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token),canPayrollConfig=await cloudPermission("payroll.config",token),canPayrollApprove=await cloudPermission("payroll.approve",token),canPayrollApproveL1=await cloudPermission("payroll.approve_l1",token),canPayrollPay=await cloudPermission("payroll.pay",token),canSelfLeave=allowed("self.service")&&membership!.role==="employee";
   const ack=async(types:string[],permitted:boolean)=>{if(permitted)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type IN("+types.map(()=>"?").join(",")+") AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,...types,org,device]);};
@@ -2796,6 +2797,127 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      const localId=Number((created as any).lastInsertId);
      await saveSharedDomainMap("task",String(localId),String(remote.id),Number(remote.version),await fingerprint({title:remote.title,description:remote.description,assignee_id:remote.assignee_id,priority:remote.priority,status:remote.status,due_date:remote.due_date,link_type:remote.link_type,link_ref:remote.link_ref,done_at:remote.done_at}));
     }catch(error){fail("task",String(remote.id),error)}
+   }
+  }
+ }
+}
+
+
+/** Writer rates and earnings share the desktop's integer-cent KES model.
+ * The adapter deliberately rejects unsupported currency or orphaned references. */
+async function syncWriterRatesAndEarnings(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!session||!membership)return;
+ const org=membership.organization_id,device=await cloudDeviceId();
+ const canRates=await cloudPermission("writers.manage",token)&&(allowed("writers.rates")||allowed("writers.edit"));
+ const canEarningManage=await cloudPermission("writer_earnings.manage",token)&&allowed("earnings.approve");
+ const canEarningApprove=await cloudPermission("writer_earnings.approve",token)&&allowed("earnings.approve");
+ const canEarningPay=await cloudPermission("writer_earnings.pay",token)&&allowed("earnings.pay");
+ const canEarningView=await cloudPermission("writer_earnings.view",token);
+ const fp=(v:any)=>sharedDomainFingerprint(v);
+ const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
+ const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
+ if(canRates){
+  const locals=await q("SELECT * FROM writer_rates ORDER BY writer_id,service_id LIMIT ?",[limit]);
+  for(const local of locals){
+   const key=String(local.writer_id)+":"+String(local.service_id);
+   try{
+    if(!(await sharedDomainDue("writer_rate",key)))continue;
+    const writer=await sharedDomainMap("writer",String(local.writer_id));
+    if(!writer||writer.sync_state!=="synced")throw new Error("Synchronise the writer profile before its rates.");
+    const service=Number(local.service_id)>0?await localCloudRecordMap("service",Number(local.service_id)):null;
+    if(Number(local.service_id)>0&&(!service||service.sync_state!=="synced"))throw new Error("Synchronise the service catalogue before its writer rate.");
+    const value={writer_id:writer.cloud_id,service_id:service?.cloud_id||null,rate_cents:Number(local.rate_cents),currency:"KES",effective_from:new Date().toISOString().slice(0,10),effective_to:null};
+    const hash=await fp(value),map=await sharedDomainMap("writer_rate",key);
+    if(!map){
+     const filter="organization_id=eq."+encodeURIComponent(org)+"&writer_id=eq."+encodeURIComponent(writer.cloud_id)+"&effective_from=eq."+value.effective_from+(value.service_id?"&service_id=eq."+encodeURIComponent(value.service_id):"&service_id=is.null");
+     const existing=await api("/rest/v1/elitext_writer_rates?select=id,version&"+filter,{method:"GET"},token) as any[];
+     let saved:any;
+     if(Array.isArray(existing)&&existing.length===1){
+      const rows=await api("/rest/v1/elitext_writer_rates?id=eq."+encodeURIComponent(existing[0].id)+"&organization_id=eq."+encodeURIComponent(org),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,updated_by:session.user.id})},token) as any[];saved=rows?.[0];
+     }else{
+      const rows=await api("/rest/v1/elitext_writer_rates",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,organization_id:org,updated_by:session.user.id})},token) as any[];saved=rows?.[0];
+     }
+     if(!saved)throw new Error("Writer rate upload could not be confirmed.");
+     await saveSharedDomainMap("writer_rate",key,String(saved.id),Number(saved.version),await fp({writer_id:saved.writer_id,service_id:saved.service_id,rate_cents:saved.rate_cents,currency:saved.currency,effective_from:saved.effective_from,effective_to:saved.effective_to}));
+    }else{
+     const remoteRows=await api("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+     const remote=remoteRows?.[0];if(!remote)throw new Error("Mapped writer rate was removed from cloud.");
+     const localHash=await fp({writer_id:writer.cloud_id,service_id:service?.cloud_id||null,rate_cents:Number(local.rate_cents),currency:"KES",effective_from:remote.effective_from,effective_to:remote.effective_to});
+     if(Number(remote.version)!==Number(map.base_remote_version)){
+      if(localHash!==map.last_synced_fingerprint){await sharedDomainConflict("writer_rate",key,"Writer rate changed on desktop and cloud. Neither copy was overwritten.");continue;}
+      await sharedApplyLocal(()=>xs("UPDATE writer_rates SET rate_cents=? WHERE writer_id=? AND service_id=?",[remote.rate_cents,local.writer_id,local.service_id]));
+      await saveSharedDomainMap("writer_rate",key,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:remote.rate_cents,currency:remote.currency,effective_from:remote.effective_from,effective_to:remote.effective_to}));
+     }else if(localHash!==map.last_synced_fingerprint){
+      const rows=await api("/rest/v1/elitext_writer_rates?id=eq."+encodeURIComponent(map.cloud_id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({rate_cents:Number(local.rate_cents),updated_by:session.user.id})},token) as any[];
+      if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer rate changed during upload.");
+      await saveSharedDomainMap("writer_rate",key,String(rows[0].id),Number(rows[0].version),await fp({writer_id:rows[0].writer_id,service_id:rows[0].service_id,rate_cents:rows[0].rate_cents,currency:rows[0].currency,effective_from:rows[0].effective_from,effective_to:rows[0].effective_to}));
+     }
+    }
+    await ack("writer_rate",key);
+   }catch(error){fail("writer_rate",key,error);await sharedDomainFailure("writer_rate",key,error)}
+  }
+ }
+ if(canEarningManage||canEarningApprove||canEarningPay||canEarningView){
+  const remoteRows=await apiPaged("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc,id.asc",limit,token) as any[];
+  const locals=await q("SELECT * FROM writer_earnings ORDER BY id LIMIT ?",[limit]);
+  for(const local of locals){
+   const key=String(local.id);
+   try{
+    const writer=await sharedDomainMap("writer",String(local.writer_id)),order=await localCloudRecordMap("order",Number(local.order_id));
+    if(!writer||!order||writer.sync_state!=="synced"||order.sync_state!=="synced")throw new Error("Synchronise the writer and order before synchronising this earning.");
+    const value={writer_id:writer.cloud_id,order_id:order.cloud_id,pages:Number(local.pages),rate_cents:Number(local.rate_cents),gross_cents:Number(local.gross_cents),bonus_cents:Number(local.bonus_cents||0),currency:"KES",required_levels:Number(local.required_levels||1)};
+    if(!Number.isFinite(value.pages)||value.pages<=0||!Number.isSafeInteger(value.rate_cents)||value.rate_cents<0)throw new Error("Local earning values are invalid.");
+    let map=await sharedDomainMap("writer_earning",key),remote=map?remoteRows.find((r:any)=>r.id===map!.cloud_id):null;
+    if(!map){
+     if(!canEarningManage)continue;
+     if(local.status!=="Pending approval")throw new Error("A pre-approved local earning needs its approval history migrated before first upload.");
+     const created=await api("/rest/v1/elitext_writer_earnings",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,organization_id:org,updated_by:session.user.id})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("Writer earning creation could not be confirmed.");
+     remote=created[0];
+     await saveSharedDomainMap("writer_earning",key,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,order_id:remote.order_id,pages:remote.pages,rate_cents:remote.rate_cents,gross_cents:remote.gross_cents,bonus_cents:remote.bonus_cents,currency:remote.currency,required_levels:remote.required_levels,status:remote.status,current_level:remote.current_level,pay_ref:remote.pay_ref}));
+     await ack("writer_earning",key);continue;
+    }
+    if(!remote)throw new Error("Mapped writer earning is missing from cloud.");
+    // Desktop approvals are replayed through the same atomic RPC used by the browser.
+    if((canEarningApprove||canEarningManage)&&["Approved","Rejected"].includes(local.status)){
+     const steps=await q("SELECT level,decision,note FROM approval_steps WHERE kind='earning' AND ref_id=? ORDER BY level",[local.id]);
+     let current=remote;
+     for(const step of steps){
+      if(Number(step.level)<=Number(current.current_level))continue;
+      if(current.status!=="Pending approval")break;
+      current=await api("/rest/v1/rpc/elitext_decide_writer_earning",{method:"POST",body:JSON.stringify({p_organization_id:org,p_earning_id:remote.id,p_decision:step.decision==="Rejected"?"Rejected":"Approved",p_note:step.note||"",p_expected_version:Number(current.version)})},token) as any;
+     }
+     remote=current;
+    }
+    if(local.status==="Paid"&&canEarningPay&&remote.status==="Approved"){
+     const rows=await api("/rest/v1/elitext_writer_earnings?id=eq."+encodeURIComponent(remote.id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+remote.version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Paid",paid_at:local.paid_at||new Date().toISOString(),pay_ref:local.pay_ref||null,updated_by:session.user.id})},token) as any[];
+     if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer payment update could not be confirmed.");
+     remote=rows[0];
+    }
+    const localValue={...value,status:local.status,current_level:Number(local.current_level||0),pay_ref:local.pay_ref||null};
+    const localHash=await fp(localValue);
+    const remoteValue={writer_id:remote.writer_id,order_id:remote.order_id,pages:Number(remote.pages),rate_cents:Number(remote.rate_cents),gross_cents:Number(remote.gross_cents),bonus_cents:Number(remote.bonus_cents||0),currency:remote.currency,required_levels:Number(remote.required_levels),status:remote.status,current_level:Number(remote.current_level),pay_ref:remote.pay_ref||null};
+    if(Number(remote.version)!==Number(map.base_remote_version)&&localHash!==map.last_synced_fingerprint){
+     await sharedDomainConflict("writer_earning",key,"Writer earning changed on desktop and cloud. Neither copy was overwritten.");continue;
+    }
+    if(Number(remote.version)>Number(map.base_remote_version)&&localHash===map.last_synced_fingerprint){
+     await sharedApplyLocal(()=>xs("UPDATE writer_earnings SET status=?,current_level=?,decided_by=?,decided_at=?,reject_reason=?,paid_at=?,pay_ref=? WHERE id=?",[remote.status,remote.current_level,remote.decided_by,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref,local.id]));
+    }
+    await saveSharedDomainMap("writer_earning",key,String(remote.id),Number(remote.version),await fp(remoteValue));
+    await ack("writer_earning",key);
+   }catch(error){fail("writer_earning",key,error);await sharedDomainFailure("writer_earning",key,error)}
+  }
+  if(canEarningView){
+   for(const remote of remoteRows){
+    try{
+     const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer_earning' AND cloud_id=?",[org,device,remote.id]);if(existing.length)continue;
+     const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);
+     const order=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,remote.order_id]);
+     if(!writer.length||!order.length)continue;
+     const inserted=await sharedApplyLocal(()=>xs("INSERT INTO writer_earnings(writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[Number(writer[0].local_key),Number(order[0].local_id),remote.pages,remote.rate_cents,remote.gross_cents,remote.bonus_cents,remote.status,remote.required_levels,remote.current_level,remote.decided_by,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref]));
+     const localId=String((inserted as any).lastInsertId);
+     await saveSharedDomainMap("writer_earning",localId,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,order_id:remote.order_id,pages:Number(remote.pages),rate_cents:Number(remote.rate_cents),gross_cents:Number(remote.gross_cents),bonus_cents:Number(remote.bonus_cents||0),currency:remote.currency,required_levels:Number(remote.required_levels),status:remote.status,current_level:Number(remote.current_level),pay_ref:remote.pay_ref||null}));
+    }catch(error){fail("writer_earning",String(remote.id),error)}
    }
   }
  }
