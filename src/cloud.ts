@@ -1736,6 +1736,10 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
      if(pending.length||(hash!==map.last_synced_fingerprint&&localHash!==map.last_synced_fingerprint&&hash!==localHash)){
       await sharedDomainConflict("bank_reconciliation",String(localId),"The cloud statement or matching status changed while this desktop also has local reconciliation changes. Neither version was overwritten.");result.conflicts++;continue;
      }
+     if(hash===localHash&&hash!==map.last_synced_fingerprint){
+      await saveSharedDomainMap("bank_reconciliation",String(localId),String(remote.id),Number(remote.version),hash);
+      continue;
+     }
      if(localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
       await xs("BEGIN IMMEDIATE");
       try{
