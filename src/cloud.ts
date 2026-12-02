@@ -925,6 +925,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncFinanceSuppliersAndExpenses(token,limit,result);
  await syncAccountingMasterData(token,limit,result);
  await syncAccountingJournals(token,limit,result);
+ await syncPayrollParameters(token,limit,result);
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
@@ -1116,6 +1117,63 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
 
+}
+
+
+async function syncPayrollParameters(token:string,limit:number,result:SharedDesktopSyncResult){
+ const canPrepare=await cloudPermission("payroll.prepare",token),canConfigure=await cloudPermission("payroll.config",token);
+ if(!canPrepare&&!canConfigure)return;
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const localGroups=await q("SELECT effective_from FROM payroll_params GROUP BY effective_from ORDER BY effective_from LIMIT ?",[limit]);
+ const toParameters=async(eff:string)=>{
+  const rows=await q("SELECT key,value FROM payroll_params WHERE effective_from=? ORDER BY key",[eff]),parameters:any={};
+  for(const row of rows){try{parameters[String(row.key)]=JSON.parse(String(row.value));}catch{throw new Error("Invalid local payroll parameter JSON for "+eff+" / "+row.key);}}
+  return parameters;
+ };
+ for(const group of localGroups){
+  const key=String(group.effective_from),map=await sharedDomainMap("payroll_parameter",key);
+  try{
+   const parameters=await toParameters(key),value={effective_from:key,parameters},hash=await sharedDomainFingerprint(value);
+   if(!map&&canConfigure){
+    const existing=await api("/rest/v1/elitext_payroll_parameters?select=id,version,effective_from,parameters&organization_id=eq."+encodeURIComponent(org)+"&effective_from=eq."+encodeURIComponent(key),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The cloud payroll parameter lookup is invalid.");
+    if(existing.length){
+     const r=existing[0],remoteHash=await sharedDomainFingerprint({effective_from:String(r.effective_from),parameters:r.parameters});
+     await saveSharedDomainMap("payroll_parameter",key,String(r.id),Number(r.version),remoteHash);
+     if(remoteHash!==hash){await sharedDomainConflict("payroll_parameter",key,"Payroll parameters already exist in the cloud with different effective-date values.");result.conflicts++;}
+    }else{
+     const created=await api("/rest/v1/elitext_payroll_parameters?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,source_note:"Synced from desktop",created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm payroll parameters.");
+     await saveSharedDomainMap("payroll_parameter",key,String(created[0].id),Number(created[0].version),hash);
+    }
+   }else if(map&&canConfigure&&map.sync_state!=="conflict"){
+    const remote=await api("/rest/v1/elitext_payroll_parameters?select=id,version,effective_from,parameters&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud payroll parameter record is missing.");
+    const r=remote[0],remoteHash=await sharedDomainFingerprint({effective_from:String(r.effective_from),parameters:r.parameters});
+    if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("payroll_parameter",key,"Payroll parameters changed independently on both devices. No statutory settings were overwritten.");result.conflicts++;continue;}
+    if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
+     await sharedApplyLocal(async()=>{await xs("DELETE FROM payroll_params WHERE effective_from=?",[key]);for(const [k,v] of Object.entries(r.parameters||{}))await xs("INSERT INTO payroll_params(effective_from,key,value) VALUES(?,?,?)",[key,k,JSON.stringify(v)]);});
+     await saveSharedDomainMap("payroll_parameter",key,map.cloud_id,Number(r.version),remoteHash);
+    }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
+     const updated=await api("/rest/v1/elitext_payroll_parameters?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({parameters,updated_by:session!.user.id,source_note:"Updated from desktop"})},token) as any[];
+     if(!Array.isArray(updated)||updated.length!==1){await sharedDomainConflict("payroll_parameter",key,"Payroll parameters changed in the cloud during the update.");result.conflicts++;continue;}
+     await saveSharedDomainMap("payroll_parameter",key,map.cloud_id,Number(updated[0].version),hash);
+    }
+   }
+   if(map||canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[key+":%"]);
+  }catch(error){result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ if(canPrepare){
+  const remoteRows=await api("/rest/v1/elitext_payroll_parameters?select=id,version,effective_from,parameters&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
+  if(!Array.isArray(remoteRows))throw new Error("The cloud payroll parameter list is invalid.");
+  for(const r of remoteRows){
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
+   const key=String(r.effective_from),local=await toParameters(key).catch(()=>null),remoteValue={effective_from:key,parameters:r.parameters},remoteHash=await sharedDomainFingerprint(remoteValue);
+   if(local){const localHash=await sharedDomainFingerprint({effective_from:key,parameters:local});if(localHash!==remoteHash){result.errors.push({entity:"payroll_parameter",localId:key,message:"Local and cloud statutory parameters differ for this effective date. Resolve before payroll is prepared."});continue;}}
+   else await sharedApplyLocal(async()=>{for(const [k,v] of Object.entries(r.parameters||{}))await xs("INSERT INTO payroll_params(effective_from,key,value) VALUES(?,?,?)",[key,k,JSON.stringify(v)]);});
+   await saveSharedDomainMap("payroll_parameter",key,String(r.id),Number(r.version),remoteHash);
+  }
+ }
 }
 
 
