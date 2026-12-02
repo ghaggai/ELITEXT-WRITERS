@@ -215,7 +215,7 @@ describe("V14 payroll run and payslip sync",()=>{
  });
  it("does not replay another user's approval as the current cloud identity",()=>{
   expect(cloud).toContain("The desktop review was performed by a different user");
-  expect(cloud).toContain("Payroll approval level "+level+" was performed by another user");
+  expect(cloud).toContain('Payroll approval level "+level+" was performed by another user');
   expect(cloud).toContain("sharedDomainConflict");
  });
 });
