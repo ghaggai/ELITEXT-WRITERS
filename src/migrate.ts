@@ -16,7 +16,21 @@ export async function restoreAll(db:Db,o:any){
  for(const t of LEDGER_TRIGGERS)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
  await db.exec("DROP TRIGGER IF EXISTS trg_client_interaction_sync_outbox");
  for(const t of sharedTriggers)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
- try{try{await loadAll(db,o,present)}catch(e){await loadAll(db,before,new Set(TABLES));throw new Error("Restore failed and your existing data was put back. Details: "+((e as any)?.message||e))}}
+ const loadSnapshot=async(snapshot:any,available:Set<string>)=>{
+  const shared=new Set(["sync_shared_record_map","sync_shared_outbox"]);
+  const corePresent=new Set([...available].filter(table=>!shared.has(table)));
+  await loadAll(db,snapshot,corePresent);
+  // Replace sync state after domain rows are restored so even a partially
+  // recreated trigger cannot manufacture duplicate or stale queue events.
+  for(const table of ["sync_shared_record_map","sync_shared_outbox"]){
+   await db.exec(`DELETE FROM ${table}`);
+   if(Array.isArray(snapshot[table]))for(const row of snapshot[table]){
+    const columns=Object.keys(row).filter(column=>/^\\w+$/.test(column));
+    await db.run(`INSERT INTO ${table}(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")})`,columns.map(column=>row[column]));
+   }
+  }
+ };
+ try{try{await loadSnapshot(o,present)}catch(e){await loadSnapshot(before,new Set(TABLES));throw new Error("Restore failed and your existing data was put back. Details: "+((e as any)?.message||e))}}
  finally{
   for(const t of LEDGER_TRIGGERS)await db.exec(t.sql);
   if((await db.q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_interactions'")).length&&(await db.q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_outbox'")).length)await db.exec(CLIENT_INTERACTION_SYNC_TRIGGER);
