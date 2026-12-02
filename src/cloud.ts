@@ -1571,7 +1571,7 @@ const remoteCredits=await apiPaged("/rest/v1/elitext_finance_credit_notes?select
    const localLines=await q("SELECT * FROM credit_note_items WHERE credit_note_id=? ORDER BY line_no,id",[Number(localId)]);
    const localValue={invoice_id:String(remote.invoice_id),credit_number:String(local[0].number),issue_date:String(local[0].issue_date),reason:String(local[0].reason),currency:String(local[0].ccy),lines:localLines.map((line:any,i:number)=>({line_no:Number(line.line_no||i+1),description:String(line.description),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(invoiceTax[0]?.tax_rate||0)}))};
    const localHash=await sharedDomainFingerprint(localValue);
-   if(remoteHash!==map.last_synced_fingerprint||localHash!==map.last_synced_fingerprint){
+   if(localHash!==remoteHash){
     await sharedDomainConflict("credit_note",localId,"The credit note content changed locally or in the cloud after synchronisation. The immutable document was preserved for manual review.");result.conflicts++;continue;
    }
    if(String(local[0].status)!==status)await sharedApplyLocal(()=>xs("UPDATE credit_notes SET status=? WHERE id=?",[status,Number(localId)]));
