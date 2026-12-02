@@ -11,31 +11,35 @@ export async function loadAll(db:Db,o:any,present:Set<string>){
 export async function restoreAll(db:Db,o:any){
  if(!o||o.app!=="elitext")throw new Error("This file is not an Elitext backup.");
  const present=new Set(TABLES.filter(t=>Array.isArray(o[t])));for(const t of ["clients","invoices","payments"])if(!present.has(t))throw new Error("Backup is incomplete: "+t);
- const before=await dumpAll(db);
  const sharedTriggers=await db.q("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_shared_sync_%' AND sql IS NOT NULL");
- for(const t of LEDGER_TRIGGERS)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
- await db.exec("DROP TRIGGER IF EXISTS trg_client_interaction_sync_outbox");
- for(const t of sharedTriggers)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
  const loadSnapshot=async(snapshot:any,available:Set<string>)=>{
   const shared=new Set(["sync_shared_record_map","sync_shared_outbox"]);
   const corePresent=new Set([...available].filter(table=>!shared.has(table)));
   await loadAll(db,snapshot,corePresent);
-  // Replace sync state after domain rows are restored so even a partially
-  // recreated trigger cannot manufacture duplicate or stale queue events.
+  // Restore queue and mapping state after domain rows, without manufacturing new outbox events.
   for(const table of ["sync_shared_record_map","sync_shared_outbox"]){
    await db.exec(`DELETE FROM ${table}`);
    if(Array.isArray(snapshot[table]))for(const row of snapshot[table]){
-    const columns=Object.keys(row).filter(column=>/^\w+$/.test(column));
+    const columns=Object.keys(row).filter(column=>/^\\w+$/.test(column));
     await db.run(`INSERT INTO ${table}(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")})`,columns.map(column=>row[column]));
    }
   }
  };
- try{try{await loadSnapshot(o,present)}catch(e){await loadSnapshot(before,new Set(TABLES));throw new Error("Restore failed and your existing data was put back. Details: "+((e as any)?.message||e))}}
- finally{
+ await db.exec("BEGIN IMMEDIATE");
+ try{
+  for(const t of LEDGER_TRIGGERS)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
+  await db.exec("DROP TRIGGER IF EXISTS trg_client_interaction_sync_outbox");
+  for(const t of sharedTriggers)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
+  await loadSnapshot(o,present);
   for(const t of LEDGER_TRIGGERS)await db.exec(t.sql);
   if((await db.q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_interactions'")).length&&(await db.q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_outbox'")).length)await db.exec(CLIENT_INTERACTION_SYNC_TRIGGER);
   for(const t of sharedTriggers)if(t.sql)await db.exec(String(t.sql));
- }}
+  await db.exec("COMMIT");
+ }catch(e){
+  await db.exec("ROLLBACK").catch(()=>{});
+  throw new Error("Restore failed; your existing data was left unchanged. Details: "+((e as any)?.message||e));
+ }
+}
 /** Applies pending migrations. Every migration is safe to repeat, so a crash half-way is repaired on the next start. Returns the versions applied. */
 export async function runMigrations(db:Db,saveBackup:(name:string,json:string)=>Promise<string>){
  await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");
