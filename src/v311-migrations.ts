@@ -299,4 +299,14 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  ]
 }
 
+,
+{
+ version:3027,
+ name:"V14 shared order activity local outbox",
+ sql:[
+  sharedSyncTriggerScoped('order_events','order_activity',['id','order_id','at','username','kind','detail'],'id','order_id'),
+  "INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json) SELECT (SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'order_activity',CAST(e.id AS TEXT),CAST(e.order_id AS TEXT),'upsert',json_object('id',e.id,'order_id',e.order_id,'at',e.at,'username',e.username,'kind',e.kind,'detail',e.detail) FROM order_events e WHERE NOT EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.entity_type='order_activity' AND o.local_key=CAST(e.id AS TEXT) AND o.status IN('pending','synced','conflict'))"
+ ]
+}
+
 ];
