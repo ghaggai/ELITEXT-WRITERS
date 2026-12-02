@@ -2915,12 +2915,12 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
     let map=await sharedDomainMap("writer_earning",key),remote=map?remoteRows.find((r:any)=>r.id===map!.cloud_id):null,localTransitionApplied=false;
     if(!map){
      if(!canEarningManage)continue;
-     if(local.status!=="Pending approval")throw new Error("A pre-approved local earning needs its approval history migrated before first upload.");
+     
      const created=await api("/rest/v1/elitext_writer_earnings",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,organization_id:org,updated_by:session.user.id})},token) as any[];
      if(!Array.isArray(created)||created.length!==1)throw new Error("Writer earning creation could not be confirmed.");
      remote=created[0];
      await saveSharedDomainMap("writer_earning",key,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,order_id:remote.order_id,pages:remote.pages,rate_cents:remote.rate_cents,gross_cents:remote.gross_cents,bonus_cents:remote.bonus_cents,currency:remote.currency,required_levels:remote.required_levels,status:remote.status,current_level:remote.current_level,pay_ref:remote.pay_ref}));
-     await ack("writer_earning",key);continue;
+     map=await sharedDomainMap("writer_earning",key);
     }
     if(!remote)throw new Error("Mapped writer earning is missing from cloud.");
     // Desktop approvals are replayed through the same atomic RPC used by the browser.
