@@ -1913,10 +1913,12 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
 
 
 async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:SharedDesktopSyncResult){
- if(!await cloudPermission("finance.manage",token))return;
+ const canManage=await cloudPermission("finance.manage",token),canView=canManage||await cloudPermission("finance.view",token);
+ if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const timestampVersion=(v:string)=>Math.max(1,Date.parse(v)||1);
  const supplierValue=(r:any)=>({name:String(r.name),email:r.email||null,phone:r.phone||null,notes:r.notes||null,active:!!r.active});
+ if(canManage){
  const suppliers=await q("SELECT * FROM suppliers ORDER BY id LIMIT ?",[limit]);
  for(const row of suppliers){
   const key=String(row.id);if(!await sharedDomainDue("supplier",key))continue;
@@ -1949,6 +1951,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
     }
    }
   }catch(error){await sharedDomainFailure("supplier",key,error);result.errors.push({entity:"supplier",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
  }
  const remoteSuppliers=await api("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
