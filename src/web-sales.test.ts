@@ -11,7 +11,7 @@ const conflictUi=read("./App.tsx");
 describe("V3.11 browser sales workspace",()=>{
  it("loads the full safe lead and order fields from the organisation-scoped cloud tables",()=>{
   expect(cloud).toContain("estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version");
-  expect(cloud).toContain("client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version");
+  expect(cloud).toContain("client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,pages_submitted,pages_approved,writer_notes,submitted_at,reviewed_at,reviewed_by,version");
   expect(schema).toContain("foreign key (organization_id, client_id)");
   expect(schema).toContain("foreign key (organization_id, service_id)");
  });
