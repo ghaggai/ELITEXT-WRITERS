@@ -924,19 +924,28 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
    }
   }catch(error){result.errors.push({entity:"order_instruction",localId:String(remote.order_id),message:String((error as Error)?.message||error).slice(0,500)});}
  }
- await syncHrEmployees(token,limit,result);
- await syncHrLeaveAndCompensation(token,limit,result);
- await syncSensitiveEmployeeProfiles(token,limit,result);
- await syncFinanceSuppliersAndExpenses(token,limit,result);
- await syncInvoicesPaymentsAndAdjustments(token,limit,result);
- await syncAccountingMasterData(token,limit,result);
- await syncAccountingJournals(token,limit,result);
- await syncBankReconciliations(token,limit,result);
- await syncPayrollParameters(token,limit,result);
- await syncPayrollRuns(token,limit,result);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry','payroll_run','payslip','invoice','invoice_line','payment','credit_note','credit_note_line','refund') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,org,device]);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device,org,device]);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,org,device]);
+ let adaptersSucceeded=true;
+ const runAdapter=async(name:string,work:()=>Promise<void>)=>{try{await work();}catch(error){adaptersSucceeded=false;result.errors.push({entity:name,localId:"",message:String((error as Error)?.message||error).slice(0,500)});}};
+ await runAdapter("employee",()=>syncHrEmployees(token,limit,result));
+ await runAdapter("leave_request",()=>syncHrLeaveAndCompensation(token,limit,result));
+ await runAdapter("employee_payroll_profile",()=>syncSensitiveEmployeeProfiles(token,limit,result));
+ await runAdapter("supplier_expense",()=>syncFinanceSuppliersAndExpenses(token,limit,result));
+ await runAdapter("invoice_payment",()=>syncInvoicesPaymentsAndAdjustments(token,limit,result));
+ await runAdapter("accounting_master",()=>syncAccountingMasterData(token,limit,result));
+ await runAdapter("journal_entry",()=>syncAccountingJournals(token,limit,result));
+ await runAdapter("bank_reconciliation",()=>syncBankReconciliations(token,limit,result));
+ await runAdapter("payroll_parameter",()=>syncPayrollParameters(token,limit,result));
+ await runAdapter("payroll_run",()=>syncPayrollRuns(token,limit,result));
+ if(adaptersSucceeded){
+  const canHr=await cloudPermission("hr.manage",token),canFinance=await cloudPermission("finance.manage",token),canAccounting=await cloudPermission("accounting.manage",token),canPost=await cloudPermission("accounting.post",token),canPayroll=await cloudPermission("payroll.prepare",token);
+  const ack=async(types:string[],allowed:boolean)=>{if(allowed)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type IN("+types.map(()=>"?").join(",")+") AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,...types,org,device]);};
+  await ack(["employee","leave_request","employee_compensation"],canHr);
+  await ack(["supplier","expense","invoice","invoice_line","payment","credit_note","credit_note_line","refund"],canFinance);
+  await ack(["account","exchange_rate"],canAccounting);
+  await ack(["journal_entry"],canPost);
+  if(canPost)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device,org,device]);
+  if(canPayroll)await ack(["payroll_run","payslip","employee_payroll_profile"],true);
+ }
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type<>'order_instruction'",[org,device]))[0]?.n||0);
  return result;
 }
