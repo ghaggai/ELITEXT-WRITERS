@@ -1716,9 +1716,17 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
     if(found.length){
      const localId=Number(found[0].local_key),map=await sharedDomainMap("bank_reconciliation",String(localId));
      if(!map||map.sync_state==="conflict")continue;
-     const local=await localPayload(localId),localHash=await sharedDomainFingerprint(local);
+     const local=await localPayload(localId),localHash=await sharedDomainFingerprint(local),localHead=await q("SELECT status FROM reconciliations WHERE id=?",[localId]);
      const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type IN('bank_reconciliation','bank_statement_line') AND (local_key=? OR parent_local_key=?) AND status='pending' LIMIT 1",[org,device,String(localId),String(localId)]);
-     if(hash===map.last_synced_fingerprint&&localHash===map.last_synced_fingerprint)continue;
+     if(hash===map.last_synced_fingerprint&&localHash===map.last_synced_fingerprint){
+      if(remote.status==="Completed"&&String(localHead[0]?.status)!=="Done"){
+       await sharedApplyLocal(()=>xs("UPDATE reconciliations SET status='Done',done_at=? WHERE id=?",[remote.completed_at||new Date().toISOString(),localId]));
+      }else if(remote.status==="Draft"&&String(localHead[0]?.status)==="Done"){
+       await sharedDomainConflict("bank_reconciliation",String(localId),"The desktop shows a completed reconciliation but the cloud is still Draft. Manual review is required.");result.conflicts++;continue;
+      }
+      await saveSharedDomainMap("bank_reconciliation",String(localId),String(remote.id),Number(remote.version),hash);
+      continue;
+     }
      if(pending.length||(hash!==map.last_synced_fingerprint&&localHash!==map.last_synced_fingerprint&&hash!==localHash)){
       await sharedDomainConflict("bank_reconciliation",String(localId),"The cloud statement or matching status changed while this desktop also has local reconciliation changes. Neither version was overwritten.");result.conflicts++;continue;
      }
