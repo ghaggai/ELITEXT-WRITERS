@@ -98,6 +98,58 @@ export async function updateCloudPassword(password:string){
 }
 
 
+
+export type CloudProductionStage="Not Started"|"Drafting"|"Editing"|"Quality Review"|"Revision"|"Ready for Delivery"|"Delivered"|"Paused";
+export type CloudOrderWorkflow={organization_id:string;order_id:string;assigned_to:string|null;assigned_by:string|null;production_stage:CloudProductionStage;version:number;paused_from_stage:CloudProductionStage|null;updated_at:string};
+export type CloudOrderWorkflowEvent={id:number;event_type:string;from_value:string|null;to_value:string|null;workflow_version:number;actor_user_id:string;occurred_at:string};
+export type CloudTeamMember={organization_id:string;user_id:string;role:string;active:boolean};
+export type CloudOrderPermission="orders.view_all"|"orders.assign"|"orders.update_stage";
+
+/** Read shared cloud workflow data through the stable local-to-cloud order mapping. */
+export async function cloudOrderWorkflow(localOrderId:number):Promise<CloudOrderWorkflow|null>{
+ if(!session||!membership)throw new Error("Connect the cloud account to view the shared production workflow.");
+ const mapping=await localCloudRecordMap("order",localOrderId);
+ if(!mapping||mapping.sync_state!=="synced")return null;
+ const rows=await api("/rest/v1/elitext_order_workflows?select=organization_id,order_id,assigned_to,assigned_by,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&order_id=eq."+encodeURIComponent(mapping.cloud_id),{method:"GET"},await accessToken());
+ if(!Array.isArray(rows)||rows.length>1)throw new Error("The shared production workflow returned an invalid response.");
+ return rows[0]||null;
+}
+export async function cloudOrderWorkflowEvents(localOrderId:number):Promise<CloudOrderWorkflowEvent[]>{
+ if(!session||!membership)throw new Error("Connect the cloud account to view shared workflow history.");
+ const mapping=await localCloudRecordMap("order",localOrderId);
+ if(!mapping||mapping.sync_state!=="synced")return [];
+ const rows=await api("/rest/v1/elitext_order_workflow_events?select=id,event_type,from_value,to_value,workflow_version,actor_user_id,occurred_at&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&order_id=eq."+encodeURIComponent(mapping.cloud_id)+"&order=occurred_at.desc,id.desc",{method:"GET"},await accessToken());
+ if(!Array.isArray(rows))throw new Error("The shared workflow history returned an invalid response.");
+ return rows;
+}
+export async function cloudOrderTeamMembers():Promise<CloudTeamMember[]>{
+ if(!session||!membership)throw new Error("Connect the cloud account to manage shared assignments.");
+ const rows=await api("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&active=eq.true&order=created_at.asc,user_id.asc",{method:"GET"},await accessToken());
+ if(!Array.isArray(rows))throw new Error("The organisation team list returned an invalid response.");
+ return rows;
+}
+export async function cloudMyOrderPermissions():Promise<CloudOrderPermission[]>{
+ if(!session||!membership)return [];
+ if(["owner","admin"].includes(membership.role))return ["orders.view_all","orders.assign","orders.update_stage"];
+ const rows=await api("/rest/v1/elitext_member_permissions?select=permission,allowed&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&user_id=eq."+encodeURIComponent(session.user.id),{method:"GET"},await accessToken());
+ if(!Array.isArray(rows))throw new Error("Could not load your shared order permissions.");
+ return rows.filter((row:any)=>row.allowed===true).map((row:any)=>row.permission).filter((p:any)=>["orders.view_all","orders.assign","orders.update_stage"].includes(p));
+}
+export async function cloudAssignOrder(localOrderId:number,assigneeId:string|null,expectedVersion:number):Promise<void>{
+ if(!session||!membership)throw new Error("Connect the cloud account before changing shared assignments.");
+ if(!Number.isSafeInteger(expectedVersion)||expectedVersion<1)throw new Error("The workflow version is invalid. Refresh the order and try again.");
+ const mapping=await localCloudRecordMap("order",localOrderId);
+ if(!mapping||mapping.sync_state!=="synced")throw new Error("Synchronise this order before assigning it in the shared workflow.");
+ await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:membership.organization_id,p_order_id:mapping.cloud_id,p_assigned_to:assigneeId,p_expected_version:expectedVersion})},await accessToken());
+}
+export async function cloudUpdateOrderProductionStage(localOrderId:number,stage:CloudProductionStage,expectedVersion:number):Promise<void>{
+ if(!session||!membership)throw new Error("Connect the cloud account before changing the production stage.");
+ if(!Number.isSafeInteger(expectedVersion)||expectedVersion<1)throw new Error("The workflow version is invalid. Refresh the order and try again.");
+ const mapping=await localCloudRecordMap("order",localOrderId);
+ if(!mapping||mapping.sync_state!=="synced")throw new Error("Synchronise this order before updating its shared production stage.");
+ await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:membership.organization_id,p_order_id:mapping.cloud_id,p_stage:stage,p_expected_version:expectedVersion})},await accessToken());
+}
+
 export type CloudEntityType="client"|"service"|"lead"|"order";
 export type LocalCloudRecordMap={organization_id:string;device_id:string;entity_type:CloudEntityType;local_id:number;cloud_id:string;base_remote_version:number;last_synced_fingerprint:string;local_version:number;sync_state:"synced"|"pending"|"conflict"};
 
