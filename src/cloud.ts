@@ -961,10 +961,18 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
   const hash=await sharedDomainFingerprint(localValue);
   try{
    if(!map){
-    const remote=await api("/rest/v1/elitext_hr_employees?select=id,version&on_conflict=organization_id,employee_number",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...localValue,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
+    const existing=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version&organization_id=eq."+encodeURIComponent(org)+"&employee_number=eq."+encodeURIComponent(String(row.emp_no)),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The cloud employee lookup is invalid.");
+    if(existing.length){
+     const e=existing[0],existingValue={employee_number:String(e.employee_number),full_name:String(e.full_name),work_email:e.work_email||null,phone:e.phone||null,job_title:e.job_title||null,department:e.department||null,start_date:String(e.start_date),employment_type:String(e.employment_type),status:String(e.status),end_date:e.end_date||null,notes:e.notes||null};
+     const existingHash=await sharedDomainFingerprint(existingValue);
+     await saveSharedDomainMap("employee",key,String(e.id),Number(e.version),existingHash);
+     if(existingHash!==hash){await sharedDomainConflict("employee",key,"An employee with this employee number already exists in the cloud with different details. Both copies were preserved.");result.conflicts++;}
+     continue;
+    }
+    const remote=await api("/rest/v1/elitext_hr_employees?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...localValue,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud did not confirm the employee record.");
     await saveSharedDomainMap("employee",key,String(remote[0].id),Number(remote[0].version),hash);
-    result.orderInstructionsUploaded+=0;
    }else if(map.sync_state!=="conflict"){
     const remote=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud employee record is missing or inaccessible.");
