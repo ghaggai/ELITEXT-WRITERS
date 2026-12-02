@@ -1393,7 +1393,6 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    }catch(error){await sharedDomainFailure("invoice",key,error);result.errors.push({entity:"invoice",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
- }
  const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteInvoices))throw new Error("The cloud invoice list is invalid.");
  for(const remote of remoteInvoices){
