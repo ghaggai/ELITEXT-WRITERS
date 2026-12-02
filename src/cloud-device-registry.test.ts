@@ -112,7 +112,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   const master=fs.readFileSync(new URL("./web/MasterDataWorkspace.tsx",import.meta.url),"utf8");
   const sales=fs.readFileSync(new URL("./web/SalesWorkspace.tsx",import.meta.url),"utf8");
   expect(web).toContain('["owner","admin","staff"]');
-  expect(webApp).toContain('session.role==="staff"?sections.filter');
+  expect(webApp).toContain("visibleWebGroups(session,permissions)");\n  expect(webApp).toContain("WEB_SECTIONS");
   expect(master).toContain('const canManage=["owner","admin"].includes(session.role)');
   expect(sales).toContain('const canManage=["owner","admin"].includes(session.role)');
  });
