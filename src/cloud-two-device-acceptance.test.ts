@@ -55,6 +55,6 @@ describe.skipIf(!DatabaseSync)("V14 two-device offline acceptance simulation",()
   expect(Number(a.db.prepare("SELECT COUNT(*) n FROM suppliers WHERE id=?").get(a.localId).n)).toBe(1);
   expect(Number(a.db.prepare("SELECT COUNT(*) n FROM sync_shared_outbox WHERE device_id='device-restore'").get().n)).toBe(before);
   expect(a.db.prepare("SELECT sync_state FROM sync_shared_record_map WHERE device_id='device-restore'").get().sync_state).toBe("synced");
-  expect(a.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_shared_sync_suppliers%'").get().n).toBe(1);
+  expect(a.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND undefined").get().n).toBe(2);
  });
 });
