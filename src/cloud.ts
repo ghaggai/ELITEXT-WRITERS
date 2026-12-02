@@ -952,6 +952,17 @@ async function sharedDomainConflict(entity:string,localKey:string,message:string
  await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
  await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE entity_type=? AND local_key=? AND status='pending'",[message.slice(0,500),entity,localKey]);
 }
+async function sharedDomainFailure(entity:string,localKey:string,error:unknown){
+ const message=String((error as Error)?.message||error).slice(0,500);
+ await xs("UPDATE sync_shared_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+'||CASE WHEN attempt_count>=7 THEN 3600 ELSE 30*(1 << attempt_count) END||' seconds') WHERE entity_type=? AND local_key=? AND status='pending'",[message,entity,localKey]);
+}
+async function sharedDomainDue(entity:string,localKey:string):Promise<boolean>{
+ const pending=await q("SELECT id FROM sync_shared_outbox WHERE entity_type=? AND local_key=? AND status='pending' LIMIT 1",[entity,localKey]);
+ if(!pending.length)return true;
+ const due=await q("SELECT id FROM sync_shared_outbox WHERE entity_type=? AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[entity,localKey]);
+ return due.length>0;
+}
+
 async function sharedApplyLocal(work:()=>Promise<unknown>){
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply','1') ON CONFLICT(key) DO UPDATE SET value='1'");
  try{await work()}finally{await xs("UPDATE sync_metadata SET value='0' WHERE key='cloud_sync_apply'");}
@@ -999,7 +1010,7 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
      await saveSharedDomainMap("employee",key,map.cloud_id,Number(patched[0].version),hash);
     }
    }
-  }catch(error){result.errors.push({entity:"employee",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("employee",key,error);result.errors.push({entity:"employee",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remoteRows=await api("/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteRows))throw new Error("The cloud employee list is invalid.");
@@ -1052,7 +1063,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
       await saveSharedDomainMap("leave_request",key,map.cloud_id,Number(patched[0].version),hash);
      }
     }
-   }catch(error){result.errors.push({entity:"leave_request",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("leave_request",key,error);result.errors.push({entity:"leave_request",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
  if(await cloudPermission("payroll.prepare",token)){
@@ -1070,7 +1081,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("employee_compensation",key,"Compensation history is append-only. A locally changed historical entry requires a correction record, not an overwrite.");result.conflicts++;
     }
-   }catch(error){result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("employee_compensation",key,error);result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
   if(await cloudPermission("payroll.prepare",token)){
@@ -1215,7 +1226,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
       }else await sharedDomainConflict("invoice",key,"Draft invoice edits require line-level reconciliation before they can be pushed. No line items were overwritten."); 
      }
     }
-   }catch(error){result.errors.push({entity:"invoice",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("invoice",key,error);result.errors.push({entity:"invoice",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
  const remoteInvoices=await api("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
@@ -1271,7 +1282,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     const remoteInvoice=await api("/rest/v1/elitext_finance_invoices?select=version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(invoice.cloud_id),{method:"GET"},token) as any[];
     const invMap=await sharedDomainMap("invoice",String(payment.invoice_id));if(remoteInvoice?.[0]&&invMap)await saveSharedDomainMap("invoice",String(payment.invoice_id),invoice.cloud_id,Number(remoteInvoice[0].version),invMap.last_synced_fingerprint);
    }
-  }catch(error){result.errors.push({entity:"payment",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("payment",key,error);result.errors.push({entity:"payment",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remotePayments=await api("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remotePayments))throw new Error("The cloud payment list is invalid.");
@@ -1367,7 +1378,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("bank_reconciliation",key,"Bank reconciliation records are controlled by matching and completion workflows. A changed local reconciliation requires manual review.");result.conflicts++;
     }
-   }catch(error){result.errors.push({entity:"bank_reconciliation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("bank_reconciliation",key,error);result.errors.push({entity:"bank_reconciliation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
  if(canView){
@@ -1501,7 +1512,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
       else await api("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:cloudRunId,p_type:type,p_amount_cents:amount,p_paid_at:String(run.remitted_at),p_reference:reference})},token);
      }
     }
-   }catch(error){result.errors.push({entity:"payroll_run",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("payroll_run",key,error);result.errors.push({entity:"payroll_run",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
  if(canView){
@@ -1593,7 +1604,7 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
     }
    }
    if(canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[key+":%"]);
-  }catch(error){result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("payroll_parameter",key,error);result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  if(canPrepare){
   const remoteRows=await api("/rest/v1/elitext_payroll_parameters?select=id,version,effective_from,parameters&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
@@ -1669,7 +1680,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("journal_entry",key,"Posted journals are immutable. A local mismatch requires a correcting journal, not an overwrite.");result.conflicts++;
     }
-   }catch(error){result.errors.push({entity:"journal_entry",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("journal_entry",key,error);result.errors.push({entity:"journal_entry",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
  if(canView){
@@ -1740,7 +1751,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
      await saveSharedDomainMap("account",key,map.cloud_id,version(patched[0].updated_at),hash);
     }
    }
-  }catch(error){result.errors.push({entity:"account",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("account",key,error);result.errors.push({entity:"account",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remoteAccounts=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=code.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteAccounts))throw new Error("The cloud chart of accounts is invalid.");
@@ -1760,7 +1771,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
     if(found.length){const r=found[0],remoteHash=await sharedDomainFingerprint({effective_date:String(r.effective_date),kes_per_usd:Number(r.kes_per_usd),note:r.note||null});await saveSharedDomainMap("exchange_rate",key,String(r.id),1,remoteHash);if(remoteHash!==hash){await sharedDomainConflict("exchange_rate",key,"An exchange rate already exists for this effective date with different values.");result.conflicts++;}}
     else{const created=await api("/rest/v1/elitext_accounting_exchange_rates?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the exchange rate.");await saveSharedDomainMap("exchange_rate",key,String(created[0].id),1,hash);}
    }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){await sharedDomainConflict("exchange_rate",key,"Exchange-rate history is append-only; a changed local rate needs a new effective date.");result.conflicts++;}
-  }catch(error){result.errors.push({entity:"exchange_rate",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("exchange_rate",key,error);result.errors.push({entity:"exchange_rate",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remoteRates=await api("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note,created_by,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=effective_date.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteRates))throw new Error("The cloud exchange-rate history is invalid.");
@@ -1808,7 +1819,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
      await saveSharedDomainMap("supplier",key,map.cloud_id,timestampVersion(patched[0].updated_at),hash);
     }
    }
-  }catch(error){result.errors.push({entity:"supplier",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("supplier",key,error);result.errors.push({entity:"supplier",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remoteSuppliers=await api("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
@@ -1858,7 +1869,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
      await saveSharedDomainMap("expense",key,map.cloud_id,timestampVersion(patched[0].updated_at),hash);
     }
    }
-  }catch(error){result.errors.push({entity:"expense",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("expense",key,error);result.errors.push({entity:"expense",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remoteExpenses=await api("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteExpenses))throw new Error("The cloud expense list is invalid.");
@@ -1916,7 +1927,7 @@ async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:Sh
      await saveSharedDomainMap("employee_payroll_profile",key,map.cloud_id,Number(updated[0].version),hash);
     }
    }
-  }catch(error){result.errors.push({entity:"employee_payroll_profile",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }catch(error){await sharedDomainFailure("employee_payroll_profile",key,error);result.errors.push({entity:"employee_payroll_profile",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  const remoteRows=await api("/rest/v1/elitext_payroll_tax_profiles?select=id,employee_id,version,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption&organization_id=eq."+encodeURIComponent(org)+"&limit="+limit,{method:"GET"},token) as any[];
  if(!Array.isArray(remoteRows))throw new Error("The restricted payroll profile list is invalid.");
