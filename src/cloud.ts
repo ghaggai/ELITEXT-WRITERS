@@ -2109,6 +2109,21 @@ export async function listSharedDesktopSyncConflicts():Promise<{entityType:"orde
  return output;
 }
 
+export async function listSharedDomainSyncIssues():Promise<{entityType:string;localId:string;status:string;attempts:number;lastError:string|null;nextRetryAt:string|null;updatedAt:string|null}[]>{
+ if(!cloudConnected())return [];
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ return await q("SELECT o.entity_type,o.local_key,o.status,o.attempt_count,o.last_error,o.next_attempt_at,o.created_at FROM sync_shared_outbox o JOIN (SELECT entity_type,local_key,MAX(id) id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status IN('pending','conflict','failed') GROUP BY entity_type,local_key) latest ON latest.id=o.id ORDER BY o.id DESC LIMIT 100",[org,device]) as any[];
+}
+export async function retrySharedDomainSyncIssue(entityType:string,localId:string):Promise<void>{
+ if(!cloudConnected())throw new Error("Connect the cloud account before retrying synchronisation.");
+ if(!entityType.trim()||!localId.trim())throw new Error("A sync record type and local ID are required.");
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const rows=await q("SELECT status FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? ORDER BY id DESC LIMIT 1",[org,device,entityType,localId]);
+ if(!rows.length)throw new Error("The queued sync issue no longer exists.");
+ if(rows[0].status==="conflict")throw new Error("This is a data conflict, not a retryable network failure. Resolve it through the relevant record workflow.");
+ await xs("UPDATE sync_shared_outbox SET status='pending',attempt_count=0,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status IN('pending','failed')",[org,device,entityType,localId]);
+}
+
 export async function resolveSharedDesktopSyncConflict(localOrderId:number,choice:"local"|"cloud"):Promise<void>{
  if(!session||!membership)throw new Error("Connect the cloud account before resolving shared-record conflicts.");
  if(!Number.isSafeInteger(localOrderId)||localOrderId<1)throw new Error("A valid local order ID is required.");
