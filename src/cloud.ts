@@ -2398,9 +2398,24 @@ const remoteExpenses=await apiPaged("/rest/v1/elitext_finance_expenses?select=id
  if(!Array.isArray(remoteExpenses))throw new Error("The cloud expense list is invalid.");
  for(const r of remoteExpenses){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='expense' AND cloud_id=?",[org,device,r.id]);
-  if(found.length)continue;
   const supplier=r.supplier_id?await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.supplier_id]):[];
   if(r.supplier_id&&!supplier.length)continue;
+  if(found.length){
+   const localId=String(found[0].local_key),map=await sharedDomainMap("expense",localId);if(!map||map.sync_state==="conflict")continue;
+   const localRows=await q("SELECT * FROM expenses WHERE id=?",[Number(localId)]);if(!localRows.length)continue;
+   const localSupplier=localRows[0].supplier_id?await sharedDomainMap("supplier",String(localRows[0].supplier_id)):null;
+   const localValue=expenseValue(localRows[0],localSupplier?.cloud_id||null),remoteValue=expenseValue(r,r.supplier_id||null);
+   const localHash=await sharedDomainFingerprint(localValue),remoteHash=await sharedDomainFingerprint(remoteValue);
+   if(localHash===remoteHash){await saveSharedDomainMap("expense",localId,String(r.id),timestampVersion(r.updated_at),remoteHash);continue;}
+   if(localHash===map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint){
+    await sharedApplyLocal(()=>xs("UPDATE expenses SET supplier_id=?,description=?,category=?,amount_cents=?,ccy=?,date=?,status=?,bill_ref=?,reject_reason=?,paid_from=?,paid_at=?,pay_ref=?,paid_by=?,cancelled_by=?,cancelled_at=?,cancel_reason=? WHERE id=?",[supplier.length?Number(supplier[0].local_key):null,r.description,r.category,r.amount_cents,r.currency,r.expense_date,expenseStatus(r.status),r.reference,r.notes,r.paid_from,r.paid_at,r.payment_reference,r.paid_by,r.cancelled_by,r.cancelled_at,r.cancel_reason,Number(localId)]));
+    await saveSharedDomainMap("expense",localId,String(r.id),timestampVersion(r.updated_at),remoteHash);continue;
+   }
+   if(localHash!==map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("expense",localId,"Local and cloud expense details changed independently. Neither copy was overwritten.");result.conflicts++;continue;
+   }
+   result.errors.push({entity:"expense",localId,message:"Local expense details changed but this account does not have the required expense permission to publish them."});continue;
+  }
   const number=String(r.reference||("CLOUD-"+String(r.id).slice(0,8))),localDuplicate=await q("SELECT id FROM expenses WHERE number=?",[number]);
   const value={supplier_id:r.supplier_id||null,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.currency),expense_date:String(r.expense_date),status:String(r.status),reference:r.reference||null,notes:r.notes||null,paid_from:r.paid_from||null,paid_at:r.paid_at||null,payment_reference:r.payment_reference||null,cancelled_at:r.cancelled_at||null,cancel_reason:r.cancel_reason||null},hash=await sharedDomainFingerprint(value);
   if(localDuplicate.length){result.errors.push({entity:"expense",localId:String(localDuplicate[0].id),message:"A local expense has the same reference but no cloud mapping; manual identity review is required."});continue;}
