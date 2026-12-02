@@ -262,7 +262,7 @@ describe("V14 organisation-scoped outbox triggers",()=>{
   expect(migrations).toContain("sharedSyncUpdateTriggerScoped");
  });
  it("creates separate employee and restricted payroll-profile triggers",()=>{
-  expect(migrations).toContain("trg_shared_sync_employees_employee");
-  expect(migrations).toContain("trg_shared_sync_employees_employee_payroll_profile");
+  expect(migrations).toContain("sharedSyncTriggerScoped('employees','employee'");
+  expect(migrations).toContain("sharedSyncTriggerScoped('employees','employee_payroll_profile'");
  });
 });
