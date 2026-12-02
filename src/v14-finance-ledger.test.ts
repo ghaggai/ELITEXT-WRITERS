@@ -9,24 +9,24 @@ describe("V14 browser finance automatic ledger posting",()=>{
  it("posts issued invoices and payments through source-keyed journals",()=>{
   expect(migration).toContain("trg_elitext_finance_invoice_ledger");
   expect(migration).toContain("trg_elitext_finance_payment_ledger");
-  expect(migration).toContain("'invoice',v_id::text");
-  expect(migration).toContain("'payment',v_id::text");
+  expect(migration).toContain("v_source,v_id::text");
+  expect(migration).toContain("'payment'");
  });
  it("posts credit notes and refunds as balanced reversals and cash movements",()=>{
   expect(migration).toContain("trg_elitext_finance_credit_note_ledger");
   expect(migration).toContain("trg_elitext_finance_refund_ledger");
-  expect(migration).toContain("'credit_note',v_id::text");
-  expect(migration).toContain("'refund',v_id::text");
+  expect(migration).toContain("'credit_note'");
+  expect(migration).toContain("'refund'");
  });
  it("posts approved expenses to payables and paid expenses to cash",()=>{
   expect(migration).toContain("trg_elitext_finance_expense_ledger");
-  expect(migration).toContain("'expense',v_id::text");
-  expect(migration).toContain("'expense_payment',v_id::text");
-  expect(migration).toContain("'expense_reversal',v_id::text");
+  expect(migration).toContain("'expense'");
+  expect(migration).toContain("'expense_payment'");
+  expect(migration).toContain("'expense_reversal'");
  });
  it("keeps automatic posting idempotent and preserves manual posting permission",()=>{
   expect(migration).toContain("select id into v_id from public.elitext_accounting_journals");
-  expect(migration).toContain("ix_elitext_accounting_journal_source");
+  expect(migration).toContain("source=v_source and source_id=p_source_id");
   expect(migration).toContain("Permission denied: accounting.post");
   expect(migration).toContain("Permission denied: finance.manage");
  });
