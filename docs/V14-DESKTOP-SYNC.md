@@ -1,62 +1,60 @@
 # V14 desktop synchronisation
 
-## Current implementation boundary
+## Architecture
 
-V14 extends the existing offline-first desktop sync without changing the local SQLite business tables. The local database remains usable while disconnected. Supabase requests run only after a local user has paired the installation with the same organisation and cloud identity.
+V14 keeps SQLite as the desktop system of record while offline and synchronises through the authenticated Supabase user. Desktop sync never uses a service-role key.
 
-### Existing operational sync
+- `sync_shared_record_map` maps local keys to cloud UUIDs per organisation and device, retaining the last acknowledged remote version and fingerprint.
+- `sync_shared_outbox` captures local changes in the same SQLite transaction as the business write.
+- Migration 3024 scopes every outbox event to the bound organisation and device. Legacy unscoped events are bound when the installation is paired.
+- Local-domain failures record an error and exponential retry time (30 seconds up to one hour). Conflict events are not retried as ordinary writes.
+- Cloud permission checks are combined with local permission checks. Read-only members can download supported records without receiving write access.
+- Cloud pulls are applied with sync triggers suppressed, so a pull does not create a second upload event.
+- Backups include record mappings and queued events. Restore suspends shared triggers while restoring and then reinstalls them.
 
-The existing protocol synchronises clients, services, leads and order headers. It uses durable local-to-cloud mappings, remote version checks, local fingerprints, conflict states and explicit owner/admin conflict resolution.
+The existing operational protocol continues to synchronise clients, services, leads and order headers. Order instructions have bidirectional version-checked sync and explicit Keep local / Use cloud resolution in Settings > Cloud sync.
 
-### Shared-record local queue
+## Current domain coverage
 
-Migration 3020 adds:
+| Domain | Current desktop sync behaviour | Remaining limitation |
+|---|---|---|
+| Employees | Bidirectional employee master-data sync; payroll preparers can download employee data without editing it | Full live role testing still required |
+| Leave | Bidirectional leave-request sync; employee self-service is restricted to the current employee identity | Legacy requests without a recorded requester are held; local approvals by another user are uploaded as Pending for cloud re-approval |
+| Compensation | Effective-dated compensation history sync | Conflicting histories require manual review |
+| Payroll profiles | Separate permission-gated sync for tax identifiers, bank details, statutory exemptions and deductions | Requires payroll.prepare and live privacy/RLS testing |
+| Suppliers | Bidirectional sync for name, email, phone, notes and active state | Supplier code, contact person, KRA PIN, currency and payment terms are not yet represented in the cloud supplier schema |
+| Expenses | Bidirectional sync for Recorded/Submitted, Approved and Rejected states | Paid and Cancelled states are not yet supported by the cloud schema; approval identity must be verified |
+| Invoices | Multi-line invoice push and pull; server-side total validation; version-guarded draft-to-issued transition; duplicate-safe first upload | Post-sync draft line edits are conflicts until safe line reconciliation is implemented; voiding uses the cloud workflow |
+| Payments | Immutable payment push and pull with unique references and invoice-currency validation | A payment without a reference is held for review |
+| Credit notes | Credit note header and line push/pull; issue transition uses a remote version guard | Desktop authoring UI is not yet available |
+| Refunds | Immutable refund push/pull, requiring mapped original payment and invoice | Desktop authoring UI is not yet available |
+| Chart of accounts | Bidirectional account sync | Concurrent edits are conflicts |
+| Exchange rates | Effective-dated sync; existing dates are append-only | Corrections require a new effective date |
+| Journals | Posted journals upload through the server-side balanced-journal RPC; cloud journals and lines download transactionally | Posted entries remain immutable; reversal linking needs further validation |
+| Bank reconciliation | Reconciliation headers and statement lines sync through mapped cash accounts and posted journal lines; matching/completion use server RPCs | Complex ignored-line and cross-device cases still need live testing |
+| Payroll parameters | Effective-dated parameter sets sync as versioned records | Conflicting statutory settings require manual review |
+| Payroll runs and payslips | Server-side payroll preparation, review, one-level approval, payment and remittance RPCs; cloud runs and payslips can be imported | Multi-level/system approvals are not replayed as another user; mapped-run status refresh and full two-person testing remain |
 
-- `sync_shared_record_map`: per-organisation, per-device local keys, cloud UUIDs, last acknowledged remote versions, fingerprints and conflict state.
-- `sync_shared_outbox`: durable local snapshots, retry schedule, attempt count and last error.
-- SQLite triggers that queue changes to supplier, expense, employee, compensation, leave, invoice, invoice-line, payment, account, exchange-rate, journal, payroll parameter, payroll-run and payslip records.
-- A dedicated instruction trigger for order creation and instruction edits.
-- A one-time backfill of existing non-empty order instructions.
+## Important safety rules
 
-Queue triggers run in the same SQLite statement as the business write. No network call is made from a SQLite trigger.
+- The server revalidates payroll calculations. A desktop calculation rejected by the cloud is surfaced; the adapter does not bypass the validation.
+- Payroll approval identities are not impersonated. A local decision that cannot be attributed to the current cloud user is held for cloud re-approval.
+- Posted journals, payments and refunds are immutable. Corrections require new correcting records.
+- Invoice and credit-note totals are checked against line calculations before upload.
+- A first-upload collision with different content becomes a conflict. The adapter does not overwrite the other device's record.
+- Sensitive employee payroll fields are never included in the ordinary employee payload.
+- Permission failures do not crash the rest of the sync cycle. Each domain adapter reports its own error.
 
-### Implemented shared-record network adapter
+## Remaining work before Step 1 can be declared complete
 
-Order instructions are now bidirectional:
+1. Add the missing supplier fields to the cloud schema and sync them in both directions.
+2. Add controlled cloud payment/cancellation support for expenses, including verified actor identity and audit fields.
+3. Complete safe draft-invoice line reconciliation and cloud-to-desktop status refresh for mapped payroll runs.
+4. Add a general conflict review and resolution experience for finance, HR, accounting and payroll. The current Keep local / Use cloud UI is still limited to order instructions; non-instruction conflicts are preserved and reported but are not yet generally resolvable in the UI.
+5. Complete pagination for remote downloads beyond the configured sync batch size.
+6. Run real two-device tests for offline edits, concurrent changes, duplicate delivery, backoff/retry, reconnect, backup/restore and conflict resolution.
+7. Test RLS with owner, finance, HR, payroll preparer, payroll approver and ordinary employee accounts. Automated CI tests alone do not prove production RLS behaviour.
 
-1. The desktop order must already have a confirmed cloud order mapping.
-2. New instruction records are inserted only when no cloud record exists.
-3. Updates use the cloud instruction version as an optimistic concurrency guard.
-4. Cloud-originated edits are applied locally only if the local fingerprint is unchanged and no local edit is pending.
-5. Simultaneous edits, stale versions and first-upload collisions are preserved as conflicts. Neither copy is silently overwritten.
-6. Conflict resolution is explicit in Settings > Cloud sync.
-7. The order-instruction table's Supabase RLS policies remain the final permission boundary; desktop sync does not use a service-role key.
+## Validation boundary
 
-The desktop runs this adapter during its normal cloud sync cycle, when the user requests a manual sync, and after the browser/device comes online.
-
-### Backup and restore
-
-The new mapping and queue tables are included in JSON backups. Restore suspends shared sync triggers while replacing domain rows, then restores the saved queue and mappings. This prevents a restore from manufacturing duplicate upload events.
-
-## Delivered HR sync tranche\n\nThe current V14 branch now includes bidirectional employee master-data sync, leave-request sync, append-only compensation-history sync, and a separate restricted employee payroll-profile adapter. Employee identifiers, bank details, statutory exemptions and payroll deductions are excluded from the general employee payload. Payroll profiles and compensation use the `payroll.prepare` permission; employee and leave records use `hr.manage`. Updates compare local fingerprints and remote versions, and conflicting edits are retained for review.\n\nThis tranche is implemented in the desktop sync cycle, but still requires live two-device role testing. The current conflict UI is still limited to order instructions, so non-instruction conflicts are surfaced as sync errors and must not be considered fully resolved.\n\n## Delivered supplier and expense sync tranche\n\nThe desktop sync cycle now includes finance-managed supplier and expense adapters. Supplier and expense changes use `updated_at` compare-and-swap because these remote tables do not expose numeric versions. Expenses require their supplier mapping first. The adapter supports Submitted/Recorded, Approved and Rejected states. Draft expenses are not uploaded, and Paid/Cancelled local states are deliberately not downgraded because the current cloud expense schema does not represent them. The current supplier cloud schema also does not carry every desktop-only field (such as supplier code, contact person, KRA PIN, currency and terms), so those fields still need a schema-level parity decision.\n\n## Delivered accounting master-data sync tranche\n\nThe desktop now synchronises chart-of-account records and effective-dated exchange rates under `accounting.manage`. Account updates use remote `updated_at` compare-and-swap; exchange-rate history is append-only and differing values for an existing effective date are conflicts rather than overwrites. Journal entries and lines are not yet synchronised: those must use the server-side posting RPC so balanced, posted journals remain immutable.\n\n## Delivered posted-journal sync tranche\n\nPosted local journals now upload through the `elitext_post_accounting_journal` RPC. The server revalidates balanced totals, account availability and period controls before posting. Cloud posted journals can be downloaded with their lines; local imports are applied as a single SQLite transaction with outbox triggers suppressed. Posted journal records are treated as immutable; changes are conflicts, not updates. Journal line ordering is canonicalised for stable fingerprints.\n\nThis does not yet cover bank statement/reconciliation data, journal reversal linking, and role-specific multi-device acceptance testing.\n\n## Delivered statutory payroll parameter sync tranche\n\nEffective-dated payroll parameter sets now synchronise as one versioned record per effective date. Configuration writes require `payroll.config`; read/download access is separately gated by `payroll.prepare` or `payroll.config`. Updates use remote versions, and independently changed statutory parameters are retained as conflicts rather than silently merged.\n\nPayroll runs, approvals, payslips, payments and remittances still require their server-side payroll RPC workflows and are not yet synchronised.\n\n## Delivered bank reconciliation sync tranche\n\nBank reconciliation headers and statement lines now synchronise using mapped cash/bank accounts and mapped posted journal lines. Matching is performed through `elitext_match_bank_statement_line`, and completed reconciliations use `elitext_complete_bank_reconciliation`; the desktop does not directly mark a cloud reconciliation complete. The adapter derives the opening balance from the local closing balance and signed statement transactions. A local reconciliation marked Done with ignored or unmatched lines is not promoted to Completed in the cloud and is reported for review.\n\n## Delivered payroll run and payslip sync tranche\n\nPayroll runs now use the server-side `elitext_create_payroll_run` workflow, which revalidates the statutory calculation and effective-dated employee data before creating cloud payslips. Review, approval, payment and statutory remittance operations use their dedicated RPCs. Payroll approvals are never impersonated: the adapter checks whether the local reviewer/approver identity matches the currently authenticated cloud user. Multi-level or system approvals that cannot be faithfully attributed are retained as conflicts for approval in the cloud. Cloud payroll runs, approvals, paid payslip states and statutory remittance references can be imported to the desktop.\n\nThis still needs full role-based live testing, especially two-person approvals, terminated employees, prorated/unpaid-leave runs, and the exact interaction between local and server statutory calculations. A server rejection is surfaced rather than bypassed.\n\n## Delivered invoice, payment, credit note and refund sync tranche\n\nDesktop invoices now upload through the server-side multi-line invoice RPC, with local totals checked against the computed line items before upload. Draft-to-issued transitions use the remote version guard and invoice issue validation. Invoice creation is idempotent across retries by checking the invoice number before creating a new cloud record. Payment uploads require unique references and use the invoice currency; cloud credit notes and refunds are downloaded only after their parent invoice/payment mappings exist. Local credit note and refund records can also be pushed: credit notes upload their lines and use the version-guarded issue transition; refunds are immutable and require mapped original payment and invoice records.\n\nThe current desktop model does not yet provide full credit-note/refund authoring workflows. These records are stored locally for synchronisation and visibility, but creating and managing them from the desktop remains part of desktop feature parity. Invoice edits after first sync are treated as conflicts pending a safe draft-line reconciliation workflow.\n\n## Leave request actor integrity\n\nA new local migration records the username that submitted each leave request. New requests now preserve that actor. Legacy requests without requester identity are not uploaded under the sync operator's account. Employee self-service users can download their own employee mapping and synchronise only leave requests submitted under their own local identity. Payroll preparers can download employee master records without gaining permission to edit those records. If a desktop request was already approved or rejected locally, it is uploaded as Pending and flagged for cloud re-approval rather than impersonating the original approver.\n\n## Organisation and device isolation for the offline queue\n\nMigration 3024 adds organisation and device ownership to every shared outbox event. All finance, HR, payroll and instruction triggers now capture the active cloud organisation and installation identity. Existing unscoped offline events are assigned to the bound organisation on first authenticated sync. Queue retries, conflict updates, acknowledgements and pending counts are scoped to that same organisation and device. Employee master-data and restricted payroll-profile triggers now have distinct trigger identities, preventing the sensitive-profile trigger from being shadowed by the ordinary employee trigger.\n\n## Remaining adapter work
-
-The SQLite triggers intentionally capture changes for the other listed domains, but those event types are not yet uploaded or downloaded by the shared-record network adapter. The manual sync screen reports them as **Other queued** rather than pretending they have synchronised.
-
-The remaining adapters must be implemented with table-specific relationships and permission checks:
-
-- Suppliers and expenses, including approval and payment state.
-- Employees, compensation, leave, and restricted payroll tax/bank profiles.
-- Multi-line invoices, payments, credit notes and refunds.
-- Chart of accounts, journals, reconciliation records and statement lines.
-- Payroll parameters, prepared runs, approvals, payslips, payment status and remittances.
-
-Payroll uploads must go through the server-side payroll validation workflow, not direct table writes. Posted journals and payment/refund records must remain append-only. Cloud-to-desktop pulls must preserve local edits and never downgrade immutable accounting or payroll states.
-
-## Validation requirements before declaring parity
-
-- Fresh install and upgrade migration tests, including existing-record backfill.
-- Backup/restore tests with queued events and mapping state.
-- TypeScript and production build.
-- Automated adapter tests for each entity, relationship and permission.
-- Two-device tests for offline edits, concurrent updates, retry after network loss, duplicate delivery and conflict resolution.
-- Owner, finance, HR, payroll preparer, approver and assigned-staff account tests.
+The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
