@@ -1,7 +1,7 @@
 import {useEffect,useState} from "react";
 import {useC} from "./ctx";
 import * as L from "./lib";
-import {lineTotal,totals,r2,today,usd} from "./calc";
+import {lineTotal,totals,r2,today,usd,METHODS} from "./calc";
 import {PageHeader} from "./ui";
 
 const q=L.q,x=L.x,note=L.note,confirmBox=L.confirmBox;
@@ -86,7 +86,7 @@ export function Refunds(){
  <p className="mut">Refunds are recorded separately from original payments. They cannot exceed the remaining refundable amount and are synchronised as immutable financial records.</p>
  {creating&&canEdit&&<div className="card" style={{marginBottom:14}}><h2>Record refund</h2><label className="f">Original payment<select value={paymentId} onChange={e=>{setPaymentId(e.target.value);setAmount("")}}><option value="">Select payment…</option>{payments.filter(p=>Number(p.amount)-Number(p.refunded)>0.004).map(p=><option key={p.id} value={p.id}>{p.invoice_number} · {p.reference} · paid {usd(p.amount)} · refundable {usd(r2(Number(p.amount)-Number(p.refunded)))}</option>)}</select></label>
  {payment&&<p className="mut">Original payment {payment.reference}: {usd(payment.amount)} · Already refunded: {usd(payment.refunded)} · Available: {usd(available)}</p>}
- <div className="f2"><Field label="Refund amount (USD)" type="number" min="0.01" step="0.01" value={amount} onChange={setAmount}/><Field label="Refund date" type="date" value={date} onChange={setDate}/><label className="f">Refund method<select value={method} onChange={e=>setMethod(e.target.value)}>{["Bank transfer","Wise","Remitly","M-Pesa","Other"].map(v=><option key={v}>{v}</option>)}</select></label><Field label="Refund transaction reference" value={reference} onChange={setReference}/></div>
+ <div className="f2"><Field label="Refund amount (USD)" type="number" min="0.01" step="0.01" value={amount} onChange={setAmount}/><Field label="Refund date" type="date" value={date} onChange={setDate}/><label className="f">Refund method<select value={method} onChange={e=>setMethod(e.target.value)}>{METHODS.map(([key,label])=><option key={key}>{label}</option>)}</select></label><Field label="Refund transaction reference" value={reference} onChange={setReference}/></div>
  <label className="f">Notes<textarea rows={3} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
  <div className="row" style={{marginTop:12}}><button className="btn" disabled={busy||!payment} onClick={()=>save().catch(note)}>{busy?"Saving…":"Save refund"}</button><button className="btn s" onClick={()=>setCreating(false)}>Cancel</button></div></div>}
  <div className="card"><table><thead><tr><th>Date</th><th>Invoice</th><th>Original payment</th><th>Refund reference</th><th>Method</th><th className="r">Amount (USD)</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td>{r.date}</td><td>{r.invoice_number}</td><td>{r.payment_reference}</td><td>{r.reference}</td><td>{r.method}</td><td className="r">{usd(r.amount)}</td></tr>)}</tbody></table>{!rows.length&&<p className="empty">No refunds recorded.</p>}</div></>;
