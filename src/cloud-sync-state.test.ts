@@ -48,4 +48,14 @@ describe("V14 desktop shared-record offline sync foundation",()=>{
   expect(migrations).not.toContain("AFTER DELETE ON journal_entries");
   expect(migrations).not.toContain("AFTER DELETE ON payslips");
  });
+ it("keeps employee tax identifiers and bank details out of the general HR sync payload",()=>{
+  expect(migrations).toContain("version:3021");
+  const employeeTrigger=migrations.match(/sharedSyncTrigger\('employees','employee',\[(.*?)\]\)/s)?.[1]||"";
+  const restrictedTrigger=migrations.match(/sharedSyncTrigger\('employees','employee_payroll_profile',\[(.*?)\]\)/s)?.[1]||"";
+  for(const field of ["id_number","kra_pin","nssf_no","shif_no","bank_info","insurance_cents","other_ded_cents","paye_exempt"])
+   expect(employeeTrigger).not.toContain("'"+field+"'");
+  for(const field of ["id_number","kra_pin","nssf_no","shif_no","bank_info","insurance_cents","other_ded_cents","paye_exempt"])
+   expect(restrictedTrigger).toContain("'"+field+"'");
+ });
+
 });
