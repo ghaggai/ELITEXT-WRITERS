@@ -252,3 +252,17 @@ describe("V14 leave request actor identity",()=>{
   expect(cloud).toContain("uploaded as Pending");
  });
 });
+
+describe("V14 organisation-scoped outbox triggers",()=>{
+ it("stores organisation and device identity on durable sync events",()=>{
+  expect(migrations).toContain("version:3024");
+  expect(migrations).toContain("organization_id TEXT");
+  expect(migrations).toContain("device_id TEXT");
+  expect(migrations).toContain("sharedSyncTriggerScoped");
+  expect(migrations).toContain("sharedSyncUpdateTriggerScoped");
+ });
+ it("creates separate employee and restricted payroll-profile triggers",()=>{
+  expect(migrations).toContain("trg_shared_sync_employees_employee");
+  expect(migrations).toContain("trg_shared_sync_employees_employee_payroll_profile");
+ });
+});
