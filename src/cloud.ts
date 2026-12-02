@@ -2255,8 +2255,23 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
  const remoteAccounts=await apiPaged("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=code.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteAccounts))throw new Error("The cloud chart of accounts is invalid.");
  for(const r of remoteAccounts){
-  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
-  const duplicate=await q("SELECT id FROM accounts WHERE code=?",[r.code]),value={code:String(r.code),name:String(r.name),account_type:String(r.account_type),currency:r.currency||null,is_cash:!!r.is_cash,is_system:!!r.is_system,active:!!r.active},hash=await sharedDomainFingerprint(value);
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=?",[org,device,r.id]);
+  const value={code:String(r.code),name:String(r.name),account_type:String(r.account_type),currency:r.currency||null,is_cash:!!r.is_cash,is_system:!!r.is_system,active:!!r.active},hash=await sharedDomainFingerprint(value);
+  if(found.length){
+   const localId=String(found[0].local_key),map=await sharedDomainMap("account",localId);if(!map||map.sync_state==="conflict")continue;
+   const localRows=await q("SELECT * FROM accounts WHERE id=?",[Number(localId)]);if(!localRows.length)continue;
+   const localHash=await sharedDomainFingerprint(accountValue(localRows[0])),remoteVersion=version(r.updated_at);
+   if(localHash===hash){await saveSharedDomainMap("account",localId,String(r.id),remoteVersion,hash);continue;}
+   if(localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
+    await sharedApplyLocal(()=>xs("UPDATE accounts SET name=?,type=?,ccy=?,is_cash=?,system=?,active=? WHERE id=?",[r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0,Number(localId)]));
+    await saveSharedDomainMap("account",localId,String(r.id),remoteVersion,hash);continue;
+   }
+   if(localHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("account",localId,"Local and cloud chart-of-accounts settings changed independently. Both copies were preserved.");result.conflicts++;continue;
+   }
+   result.errors.push({entity:"account",localId,message:"Local account settings changed but this account does not have accounting.manage permission to publish them."});continue;
+  }
+  const duplicate=await q("SELECT id FROM accounts WHERE code=?",[r.code]);
   if(duplicate.length){const local=await q("SELECT * FROM accounts WHERE id=?",[Number(duplicate[0].id)]);if(await sharedDomainFingerprint(accountValue(local[0]))!==hash){result.errors.push({entity:"account",localId:String(duplicate[0].id),message:"A local account with this code differs from the cloud chart of accounts."});continue;}await saveSharedDomainMap("account",String(duplicate[0].id),String(r.id),version(r.updated_at),hash);}
   else{await sharedApplyLocal(()=>xs("INSERT INTO accounts(code,name,type,ccy,is_cash,system,active) VALUES(?,?,?,?,?,?,?)",[r.code,r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0]));const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");if(!localId)throw new Error("Downloaded account could not be mapped locally.");await saveSharedDomainMap("account",localId,String(r.id),version(r.updated_at),hash);}
  }
