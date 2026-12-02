@@ -2112,7 +2112,7 @@ export async function listSharedDesktopSyncConflicts():Promise<{entityType:"orde
 export async function listSharedDomainSyncIssues():Promise<{entityType:string;localId:string;status:string;attempts:number;lastError:string|null;nextRetryAt:string|null;updatedAt:string|null}[]>{
  if(!cloudConnected())return [];
  const org=membership!.organization_id,device=await cloudDeviceId();
- return await q("SELECT o.entity_type,o.local_key,o.status,o.attempt_count,o.last_error,o.next_attempt_at,o.created_at FROM sync_shared_outbox o JOIN (SELECT entity_type,local_key,MAX(id) id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status IN('pending','conflict','failed') GROUP BY entity_type,local_key) latest ON latest.id=o.id ORDER BY o.id DESC LIMIT 100",[org,device]) as any[];
+ return await q("SELECT o.entity_type,o.local_key,o.status,o.attempt_count,o.last_error,o.next_attempt_at,o.created_at FROM sync_shared_outbox o JOIN (SELECT entity_type,local_key,MAX(id) id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND (status IN('conflict','failed') OR last_error IS NOT NULL OR next_attempt_at IS NOT NULL) GROUP BY entity_type,local_key) latest ON latest.id=o.id ORDER BY o.id DESC LIMIT 100",[org,device]) as any[];
 }
 export async function retrySharedDomainSyncIssue(entityType:string,localId:string):Promise<void>{
  if(!cloudConnected())throw new Error("Connect the cloud account before retrying synchronisation.");
