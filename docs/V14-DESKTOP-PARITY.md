@@ -86,7 +86,7 @@ All temporary workflow rows were created inside explicit transactions and rolled
 The following release acceptance remains open:
 
 - A real two-install desktop ↔ browser test on separate devices has not been performed from this connected development environment. A local SQLite two-device simulation now covers device-scoped offline queues, concurrent-edit conflict decisions and backup restoration, but it is not a substitute for two real desktop installations.
-- Signed-in role isolation with separate owner, finance, HR, payroll preparer, approver and employee accounts remains unverified at the live API boundary.
+- Finance-only and accounting-only posting paths were exercised under the `authenticated` database role with temporary staff permissions: finance-only can auto-post finance documents but cannot post manual journals; accounting-only can post/sync source journals. Separate live sessions for HR, payroll preparer, approver and employee roles remain unverified.
 - Pagination and retry acceptance with real large datasets, interrupted network uploads, and partial payroll payment/remittance replay remain to be exercised.
 - Backup/restore now runs in a single SQLite transaction, so a failed restore rolls back data and trigger changes atomically. Automated round-trip and failure-recovery tests are in the suite; a real user backup/restore on a desktop installation remains outstanding.
 
