@@ -194,7 +194,30 @@ export async function cloudLiveSchemaCheck():Promise<CloudSchemaCheck[]>{
   {name:"Order lifecycle audit (migration 009)",path:"/rest/v1/elitext_order_events?select=id,organization_id,order_id,event_type,occurred_at&limit=0"},
   {name:"Staff permissions (migration 011)",path:"/rest/v1/elitext_member_permissions?select=organization_id,user_id,permission,allowed&limit=0"},
   {name:"Shared order workflows (migration 011)",path:"/rest/v1/elitext_order_workflows?select=organization_id,order_id,assigned_to,production_stage,version&limit=0"},
-  {name:"Workflow audit (migration 011)",path:"/rest/v1/elitext_order_workflow_events?select=id,organization_id,order_id,event_type,workflow_version&limit=0"}
+  {name:"Workflow audit (migration 011)",path:"/rest/v1/elitext_order_workflow_events?select=id,organization_id,order_id,event_type,workflow_version&limit=0"},
+  {name:"Finance suppliers",path:"/rest/v1/elitext_finance_suppliers?select=id,supplier_code,contact_name,kra_pin,currency,payment_terms_days,version,updated_by&limit=0"},
+  {name:"Finance expenses",path:"/rest/v1/elitext_finance_expenses?select=id,supplier_id,status,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_at&limit=0"},
+  {name:"HR employees",path:"/rest/v1/elitext_hr_employees?select=id,employee_number,full_name,work_email,version,updated_at&limit=0"},
+  {name:"HR leave requests",path:"/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,status,requested_by,decided_by,version&limit=0"},
+  {name:"Payroll compensation",path:"/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents&limit=0"},
+  {name:"Payroll tax profiles",path:"/rest/v1/elitext_payroll_tax_profiles?select=id,employee_id,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,version&limit=0"},
+  {name:"Payroll parameters",path:"/rest/v1/elitext_payroll_parameters?select=id,effective_from,parameters,version&limit=0"},
+  {name:"Payroll runs",path:"/rest/v1/elitext_payroll_runs?select=id,period,parameters_id,status,required_approvals,version,parameters_snapshot&limit=0"},
+  {name:"Payroll payslips",path:"/rest/v1/elitext_payroll_slips?select=id,run_id,employee_id,gross_cents,net_cents,payment_status,payment_reference&limit=0"},
+  {name:"Payroll approvals",path:"/rest/v1/elitext_payroll_approvals?select=id,run_id,level,decision,decided_by,decided_at&limit=0"},
+  {name:"Payroll remittances",path:"/rest/v1/elitext_payroll_remittances?select=id,run_id,contribution_type,amount_cents,paid_at,reference&limit=0"},
+  {name:"Accounting chart of accounts",path:"/rest/v1/elitext_accounting_accounts?select=id,code,account_type,currency,active&limit=0"},
+  {name:"Accounting exchange rates",path:"/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd&limit=0"},
+  {name:"Accounting journals",path:"/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,status,version&limit=0"},
+  {name:"Accounting journal lines",path:"/rest/v1/elitext_accounting_journal_lines?select=id,journal_id,account_id,debit_base_cents,credit_base_cents&limit=0"},
+  {name:"Invoice headers",path:"/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,status,version&limit=0"},
+  {name:"Invoice lines",path:"/rest/v1/elitext_finance_invoice_lines?select=id,invoice_id,line_no,quantity,unit_price_cents,line_total_cents&limit=0"},
+  {name:"Payments",path:"/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,reference&limit=0"},
+  {name:"Credit notes and lines",path:"/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,status,version&limit=0"},
+  {name:"Credit note lines",path:"/rest/v1/elitext_finance_credit_note_lines?select=id,credit_note_id,line_no,line_total_cents&limit=0"},
+  {name:"Refunds",path:"/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,reference&limit=0"},
+  {name:"Bank reconciliations",path:"/rest/v1/elitext_accounting_bank_reconciliations?select=id,account_id,statement_date,status,version&limit=0"},
+  {name:"Bank statement lines",path:"/rest/v1/elitext_accounting_bank_statement_lines?select=id,reconciliation_id,statement_date,matched_journal_line_id,status&limit=0"}
  ];
  const token=await accessToken();
  return Promise.all(checks.map(async check=>{
