@@ -8,7 +8,7 @@ V14 keeps SQLite as the desktop system of record while offline and synchronises 
 - `sync_shared_outbox` captures local changes in the same SQLite transaction as the business write.
 - Migration 3024 scopes every outbox event to the bound organisation and device. Legacy unscoped events are bound when the installation is paired.
 - Local-domain failures record an error and exponential retry time (30 seconds up to one hour). Conflict events are not retried as ordinary writes.
-- Cloud permission checks are combined with local permission checks. Read-only members can download supported records without receiving write access.
+- Cloud permission checks are combined with local permission checks at entity level. Outbox acknowledgement uses the same per-entity permission boundaries, so a member cannot accidentally clear queued edits for a module they cannot manage. Read-only members can download supported records without receiving write access.
 - Settings > Cloud sync lists blocked finance, HR, accounting and payroll events without exposing their queued payloads. Transient failures can be returned to the retry queue; data conflicts remain held for record-specific review.
 - Cloud pulls are applied with sync triggers suppressed, so a pull does not create a second upload event.
 - Backups include record mappings and queued events. Restore suspends shared triggers while restoring and then reinstalls them.
