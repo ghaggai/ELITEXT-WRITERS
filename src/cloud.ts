@@ -1334,6 +1334,19 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
        const localSlip=await q("SELECT last_insert_rowid() AS id");
        await saveSharedDomainMap("payslip",String(localSlip[0].id),String(slip.id),1,await sharedDomainFingerprint({run:String(remote.id),employee:String(slip.employee_id)}));
       }
+      const approvals=await api("/rest/v1/elitext_payroll_approvals?select=level,decision,note,decided_by,decided_at&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id)+"&order=level.asc",{method:"GET"},token) as any[];
+      if(Array.isArray(approvals)){
+       for(const approval of approvals){
+        const existingApproval=await q("SELECT id FROM approval_steps WHERE kind='payroll' AND ref_id=? AND level=? AND decision=? AND by_user=?",[localRunId,approval.level,approval.decision,String(approval.decided_by)]);
+        if(!existingApproval.length)await xs("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user,note,at) VALUES('payroll',?,?,?,?,?,?)",[localRunId,approval.level,approval.decision,String(approval.decided_by),approval.note||null,approval.decided_at]);
+       }
+       if(approvals.length)await xs("UPDATE payroll_runs SET current_level=? WHERE id=?",[Math.max(...approvals.map((a:any)=>Number(a.level))),localRunId]);
+      }
+      const remittances=await api("/rest/v1/elitext_payroll_remittances?select=paid_at,reference&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(remote.id)+"&order=paid_at.desc",{method:"GET"},token) as any[];
+      if(Array.isArray(remittances)&&remittances.length){
+       const reference=String(remittances[0].reference||"").replace(/-(PAYE|NSSF|SHIF|AHL|NITA)$/,"");
+       await xs("UPDATE payroll_runs SET remitted_at=?,remit_ref=? WHERE id=?",[remittances[0].paid_at,reference,localRunId]);
+      }
       await saveSharedDomainMap("payroll_run",String(localRunId),String(remote.id),Number(remote.version),await fingerprint(String(remote.period),String(remote.parameters_id),Number(remote.required_approvals),remoteSlips.map((s:any)=>({employee_id:s.employee_id,basic_cents:Number(s.basic_cents),allowances_cents:Number(s.allowances_cents),piece_cents:Number(s.piece_cents),bonus_cents:Number(s.bonus_cents),overtime_cents:Number(s.overtime_cents),gross_cents:Number(s.gross_cents),nssf_cents:Number(s.nssf_cents),nssf_employer_cents:Number(s.nssf_employer_cents),shif_cents:Number(s.shif_cents),ahl_cents:Number(s.ahl_cents),ahl_employer_cents:Number(s.ahl_employer_cents),nita_cents:Number(s.nita_cents),taxable_cents:Number(s.taxable_cents),tax_cents:Number(s.tax_cents),relief_cents:Number(s.relief_cents),paye_cents:Number(s.paye_cents),other_deductions_cents:Number(s.other_deductions_cents),net_cents:Number(s.net_cents),employer_cost_cents:Number(s.employer_cost_cents),flags:s.flags||[]}))));
      });
      await xs("COMMIT");
