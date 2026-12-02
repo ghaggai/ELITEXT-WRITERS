@@ -750,3 +750,10 @@ describe("V14 expense outbox acknowledgement status gates",()=>{
   expect(cloud).toContain("e.status NOT IN('Paid','Cancelled','Approved','Rejected') AND ?=1");
  });
 });
+
+describe("V14 bank excluded-line protection",()=>{
+ it("never invokes the match RPC on a cloud-excluded statement line",()=>{
+  expect(cloud).toContain('remoteLine.status==="Excluded"');
+  expect(cloud).toContain("The cloud has excluded a statement line that the desktop has matched");
+ });
+});
