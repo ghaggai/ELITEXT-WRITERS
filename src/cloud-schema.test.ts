@@ -100,3 +100,22 @@ describe("V14 payroll preparer leave read policy",()=>{
   expect(payrollLeaveReadMigration).not.toMatch(/FOR (INSERT|UPDATE|DELETE)/i);
  });
 });
+
+const invoiceLineSyncMigration=fs.readFileSync(
+  new URL("../supabase/migrations/20261202122000_sync_draft_invoice_lines.sql", import.meta.url),
+  "utf8"
+);
+describe("V14 atomic draft invoice line replacement",()=>{
+ it("uses SECURITY INVOKER, finance.manage and expected-version checks",()=>{
+  expect(invoiceLineSyncMigration).toContain("SECURITY INVOKER");
+  expect(invoiceLineSyncMigration).toContain("finance.manage");
+  expect(invoiceLineSyncMigration).toContain("v_invoice.version<>p_expected_version");
+  expect(invoiceLineSyncMigration).toContain("status<>'Draft'");
+ });
+ it("validates line counts, quantities, discounts and tax before replacing lines",()=>{
+  expect(invoiceLineSyncMigration).toContain("jsonb_array_length(p_lines)>100");
+  expect(invoiceLineSyncMigration).toContain("v_quantity<=0");
+  expect(invoiceLineSyncMigration).toContain("v_discount>v_gross");
+  expect(invoiceLineSyncMigration).toContain("v_tax_rate>100");
+ });
+});
