@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from "react";
-import {compute,lastDay,prorate,validateParams,approvedUnpaidLeaveDays,type Params} from "../payroll";
+import {compute,lastDay,prorate,validateParams,approvedUnpaidLeaveDays,DEFAULT_PARAMS,type Params} from "../payroll";
 import {webPayrollRows,webSeedPayrollParameters,webSavePayrollProfile,webSavePayrollCompensation,webSavePayrollParameters,webCreatePayrollRun,webReviewPayrollRun,webApprovePayrollRun,webMarkPayrollSlipPaid,webRecordPayrollRemittance,webPostPayrollLedger,webMyPermissions,webAdminRows,type WebSession} from "./cloud";
 
 type Tab="runs"|"employees"|"settings";
@@ -56,7 +56,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
   setSaving(true);setError("");setNotice("");
   try{
    if(!selectedParams)throw new Error("No statutory parameter set is effective for this payroll period.");
-   const p=selectedParams.parameters as Params;const invalid=validateParams(p);if(invalid)throw new Error(invalid);
+   const p={...DEFAULT_PARAMS,...(selectedParams.parameters||{}),on:{...DEFAULT_PARAMS.on,...(selectedParams.parameters?.on||{})}} as Params;const invalid=validateParams(p);if(invalid)throw new Error(invalid);
    const monthEnd=lastDay(period);
    const slipsOut:any[]=[];
    for(const employee of employees.filter(e=>(["Active","On leave"].includes(e.status)||(e.status==="Terminated"&&!!e.end_date))&&e.start_date<=monthEnd&&(!e.end_date||e.end_date>=period+"-01"))){
@@ -99,7 +99,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
  const markPaid=async(slip:any)=>{const ref=window.prompt("Enter the bank or transfer reference for "+employeeName(slip.employee_id));if(!ref)return;setSaving(true);setError("");try{await webMarkPayrollSlipPaid(session,slip.id,ref);setNotice("Payslip payment recorded.");await load()}catch(e){setError((e as Error).message)}finally{setSaving(false)}};
  const recordRemittance=async(type:string)=>{if(!activeRun)return;const amount=runSlips.reduce((sum,s)=>sum+(type==="PAYE"?Number(s.paye_cents):type==="NSSF"?Number(s.nssf_cents)+Number(s.nssf_employer_cents):type==="SHIF"?Number(s.shif_cents):type==="AHL"?Number(s.ahl_cents)+Number(s.ahl_employer_cents):Number(s.nita_cents)),0);const ref=window.prompt("Enter "+type+" remittance reference");if(!ref)return;setSaving(true);setError("");try{await webRecordPayrollRemittance(session,{run_id:activeRun.id,contribution_type:type,amount_cents:amount,paid_at:today(),reference:ref});setNotice(type+" remittance recorded.");await load()}catch(e){setError((e as Error).message)}finally{setSaving(false)}};
  const [settingsLoaded,setSettingsLoaded]=useState(false);
- useEffect(()=>{if(paramsRows.length&&!settingsLoaded){const p=paramsRows[0];setSettingDate(p.effective_from);setSettingParams(p.parameters as Params);setSettingNote(p.source_note||"");setSettingsLoaded(true)}},[paramsRows,settingsLoaded]);
+ useEffect(()=>{if(paramsRows.length&&!settingsLoaded){const p=paramsRows[0];setSettingDate(p.effective_from);setSettingParams({...DEFAULT_PARAMS,...(p.parameters||{}),on:{...DEFAULT_PARAMS.on,...(p.parameters?.on||{})}} as Params);setSettingNote(p.source_note||"");setSettingsLoaded(true)}},[paramsRows,settingsLoaded]);
  return <div className="workspace-stack">
   <section className="workspace-card">
    <div className="workspace-heading"><div><h2>Payroll</h2><p>Effective-dated Kenyan statutory rules, payroll preparation, two-person approval, payslips and remittance tracking. Salary and statutory identifiers are permission restricted.</p></div><button className="secondary-action" onClick={()=>void load()} disabled={loading}>{loading?"Loading…":"Refresh"}</button></div>
