@@ -978,7 +978,8 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
  const org=membership!.organization_id,device=await cloudDeviceId();
  const localRows=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
  for(const row of localRows){
-  const key=String(row.id),map=await sharedDomainMap("employee",key);
+  const key=String(row.id);if(!await sharedDomainDue("employee",key))continue;
+  const map=await sharedDomainMap("employee",key);
   const localValue={employee_number:String(row.emp_no),full_name:String(row.full_name),work_email:row.email||null,phone:row.phone||null,job_title:row.job_title||null,department:row.department||null,start_date:String(row.start_date),employment_type:String(row.emp_type||"Permanent"),status:String(row.status||"Active"),end_date:row.end_date||null,notes:row.notes||null};
   const hash=await sharedDomainFingerprint(localValue);
   try{
@@ -1032,7 +1033,8 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
  if(await cloudPermission("hr.manage",token)){
   const rows=await q("SELECT * FROM leave_requests ORDER BY id LIMIT ?",[limit]);
   for(const row of rows){
-   const key=String(row.id),map=await sharedDomainMap("leave_request",key);
+   const key=String(row.id);if(!await sharedDomainDue("leave_request",key))continue;
+   const map=await sharedDomainMap("leave_request",key);
    try{
     const employee=await employeeMap(Number(row.employee_id));if(!employee)throw new Error("Synchronise the employee before the leave request.");
     const value={employee_id:employee.cloud_id,leave_type:String(row.type),from_date:String(row.from_date),to_date:String(row.to_date),reason:String(row.reason||"Leave request"),status:String(row.status||"Pending"),decision_note:row.decision_note||null};
@@ -1069,7 +1071,8 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
  if(await cloudPermission("payroll.prepare",token)){
   const rows=await q("SELECT * FROM employee_comp ORDER BY id LIMIT ?",[limit]);
   for(const row of rows){
-   const key=String(row.id),map=await sharedDomainMap("employee_compensation",key);
+   const key=String(row.id);if(!await sharedDomainDue("employee_compensation",key))continue;
+   const map=await sharedDomainMap("employee_compensation",key);
    try{
     const employee=await employeeMap(Number(row.employee_id));if(!employee)throw new Error("Synchronise the employee before compensation history.");
     const value={employee_id:employee.cloud_id,effective_from:String(row.effective_from),basic_salary_cents:Number(row.basic_cents),regular_allowances_cents:Number(row.allowances_cents||0),note:row.note||null};
@@ -1160,7 +1163,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
  if(await cloudPermission("finance.manage",token)){
   const localInvoices=await q("SELECT * FROM invoices ORDER BY id LIMIT ?",[limit]);
   for(const row of localInvoices){
-   const key=String(row.id),map=await sharedDomainMap("invoice",key);
+   const key=String(row.id);if(!await sharedDomainDue("invoice",key))continue;
+   const map=await sharedDomainMap("invoice",key);
    try{
     const payload=await invoicePayload(row),hash=await invoiceHash(payload);
     if(row.status==="cancelled"&&!map){result.errors.push({entity:"invoice",localId:key,message:"A cancelled desktop invoice is not uploaded as a draft. Void it through the cloud invoice workflow first."});continue;}
@@ -1259,7 +1263,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
  }
  const localPayments=await q("SELECT * FROM payments ORDER BY id LIMIT ?",[limit]);
  for(const payment of localPayments){
-  const key=String(payment.id),map=await sharedDomainMap("payment",key);
+  const key=String(payment.id);if(!await sharedDomainDue("payment",key))continue;
+  const map=await sharedDomainMap("payment",key);
   try{
    if(!map){
     if(!payment.reference)throw new Error("This payment has no reference. A unique reference is required by the cloud ledger.");
@@ -1350,7 +1355,8 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
  if(canManage){
   const localRows=await q("SELECT id,status FROM reconciliations ORDER BY statement_date,id LIMIT ?",[limit]);
   for(const row of localRows){
-   const key=String(row.id),map=await sharedDomainMap("bank_reconciliation",key);
+   const key=String(row.id);if(!await sharedDomainDue("bank_reconciliation",key))continue;
+   const map=await sharedDomainMap("bank_reconciliation",key);
    try{
     const payload=await localPayload(Number(row.id)),hash=await sharedDomainFingerprint(payload);
     if(!map){
@@ -1444,7 +1450,8 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
  if(canPrepare){
   const localRuns=await q("SELECT * FROM payroll_runs ORDER BY period LIMIT ?",[limit]);
   for(const run of localRuns){
-   const key=String(run.id),map=await sharedDomainMap("payroll_run",key);let cloudRunId=map?.cloud_id||"";
+   const key=String(run.id);if(!await sharedDomainDue("payroll_run",key))continue;
+   const map=await sharedDomainMap("payroll_run",key);let cloudRunId=map?.cloud_id||"";
    try{
     const params=await sharedDomainMap("payroll_parameter",String(run.params_from));if(!params)throw new Error("Synchronise the effective-dated statutory parameters before this payroll run.");
     const slips=await localSlipPayload(Number(run.id)),hash=await fingerprint(String(run.period),params.cloud_id,Number(run.required_levels||1),slips);
@@ -1648,7 +1655,8 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
  if(canPost){
   const localJournals=await q("SELECT id,status FROM journal_entries WHERE status IN('posted','reversed') ORDER BY id LIMIT ?",[limit]);
   for(const row of localJournals){
-   const key=String(row.id),map=await sharedDomainMap("journal_entry",key);
+   const key=String(row.id);if(!await sharedDomainDue("journal_entry",key))continue;
+   const map=await sharedDomainMap("journal_entry",key);
    try{
     const payload=await localPayload(Number(row.id)),hash=await sharedDomainFingerprint(payload);
     if(!map){
@@ -1723,7 +1731,8 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
  const accountValue=(r:any)=>({code:String(r.code),name:String(r.name),account_type:String(r.type||r.account_type),currency:r.ccy||r.currency||null,is_cash:!!r.is_cash,is_system:!!(r.system??r.is_system),active:!!r.active});
  const accounts=await q("SELECT * FROM accounts ORDER BY code LIMIT ?",[limit]);
  for(const row of accounts){
-  const key=String(row.id),map=await sharedDomainMap("account",key),value=accountValue(row),hash=await sharedDomainFingerprint(value);
+  const key=String(row.id);if(!await sharedDomainDue("account",key))continue;
+  const map=await sharedDomainMap("account",key),value=accountValue(row),hash=await sharedDomainFingerprint(value);
   try{
    if(!map){
     const found=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&code=eq."+encodeURIComponent(String(row.code)),{method:"GET"},token) as any[];
@@ -1763,7 +1772,8 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
  }
  const rates=await q("SELECT * FROM exchange_rates ORDER BY date LIMIT ?",[limit]);
  for(const row of rates){
-  const key=String(row.id),map=await sharedDomainMap("exchange_rate",key),value={effective_date:String(row.date),kes_per_usd:Number(row.kes_per_usd),note:row.note||null},hash=await sharedDomainFingerprint(value);
+  const key=String(row.id);if(!await sharedDomainDue("exchange_rate",key))continue;
+  const map=await sharedDomainMap("exchange_rate",key),value={effective_date:String(row.date),kes_per_usd:Number(row.kes_per_usd),note:row.note||null},hash=await sharedDomainFingerprint(value);
   try{
    if(!map){
     const found=await api("/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd,note&organization_id=eq."+encodeURIComponent(org)+"&effective_date=eq."+encodeURIComponent(value.effective_date),{method:"GET"},token) as any[];
@@ -1791,7 +1801,8 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
  const supplierValue=(r:any)=>({name:String(r.name),email:r.email||null,phone:r.phone||null,notes:r.notes||null,active:!!r.active});
  const suppliers=await q("SELECT * FROM suppliers ORDER BY id LIMIT ?",[limit]);
  for(const row of suppliers){
-  const key=String(row.id),map=await sharedDomainMap("supplier",key),value=supplierValue(row),hash=await sharedDomainFingerprint(value);
+  const key=String(row.id);if(!await sharedDomainDue("supplier",key))continue;
+  const map=await sharedDomainMap("supplier",key),value=supplierValue(row),hash=await sharedDomainFingerprint(value);
   try{
    if(!map){
     const found=await api("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&name=eq."+encodeURIComponent(String(row.name)),{method:"GET"},token) as any[];
@@ -1843,7 +1854,8 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
  const expenseValue=(r:any,supplierCloudId:string|null)=>({supplier_id:supplierCloudId,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.ccy||r.currency||"KES"),expense_date:String(r.date||r.expense_date),status:expenseStatus(String(r.status)),reference:r.bill_ref||r.reference||r.number||null,notes:r.reject_reason||r.notes||null});
  const expenses=await q("SELECT * FROM expenses WHERE status<>'Draft' ORDER BY id LIMIT ?",[limit]);
  for(const row of expenses){
-  const key=String(row.id),map=await sharedDomainMap("expense",key);
+  const key=String(row.id);if(!await sharedDomainDue("expense",key))continue;
+  const map=await sharedDomainMap("expense",key);
   if(["Paid","Cancelled"].includes(String(row.status))){result.errors.push({entity:"expense",localId:key,message:"This local expense state is not represented by the current cloud schema; it remains queued and was not downgraded."});continue;}
   try{
    const supplier=row.supplier_id?await sharedDomainMap("supplier",String(row.supplier_id)):null;
@@ -1894,7 +1906,8 @@ async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:Sh
  const org=membership!.organization_id,device=await cloudDeviceId();
  const employees=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
  for(const employee of employees){
-  const employeeMap=await sharedDomainMap("employee",String(employee.id));
+  const key=String(employee.id);if(!await sharedDomainDue("employee_payroll_profile",key))continue;
+  const employeeMap=await sharedDomainMap("employee",key);
   if(!employeeMap||employeeMap.sync_state!=="synced")continue;
   const key=String(employee.id),map=await sharedDomainMap("employee_payroll_profile",key);
   const value={employee_id:employeeMap.cloud_id,id_number:employee.id_number||null,kra_pin:employee.kra_pin||null,nssf_number:employee.nssf_no||null,shif_number:employee.shif_no||null,bank_name:null,bank_account:employee.bank_info||null,resident:!!Number(employee.resident),insurance_premiums_cents:Number(employee.insurance_cents||0),other_deductions_cents:Number(employee.other_ded_cents||0),paye_exemption:employee.paye_exempt||null,nssf_exemption:employee.nssf_exempt||null,shif_exemption:employee.shif_exempt||null,ahl_exemption:employee.ahl_exempt||null};
