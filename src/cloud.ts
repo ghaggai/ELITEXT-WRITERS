@@ -1624,7 +1624,7 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
      await saveSharedDomainMap("payroll_parameter",key,map.cloud_id,Number(updated[0].version),hash);
     }
    }
-   if(canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[org,device,key+":%"]);
+   if(canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND local_key LIKE ?",[org,device,key+":%"]);
   }catch(error){await sharedDomainFailure("payroll_parameter",key,error);result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  if(canPrepare){
