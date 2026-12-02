@@ -985,7 +985,8 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   await ack(["leave_request"],(canHr&&(allowed("hr.edit")||allowed("hr.approve")))||canSelfLeave);
   await ack(["employee_compensation"],canPayroll);
   await ack(["supplier"],canFinance&&allowed("suppliers.edit"));
-  await ack(["expense"],canFinance&&(allowed("expenses.submit")||allowed("expenses.approve")||allowed("expenses.approve_final")||allowed("expenses.pay")));
+  const canSubmitExpenses=canFinance&&allowed("expenses.submit"),canApproveExpenses=canFinance&&(allowed("expenses.approve")||allowed("expenses.approve_final")),canPayExpenses=canFinance&&allowed("expenses.pay");
+  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='expense' AND EXISTS(SELECT 1 FROM expenses e WHERE CAST(e.id AS TEXT)=sync_shared_outbox.local_key AND ((e.status='Paid' AND ?=1) OR (e.status='Cancelled' AND (?=1 OR ?=1)) OR (e.status IN('Approved','Rejected') AND ?=1) OR (e.status NOT IN('Paid','Cancelled','Approved','Rejected') AND ?=1))) AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='expense' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,canPayExpenses?1:0,canApproveExpenses?1:0,canPayExpenses?1:0,canApproveExpenses?1:0,canSubmitExpenses?1:0,org,device]);
   await ack(["invoice","invoice_line","credit_note","credit_note_line"],canFinance&&allowed("invoices.edit"));
   await ack(["payment","refund"],canFinance&&allowed("payments.edit"));
   await ack(["account","exchange_rate","bank_reconciliation","bank_statement_line"],canAccounting);
@@ -2414,7 +2415,7 @@ const expenseStatus=(status:string)=>status==="Submitted"?"Recorded":status==="R
  const expenses=await q("SELECT * FROM expenses WHERE status<>'Draft' ORDER BY id LIMIT ?",[limit]);
  for(const row of expenses){
   const expenseState=String(row.status||"");
-  const maySyncExpense=expenseState==="Paid"?canPayExpenses:["Approved","Rejected"].includes(expenseState)?canApproveExpenses:canSubmitExpenses;
+  const maySyncExpense=expenseState==="Paid"?canPayExpenses:expenseState==="Cancelled"?(canApproveExpenses||canPayExpenses):["Approved","Rejected"].includes(expenseState)?canApproveExpenses:canSubmitExpenses;
   if(!maySyncExpense)continue;
   const key=String(row.id);if(!await sharedDomainDue("expense",key))continue;
   const map=await sharedDomainMap("expense",key);
