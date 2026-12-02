@@ -779,3 +779,15 @@ describe("V14 convergence after manual conflict recheck",()=>{
   expect(cloud).toContain('saveSharedDomainMap("employee_payroll_profile",key,map.cloud_id,Number(r.version),hash)');
  });
 });
+
+describe("V14 mapped credit note issue transition",()=>{
+ it("issues an already-mapped credit note only after matching immutable line content and remote version",()=>{
+  const start=cloud.indexOf("for(const credit of localCredits)");
+  const end=cloud.indexOf("const localRefunds=",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("The mapped cloud credit note is missing");
+  expect(adapter).toContain("if(hash!==remoteHash)");
+  expect(adapter).toContain('version=eq."+Number(remote[0].version)');
+  expect(adapter).toContain('status:"Issued"');
+ });
+});
