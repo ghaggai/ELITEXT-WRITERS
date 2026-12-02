@@ -295,7 +295,7 @@ export async function webOrderEvents(session:WebSession,orderId:string){
 }
 
 
-export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage"|"finance.view"|"finance.manage"|"hr.view"|"hr.manage"|"accounting.view"|"accounting.post"|"accounting.manage"|"payroll.view"|"payroll.prepare"|"payroll.approve"|"payroll.approve_l1"|"payroll.pay"|"payroll.config";
+export type TeamPermission=string;
 export async function webTeamMembers(session:WebSession){
  const token=await webToken(session);
  const [members,profiles]=await Promise.all([
@@ -332,7 +332,13 @@ export async function webSetMemberPermission(session:WebSession,userId:string,pe
 export async function webMyPermissions(session:WebSession):Promise<TeamPermission[]>{
  if(["owner","admin"].includes(session.role))return ["orders.view_all","orders.assign","orders.update_stage","finance.view","finance.manage","hr.view","hr.manage","accounting.view","accounting.post","accounting.manage","payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config"];
  const rows=await webMemberPermissions(session,session.user.id);
- return rows.filter((row:any)=>row.allowed).map((row:any)=>row.permission);
+ const granted=rows.filter((row:any)=>row.allowed).map((row:any)=>String(row.permission));
+ const aliases:Record<string,string[]>={
+  "hr.edit":["hr.manage"],"hr.approve":["hr.manage"],"writers.edit":["writers.manage"],
+  "earnings.view":["writer_earnings.view"],"earnings.approve":["writer_earnings.approve"],"earnings.pay":["writer_earnings.pay"],
+  "orders.status":["orders.update_stage"],"orders.review":["orders.review"],"sales.all":["sales.view"]
+ };
+ return [...new Set([...granted,...granted.flatMap(p=>aliases[p]||[])])];
 }
 export async function webOrderWorkflows(session:WebSession){
  const token=await webToken(session);
@@ -368,6 +374,19 @@ const adminFields:Record<AdminTable,string>={
  elitext_hr_employees:"id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at,updated_at",
  elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,version,created_at,updated_at"
 };
+export async function webInvoiceClients(session:WebSession){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_invoice_client_refs",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId})},token);
+}
+export async function webInvoiceRefs(session:WebSession){
+ const token=await webToken(session);
+ return allRows("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,total_cents,status,version&organization_id=eq."+encodeURIComponent(session.organizationId)+"&deleted_at=is.null&order=issue_date.desc",token);
+}
+export async function webExpenseSupplierRefs(session:WebSession){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_expense_supplier_refs",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId})},token);
+}
+
 export async function webAdminRows(session:WebSession,table:AdminTable){
  const token=await webToken(session);
  return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(adminFields[table])+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.desc,id.desc",token);
@@ -378,6 +397,7 @@ export async function webAdminCreate(session:WebSession,table:AdminTable,input:a
   ...(table==="elitext_finance_invoices"||table==="elitext_finance_credit_notes"?{created_by:actor,updated_by:actor}:{}),
   ...(table==="elitext_finance_refunds"||table==="elitext_finance_invoice_lines"||table==="elitext_finance_credit_note_lines"?{created_by:actor}:{}),
   ...(table==="elitext_finance_suppliers"||table==="elitext_finance_expenses"||table==="elitext_hr_employees"?{created_by:actor}:{}),
+  ...(table==="elitext_finance_expenses"?{updated_by:actor}:{}),
   ...(table==="elitext_hr_employees"?{updated_by:actor}:{}),
   ...(table==="elitext_finance_payments"?{recorded_by:actor}:{}),
   ...(table==="elitext_hr_leave_requests"?{requested_by:actor}:{})};

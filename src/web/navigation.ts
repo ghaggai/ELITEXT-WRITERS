@@ -4,9 +4,7 @@ export type WebNavItem={id:WebSection;label:string;icon:string;table?:"elitext_c
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
 const has=(p:string[],...keys:string[])=>keys.some(x=>p.includes(x));
-const finance=(s:WebSession,p:string[])=>admin(s)||has(p,"finance.view","finance.manage","invoices.view","payments.view","expenses.view","expenses.submit","expenses.approve","expenses.pay");
 const accounting=(s:WebSession,p:string[])=>admin(s)||has(p,"accounting.view","accounting.post","accounting.manage");
-const hr=(s:WebSession,p:string[])=>admin(s)||has(p,"hr.view","hr.manage");
 const payroll=(s:WebSession,p:string[])=>admin(s)||has(p,"payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config");
 export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"workspace",label:"Workspace",items:[
@@ -23,27 +21,27 @@ export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"consent",label:"Contact Consent",icon:"shield",visible:s=>admin(s)},
 {id:"onboarding",label:"Client Onboarding",icon:"clipboard",visible:s=>admin(s)}]},
 {id:"production",label:"Production & Quality",items:[
-{id:"production",label:"Production & Intelligence",icon:"chart",visible:(s,p)=>admin(s)||has(p,"production.view","orders.view","orders.assign","analytics.profitability")}]},
+{id:"production",label:"Production & Intelligence",icon:"chart",visible:(s,p)=>admin(s)||has(p,"production.view","talent.view","analytics.profitability")}]},
 {id:"finance",label:"Finance",items:[
-{id:"invoices",label:"Invoices",icon:"file",visible:finance},
-{id:"payments",label:"Payments",icon:"card",visible:finance},
-{id:"credit-notes",label:"Credit notes",icon:"file",visible:finance},
-{id:"refunds",label:"Refunds",icon:"card",visible:finance},
-{id:"expenses",label:"Expenses",icon:"receipt",visible:finance},
-{id:"suppliers",label:"Suppliers",icon:"truck",visible:finance},
+{id:"invoices",label:"Invoices",icon:"file",visible:(s,p)=>admin(s)||has(p,"invoices.view","invoices.edit")},
+{id:"payments",label:"Payments",icon:"card",visible:(s,p)=>admin(s)||has(p,"payments.view","payments.edit")},
+{id:"credit-notes",label:"Credit notes",icon:"file",visible:(s,p)=>admin(s)||has(p,"invoices.view","invoices.edit")},
+{id:"refunds",label:"Refunds",icon:"card",visible:(s,p)=>admin(s)||has(p,"payments.view","payments.edit")},
+{id:"expenses",label:"Expenses",icon:"receipt",visible:(s,p)=>admin(s)||has(p,"expenses.view","expenses.submit","expenses.approve","expenses.approve_final","expenses.pay","expenses.configure")},
+{id:"suppliers",label:"Suppliers",icon:"truck",visible:(s,p)=>admin(s)||has(p,"accounting.view","suppliers.view","suppliers.edit","expenses.configure")},
 {id:"accounting",label:"Accounting",icon:"book",visible:accounting},
 {id:"owner",label:"Owner's Pay",icon:"coins",visible:(s,p)=>admin(s)||p.includes("owner.view")}]},
 {id:"people",label:"HR & Payroll",items:[
-{id:"people",label:"Employees",icon:"users",visible:hr},
-{id:"writers",label:"Writers",icon:"pen",visible:(s,p)=>admin(s)||has(p,"writers.view","writers.manage","writers.rates","portal.writer")},
-{id:"attendance",label:"Attendance & Leave",icon:"calendar",visible:hr},
-{id:"writer-earnings",label:"Writer Earnings",icon:"coins",visible:(s,p)=>admin(s)||p.some(x=>x.startsWith("writer_earnings."))||p.includes("portal.writer")},
+{id:"people",label:"Employees",icon:"users",visible:(s,p)=>admin(s)||has(p,"hr.view","hr.edit")},
+{id:"writers",label:"Writers",icon:"pen",visible:(s,p)=>admin(s)||has(p,"writers.view","writers.edit","writers.rates","portal.writer")},
+{id:"attendance",label:"Attendance & Leave",icon:"calendar",visible:(s,p)=>admin(s)||has(p,"hr.view","hr.edit","hr.approve")},
+{id:"writer-earnings",label:"Writer Earnings",icon:"coins",visible:(s,p)=>admin(s)||has(p,"earnings.view","earnings.approve","earnings.pay","earnings.approve_final","portal.writer")},
 {id:"payroll",label:"Payroll",icon:"banknote",visible:payroll}]},
 {id:"reports",label:"Reports",items:[
-{id:"billing-reports",label:"Billing Reports",icon:"chart",visible:(s,p)=>admin(s)||p.includes("reports.view")||finance(s,p)},
+{id:"billing-reports",label:"Billing Reports",icon:"chart",visible:(s,p)=>admin(s)||p.includes("reports.view")},
 {id:"analytics",label:"Analytics",icon:"trend",visible:(s,p)=>admin(s)||has(p,"analytics.writers","analytics.staff","analytics.profitability")}]},
 {id:"admin",label:"Administration",items:[
-{id:"users",label:"Users & Roles",icon:"shield",visible:s=>admin(s)},
+{id:"users",label:"Users & Roles",icon:"shield",visible:(s,p)=>admin(s)||p.includes("users.manage")},
 {id:"settings",label:"Settings",icon:"gear",visible:(s,p)=>admin(s)||has(p,"settings.view","settings.edit")}]}
 ];
 export const WEB_SECTIONS:WebNavItem[]=WEB_NAV_GROUPS.flatMap(g=>g.items);

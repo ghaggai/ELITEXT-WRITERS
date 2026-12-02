@@ -9,5 +9,6 @@ describe("V14.0 browser navigation parity",()=>{
  it("exposes only permission-granted finance and people workspaces",()=>{const ids=visibleWebGroups(staff,["sales.view","clients.view","orders.view","services.view","finance.view","accounting.view","hr.view","payroll.view","reports.view"]).flatMap(g=>g.items.map(i=>i.id));for(const id of ["invoices","payments","credit-notes","refunds","expenses","suppliers","accounting","people","attendance","payroll","billing-reports"])expect(ids).toContain(id);expect(ids).not.toContain("users")});
  it("exposes analytics only when the matching report permission is granted",()=>{const ids=visibleWebGroups(staff,["analytics.writers"]).flatMap(g=>g.items.map(i=>i.id));expect(ids).toContain("analytics");expect(ids).not.toContain("owner")});
  it("exposes settings only to users with settings permissions",()=>{const ids=visibleWebGroups(staff,["settings.view"]).flatMap(g=>g.items.map(i=>i.id));expect(ids).toContain("settings");expect(ids).not.toContain("users")});
+ it("maps the desktop writer earnings permission to its workspace",()=>{const ids=visibleWebGroups(staff,["earnings.view"]).flatMap(g=>g.items.map(i=>i.id));expect(ids).toContain("writer-earnings")});
  it("keeps all desktop navigation routes visible to owners",()=>{expect(visibleWebGroups(owner,[]).flatMap(g=>g.items)).toHaveLength(29)});
 });
