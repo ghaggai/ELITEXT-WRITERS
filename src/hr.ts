@@ -84,7 +84,7 @@ export async function reviewRun(id:number){must("payroll.prepare");const r=await
 /** Multi-level approval: with 2 levels the first needs payroll.approve_l1 (or payroll.approve) and the last needs payroll.approve. With 1 level payroll.approve approves alone. */
 export async function approveRun(id:number){const r=await getRun(id);if(r.status!=="Reviewed")throw new Error("Payroll must be reviewed before it can be approved.");
  const level=r.current_level+1,req=Math.max(1,r.required_levels),u=me();
- if(!(level<req?allowed("payroll.approve")||allowed("payroll.approve_l1"):allowed("payroll.approve")))throw new Error(level>=req&&req>1?"This payroll needs final (administrator) approval.":"Permission denied (payroll.approve). Ask the administrator for access.");
+ if(!(level<req?allowed("payroll.approve_l1"):allowed("payroll.approve")))throw new Error(level>=req&&req>1?"This payroll needs final (administrator) approval.":"Permission denied (payroll.approve_l1). Ask the administrator for access.");
   if(!u.admin&&(await q("SELECT 1 FROM approval_steps WHERE kind='payroll' AND ref_id=? AND by_user=? AND decision='Approved'",[id,u.username])).length)throw new Error("Each approval level needs a different approver.");
  await x("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user) VALUES('payroll',?,?,'Approved',?)",[id,level,u.username]);
  if(level>=req)await x("UPDATE payroll_runs SET status='Approved',current_level=?,approved_by=?,approved_at=? WHERE id=?",[level,u.username,new Date().toISOString(),id]);else await x("UPDATE payroll_runs SET current_level=? WHERE id=?",[level,id]);
