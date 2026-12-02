@@ -1047,8 +1047,8 @@ async function cloudPermission(permission:string,token:string):Promise<boolean>{
  }catch{return false;}
 }
 async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyncResult){
- const canManage=await cloudPermission("hr.manage",token),canPayroll=await cloudPermission("payroll.prepare",token),canSelf=allowed("self.service")&&membership!.role==="employee";
- if(!canManage&&!canPayroll&&!canSelf)return;
+ const canManage=await cloudPermission("hr.manage",token),canPayroll=await cloudPermission("payroll.prepare",token),canView=await cloudPermission("hr.view",token),canSelf=allowed("self.service")&&membership!.role==="employee";
+ if(!canManage&&!canPayroll&&!canView&&!canSelf)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  if(canManage){
  const localRows=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
@@ -1112,7 +1112,7 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
 async function syncHrLeaveAndCompensation(token:string,limit:number,result:SharedDesktopSyncResult){
  const org=membership!.organization_id;
  const employeeMap=async(localId:number)=>sharedDomainMap("employee",String(localId));
- const canManageHr=await cloudPermission("hr.manage",token),canSelfRequest=allowed("self.service")&&membership!.role==="employee";
+ const canManageHr=await cloudPermission("hr.manage",token),canViewHr=await cloudPermission("hr.view",token),canPayrollPrepare=await cloudPermission("payroll.prepare",token),canSelfRequest=allowed("self.service")&&membership!.role==="employee";
  if(canManageHr||canSelfRequest){
   const rows=canManageHr?await q("SELECT * FROM leave_requests ORDER BY id LIMIT ?",[limit]):await q("SELECT * FROM leave_requests WHERE requested_by=? ORDER BY id LIMIT ?",[me().username,limit]);
   for(const row of rows){
@@ -1193,7 +1193,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }
   }
  }
- if(canManageHr||canSelfRequest){
+ if(canManageHr||canViewHr||canPayrollPrepare||canSelfRequest){
   const remoteLeaves=await apiPaged("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version,requested_by,decided_by,decided_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteLeaves))throw new Error("The cloud leave-request list is invalid.");
   for(const remote of remoteLeaves){
