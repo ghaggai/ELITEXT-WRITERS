@@ -134,7 +134,7 @@ returns uuid language plpgsql security invoker set search_path=public,pg_temp as
 declare v_id uuid;v_invoice public.elitext_finance_invoices;v_line jsonb;v_no integer:=0;v_sub bigint:=0;v_tax bigint:=0;v_total bigint:=0;v_gross bigint;v_disc bigint;v_taxrate numeric;v_q numeric;v_price bigint;v_credited bigint;
 begin
  if not public.elitext_has_permission(p_organization_id,'finance.manage') then raise exception 'Permission denied: finance.manage' using errcode='42501';end if;
- select * into v_invoice from public.elitext_finance_invoices where organization_id=p_organization_id and id=p_invoice_id and status='Issued';
+ select * into v_invoice from public.elitext_finance_invoices where organization_id=p_organization_id and id=p_invoice_id and status in ('Issued','Part Paid','Paid') for update;
  if not found then raise exception 'Credit notes require an issued invoice';end if;
  if jsonb_typeof(p_lines)<>'array' or jsonb_array_length(p_lines)=0 then raise exception 'Credit note requires at least one line';end if;
  for v_line in select value from jsonb_array_elements(p_lines) loop
