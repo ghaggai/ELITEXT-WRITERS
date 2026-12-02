@@ -556,3 +556,15 @@ describe("V14 mapped bank reconciliation refresh",()=>{
   expect(cloud).toContain("The cloud statement or matching status changed while this desktop also has local reconciliation changes");
  });
 });
+
+describe("V14 mapped credit note status refresh",()=>{
+ it("refreshes remote issue and void status only after verifying immutable line content",()=>{
+  const start=cloud.indexOf("const remoteCredits=await apiPaged");
+  const end=cloud.indexOf("if(canViewPayments){\nconst remoteRefunds",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("const remoteValue={invoice_id:String(remote.invoice_id)");
+  expect(adapter).toContain("if(localHash!==remoteHash)");
+  expect(adapter).toContain('UPDATE credit_notes SET status=? WHERE id=?');
+  expect(adapter).toContain("Number(remote.version||1)");
+ });
+});
