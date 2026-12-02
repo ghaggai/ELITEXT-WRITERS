@@ -1048,8 +1048,8 @@ async function cloudPermission(permission:string,token:string):Promise<boolean>{
  }catch{return false;}
 }
 async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyncResult){
- const canManage=await cloudPermission("hr.manage",token),canPayroll=await cloudPermission("payroll.prepare",token),canView=await cloudPermission("hr.view",token),canSelf=allowed("self.service")&&membership!.role==="employee";
- if(!canManage&&!canPayroll&&!canView&&!canSelf)return;
+ const canManage=await cloudPermission("hr.manage",token),canPayroll=await cloudPermission("payroll.prepare",token),canPayrollApprove=await cloudPermission("payroll.approve",token),canPayrollApproveL1=await cloudPermission("payroll.approve_l1",token),canView=await cloudPermission("hr.view",token),canSelf=allowed("self.service")&&membership!.role==="employee";
+ if(!canManage&&!canPayroll&&!canPayrollApprove&&!canPayrollApproveL1&&!canView&&!canSelf)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  if(canManage){
  const localRows=await q("SELECT * FROM employees ORDER BY id LIMIT ?",[limit]);
@@ -1701,8 +1701,13 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
    if(map&&!pendingRunEvents.length&&!hasPendingSlipEvent)continue;
    const canPushRunStatus=!map||pendingRunEvents.length>0;
    try{
-    const params=await sharedDomainMap("payroll_parameter",String(run.params_from));if(!params)throw new Error("Synchronise the effective-dated statutory parameters before this payroll run.");
-    const slips=await localSlipPayload(Number(run.id)),hash=await fingerprint(String(run.period),params.cloud_id,Number(run.required_levels||1),slips);
+    let params=await sharedDomainMap("payroll_parameter",String(run.params_from)),parameterCloudId=params?.cloud_id||"";
+    if(!parameterCloudId&&map){
+     const existingRun=await api("/rest/v1/elitext_payroll_runs?select=id,parameters_id&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+     if(Array.isArray(existingRun)&&existingRun.length===1)parameterCloudId=String(existingRun[0].parameters_id||"");
+    }
+    if(!parameterCloudId)throw new Error("Synchronise the effective-dated statutory parameters before preparing a new payroll run.");
+    const slips=await localSlipPayload(Number(run.id)),hash=await fingerprint(String(run.period),parameterCloudId,Number(run.required_levels||1),slips);
     if(!map){
      const created=await api("/rest/v1/rpc/elitext_create_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:org,p_period:String(run.period),p_parameters_id:params.cloud_id,p_required_approvals:Math.max(1,Math.min(2,Number(run.required_levels||1))),p_slips:slips})},token) as string;
      if(typeof created!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(created))throw new Error("The server-side payroll preparation workflow returned an invalid ID.");
