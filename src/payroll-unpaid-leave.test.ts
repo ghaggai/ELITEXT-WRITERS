@@ -10,7 +10,8 @@ describe("shared unpaid leave payroll policy",()=>{
    {from_date:"2026-12-08",to_date:"2026-12-09",status:"Pending",leave_type:"Unpaid"},
    {from_date:"2026-12-10",to_date:"2026-12-11",status:"Approved",leave_type:"Annual"}
   ]);
-  expect(days).toBe(5);\n  expect(approvedUnpaidLeaveDays("2026-12-01","2026-12-31",[{from_date:"2026-12-14",to_date:"2026-12-14",status:"Approved",leave_type:"Custom unpaid",is_paid:0}])).toBe(1);
+  expect(days).toBe(5);
+  expect(approvedUnpaidLeaveDays("2026-12-01","2026-12-31",[{from_date:"2026-12-14",to_date:"2026-12-14",status:"Approved",leave_type:"Custom unpaid",is_paid:0}])).toBe(1);
  });
  it("deducts unpaid weekdays from the employed working-day fraction after salary proration",()=>{
   const result=prorate({period:"2026-12",start:"2026-12-01",end:null,comps:[{from:"2026-01-01",basic:300000,allow:30000}],basis:"calendar",unpaidDays:5});
