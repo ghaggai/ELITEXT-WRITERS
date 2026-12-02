@@ -343,12 +343,13 @@ export async function webAdminCreate(session:WebSession,table:AdminTable,input:a
  if(!Array.isArray(rows)||rows.length!==1)throw new Error("The record was not saved.");
  return rows[0];
 }
-export async function webAdminUpdate(session:WebSession,table:AdminTable,id:string,input:any){
+export async function webAdminUpdate(session:WebSession,table:AdminTable,id:string,input:any,expectedVersion?:number){
  const token=await webToken(session);
  const payload={...input,...(table==="elitext_finance_invoices"?{updated_by:session.user.id}:{}),...(table==="elitext_hr_employees"?{updated_by:session.user.id}:{})};
- const rows=await request("/rest/v1/"+table+"?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId),{
+ const versionFilter=expectedVersion===undefined?"":"&version=eq."+encodeURIComponent(String(expectedVersion));
+ const rows=await request("/rest/v1/"+table+"?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+versionFilter,{
   method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)
  },token);
- if(!Array.isArray(rows)||rows.length!==1)throw new Error("The record was not updated. Refresh and check your access.");
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error(expectedVersion===undefined?"The record was not updated. Refresh and check your access.":"This record changed on another device. Refresh before saving.");
  return rows[0];
 }
