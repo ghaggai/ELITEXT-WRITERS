@@ -373,3 +373,15 @@ describe("V14 final queue acknowledgement and partial payroll payment sync",()=>
   expect(cloud).toContain("final expense approval or rejection was performed by a different user");
  });
 });
+
+describe("V14 read-only HR and payroll leave sync permissions",()=>{
+ it("allows hr.view members to download employee and leave data without granting HR writes",()=>{
+  expect(cloud).toContain('canView=await cloudPermission("hr.view"');
+  expect(cloud).toContain("canManage||canPayroll||canView||canSelf");
+  expect(cloud).toContain("canManageHr||canViewHr||canPayrollPrepare||canSelfRequest");
+ });
+ it("keeps payroll-only leave access read-only and gated by payroll.prepare",()=>{
+  expect(cloud).toContain('canPayrollPrepare=await cloudPermission("payroll.prepare"');
+  expect(cloud).toContain("if(canManageHr||canViewHr||canPayrollPrepare||canSelfRequest)");
+ });
+});
