@@ -855,7 +855,7 @@ export async function syncPendingCloudEvents(){
 }
 
 
-export type SharedDesktopSyncResult={orderInstructionsUploaded:number;orderInstructionsDownloaded:number;conflicts:number;pendingUnsupported:number;errors:{entity:string;localId:string;message:string}[]};
+export type SharedDesktopSyncResult={orderInstructionsUploaded:number;orderInstructionsDownloaded:number;conflicts:number;pendingQueued:number;errors:{entity:string;localId:string;message:string}[]};
 
 /**
  * First V14 shared-record adapter: order instructions are synchronised independently
@@ -863,7 +863,7 @@ export type SharedDesktopSyncResult={orderInstructionsUploaded:number;orderInstr
  * order. A stale version or simultaneous edit is preserved as a conflict.
  */
 export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopSyncResult>{
- const result:SharedDesktopSyncResult={orderInstructionsUploaded:0,orderInstructionsDownloaded:0,conflicts:0,pendingUnsupported:0,errors:[]};
+ const result:SharedDesktopSyncResult={orderInstructionsUploaded:0,orderInstructionsDownloaded:0,conflicts:0,pendingQueued:0,errors:[]};
  if(!cloudConnected()||!session||!membership)return result;
  if(!Number.isSafeInteger(limit)||limit<1||limit>250)throw new Error("Shared desktop sync batch size must be between 1 and 250.");
  const local=me();
@@ -998,7 +998,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   if(canPayrollPay)await ack(["payslip"],true);
   if(canPayroll)await ack(["employee_payroll_profile"],true);
  }
- result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type<>'order_instruction'",[org,device]))[0]?.n||0);
+ result.pendingQueued=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type<>'order_instruction'",[org,device]))[0]?.n||0);
  return result;
 }
 
