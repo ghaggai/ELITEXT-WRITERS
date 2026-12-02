@@ -277,4 +277,23 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  ]
 }
 
+,
+{
+ version:3026,
+ name:"V14 production and task local outbox triggers",
+ sql:[
+  sharedSyncTriggerScoped('writers','writer',['id','user_id','full_name','email','phone','classification','status','notes','employee_id','created_at']),
+  sharedSyncUpdateTriggerScoped('writers','writer',['id','user_id','full_name','email','phone','classification','status','notes','employee_id','created_at']),
+  sharedSyncTriggerScoped('writer_rates','writer_rate',['writer_id','service_id','rate_cents'],'writer_id','writer_id'),
+  sharedSyncUpdateTriggerScoped('writer_rates','writer_rate',['writer_id','service_id','rate_cents'],'writer_id','writer_id'),
+  sharedSyncTriggerScoped('writer_earnings','writer_earning',['id','writer_id','order_id','pages','rate_cents','gross_cents','bonus_cents','status','decided_by','decided_at','reject_reason','paid_at','pay_ref','required_levels','current_level','payroll_slip_id','created_at']),
+  sharedSyncUpdateTriggerScoped('writer_earnings','writer_earning',['id','writer_id','order_id','pages','rate_cents','gross_cents','bonus_cents','status','decided_by','decided_at','reject_reason','paid_at','pay_ref','required_levels','current_level','payroll_slip_id','created_at']),
+  sharedSyncTriggerScoped('tasks','task',['id','title','description','assignee','created_by','priority','status','due_date','link_type','link_ref','created_at','done_at']),
+  sharedSyncUpdateTriggerScoped('tasks','task',['id','title','description','assignee','created_by','priority','status','due_date','link_type','link_ref','created_at','done_at']),
+  sharedSyncTriggerScoped('task_comments','task_comment',['id','task_id','by_user','text','at'],'id','task_id'),
+  "INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json) SELECT (SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'writer',CAST(w.id AS TEXT),NULL,'upsert',json_object('id',w.id,'user_id',w.user_id,'full_name',w.full_name,'email',w.email,'phone',w.phone,'classification',w.classification,'status',w.status,'notes',w.notes,'employee_id',w.employee_id,'created_at',w.created_at) FROM writers w WHERE NOT EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.entity_type='writer' AND o.local_key=CAST(w.id AS TEXT) AND o.status IN('pending','synced','conflict'))",
+  "INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json) SELECT (SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'task',CAST(t.id AS TEXT),NULL,'upsert',json_object('id',t.id,'title',t.title,'description',t.description,'assignee',t.assignee,'created_by',t.created_by,'priority',t.priority,'status',t.status,'due_date',t.due_date,'link_type',t.link_type,'link_ref',t.link_ref,'created_at',t.created_at,'done_at',t.done_at) FROM tasks t WHERE NOT EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.entity_type='task' AND o.local_key=CAST(t.id AS TEXT) AND o.status IN('pending','synced','conflict'))"
+ ]
+}
+
 ];
