@@ -2881,6 +2881,38 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
     }catch(error){fail("task_comment",String(comment.id),error)}
    }
   }
+  // Preserve the desktop order activity feed while preventing actor impersonation.
+  if(allowed("orders.view")||allowed("portal.writer")||canAssignOrders||canUpdateStages||canReviewOrders){
+   const localEvents=await q("SELECT * FROM order_events ORDER BY id LIMIT ?",[limit]);
+   for(const event of localEvents){
+    const key=String(event.id);
+    try{
+     if(!(await sharedDomainDue("order_activity",key)))continue;
+     if(await sharedDomainMap("order_activity",key))continue;
+     const order=await localCloudRecordMap("order",Number(event.order_id));
+     if(!order||order.sync_state!=="synced")throw new Error("Synchronise the parent order before its activity.");
+     const actor=await cloudUserForLocal(String(event.username||""));
+     if(actor!==session!.user.id)throw new Error("Historical activity belongs to another local user. It was preserved rather than uploaded under the current cloud identity.");
+     const detail="["+String(event.kind||"Activity")+"] "+String(event.detail||"");
+     const created=await api("/rest/v1/rpc/elitext_record_order_activity",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:order.cloud_id,p_detail:detail,p_occurred_at:event.at||null})},token) as any;
+     if(!created?.id)throw new Error("Order activity upload could not be confirmed.");
+     await saveSharedDomainMap("order_activity",key,String(created.id),1,await fingerprint({order_id:order.cloud_id,detail,actor_id:session!.user.id}));
+     await ack("order_activity",key);
+    }catch(error){fail("order_activity",key,error);await sharedDomainFailure("order_activity",key,error)}
+   }
+   const remoteActivity=await apiPaged("/rest/v1/elitext_order_activity?select=id,order_id,event_type,detail,actor_id,occurred_at&organization_id=eq."+encodeURIComponent(org)+"&order=occurred_at.asc,id.asc",limit,token) as any[];
+   for(const activity of remoteActivity){
+    try{
+     const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='order_activity' AND cloud_id=?",[org,device,activity.id]);if(existing.length)continue;
+     const order=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,activity.order_id]);if(!order.length)continue;
+     const profile=profiles.find((p:any)=>p.user_id===activity.actor_id),author=await localUserForCloud(activity.actor_id);
+     const username=author?.username||profile?.display_name||"Cloud team member";
+     const created=await sharedApplyLocal(()=>xs("INSERT INTO order_events(order_id,at,username,kind,detail) VALUES(?,?,?,?,?)",[Number(order[0].local_id),activity.occurred_at,username,activity.event_type,activity.detail||""]));
+     const localId=String((created as any).lastInsertId);
+     await saveSharedDomainMap("order_activity",localId,String(activity.id),1,await fingerprint({order_id:activity.order_id,event_type:activity.event_type,detail:activity.detail,actor_id:activity.actor_id}));
+    }catch(error){fail("order_activity",String(activity.id),error)}
+   }
+  }
  }
 }
 
