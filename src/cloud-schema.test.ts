@@ -121,7 +121,7 @@ describe("V14 atomic draft invoice line replacement",()=>{
 });
 
 const payrollApprovalPermissionMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202122500_payroll_first_level_permission_alignment.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202140000_payroll_access_guards.sql", import.meta.url),
   "utf8"
 );
 describe("V14 payroll first-level approval permission parity",()=>{
