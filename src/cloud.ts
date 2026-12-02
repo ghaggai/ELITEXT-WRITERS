@@ -1677,6 +1677,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
  const canApprove=await cloudPermission("payroll.approve",token),canApproveL1=await cloudPermission("payroll.approve_l1",token);
  const canView=canPrepare||await cloudPermission("payroll.view",token)||canApprove||canApproveL1||await cloudPermission("payroll.pay",token)||await cloudPermission("payroll.config",token);
  const canPay=await cloudPermission("payroll.pay",token);
+ const canAccountingPost=await cloudPermission("accounting.post",token);
  if(!canPrepare&&!canView&&!canApprove&&!canApproveL1&&!canPay)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const localSlipPayload=async(runId:number)=>{
@@ -1776,6 +1777,15 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
        if(!String(local.pay_ref||"").trim())throw new Error("A paid desktop payslip has no payment reference.");
        await api("/rest/v1/rpc/elitext_mark_payroll_slip_paid",{method:"POST",body:JSON.stringify({p_organization_id:org,p_slip_id:remoteSlip.id,p_reference:String(local.pay_ref)})},token);
       }
+     }
+    }
+    if(canAccountingPost){
+     const cloudState=await api("/rest/v1/elitext_payroll_runs?select=id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
+     if(!Array.isArray(cloudState)||cloudState.length!==1)throw new Error("The cloud payroll status could not be verified before ledger posting.");
+     if(["Approved","Paid"].includes(String(cloudState[0].status))){
+      await api("/rest/v1/rpc/elitext_post_payroll_to_ledger",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:cloudRunId})},token);
+      const posted=await api("/rest/v1/elitext_payroll_run_journals?select=journal_id&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
+      if(!Array.isArray(posted)||posted.length!==1)throw new Error("The payroll ledger posting was not confirmed.");
      }
     }
     if(run.remitted_at&&run.remit_ref&&canPay){
