@@ -74,7 +74,7 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
   elitext_clients:"id,name,email,phone,whatsapp,country,city,client_type,status,onboarded_on,notes,version,updated_at",
   elitext_services:"id,name,description,category,unit,active,version,updated_at",
   elitext_leads:"id,lead_number,name,company,email,phone,whatsapp,country,source,service_id,estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version,updated_at",
-  elitext_orders:"id,order_number,client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version,updated_at"
+  elitext_orders:"id,order_number,client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,pages_submitted,pages_approved,writer_notes,submitted_at,reviewed_at,reviewed_by,version,updated_at"
  };
  return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc,id.desc",token);
 }
