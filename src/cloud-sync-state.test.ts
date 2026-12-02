@@ -492,3 +492,18 @@ describe("V14 payslip retry isolation",()=>{
   expect(cloud).toContain('sharedDomainFailure("payroll_run",key,error);for(const slip of localSlipIds)await sharedDomainFailure("payslip",String(slip.id),error)');
  });
 });
+
+describe("V14 payroll ledger posting sync",()=>{
+ it("posts an approved or paid cloud payroll run through the server-side accounting workflow",()=>{
+  expect(cloud).toContain('cloudPermission("accounting.post",token)');
+  expect(cloud).toContain("/rpc/elitext_post_payroll_to_ledger");
+  expect(cloud).toContain("/rest/v1/elitext_payroll_run_journals");
+ });
+ it("verifies the payroll journal link after invoking the idempotent posting RPC",()=>{
+  const start=cloud.indexOf("async function syncPayrollRuns");
+  const end=cloud.indexOf("async function syncPayrollParameters",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain('["Approved","Paid"].includes(String(cloudState[0].status))');
+  expect(adapter).toContain("posted.length!==1");
+ });
+});
