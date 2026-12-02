@@ -1788,7 +1788,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
       else await api("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:org,p_run_id:cloudRunId,p_type:type,p_amount_cents:amount,p_paid_at:String(run.remitted_at),p_reference:reference})},token);
      }
     }
-   }catch(error){await sharedDomainFailure("payroll_run",key,error);result.errors.push({entity:"payroll_run",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+   }catch(error){await sharedDomainFailure("payroll_run",key,error);for(const slip of localSlipIds)await sharedDomainFailure("payslip",String(slip.id),error);result.errors.push({entity:"payroll_run",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
  if(canView){
