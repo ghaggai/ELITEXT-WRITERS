@@ -119,3 +119,17 @@ describe("V14 atomic draft invoice line replacement",()=>{
   expect(invoiceLineSyncMigration).toContain("v_tax_rate>100");
  });
 });
+
+const payrollApprovalPermissionMigration=fs.readFileSync(
+  new URL("../supabase/migrations/20261202122500_payroll_first_level_permission_alignment.sql", import.meta.url),
+  "utf8"
+);
+describe("V14 payroll first-level approval permission parity",()=>{
+ it("allows payroll.approve or payroll.approve_l1 for level one, but payroll.approve for final level",()=>{
+  expect(payrollApprovalPermissionMigration).toContain("v.required_approvals=2 AND v_level=1");
+  expect(payrollApprovalPermissionMigration).toContain("'payroll.approve_l1'");
+  expect(payrollApprovalPermissionMigration).toContain("AND NOT public.elitext_has_permission(p_organization_id,'payroll.approve')");
+  expect(payrollApprovalPermissionMigration).toContain("ELSIF NOT public.elitext_has_permission(p_organization_id,'payroll.approve')");
+  expect(payrollApprovalPermissionMigration).toContain("SECURITY INVOKER");
+ });
+});
