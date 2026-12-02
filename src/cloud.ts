@@ -1,6 +1,7 @@
 import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure,q,xs,me} from "./lib";
 import {cloudRecordPayload,validateCloudId} from "./cloud-sync-core";
 import {authenticateSupabase,refreshSupabaseSession,signOutSupabase,type SharedAuthSession} from "./shared/cloud-auth";
+import {workingDays,holidaySet} from "./holidays";
 
 type CloudUser={id:string;email?:string};
 type CloudSession={access_token:string;refresh_token:string;expires_at:number;user:CloudUser};
@@ -1056,6 +1057,58 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }catch(error){result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
+  const remoteRows=await api("/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note,created_by&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
+  if(!Array.isArray(remoteRows))throw new Error("The cloud compensation history is invalid.");
+  for(const remote of remoteRows){
+   const existingMap=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee_compensation' AND cloud_id=?",[org,await cloudDeviceId(),remote.id]);
+   if(existingMap.length)continue;
+   const employee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=? AND sync_state='synced'",[org,await cloudDeviceId(),remote.employee_id]);
+   if(!employee.length)continue;
+   const localEmployeeId=Number(employee[0].local_key),existing=await q("SELECT id,basic_cents,allowances_cents,note FROM employee_comp WHERE employee_id=? AND effective_from=?",[localEmployeeId,remote.effective_from]);
+   const value={employee_id:String(remote.employee_id),effective_from:String(remote.effective_from),basic_salary_cents:Number(remote.basic_salary_cents),regular_allowances_cents:Number(remote.regular_allowances_cents||0),note:remote.note||null};
+   const hash=await sharedDomainFingerprint(value);
+   if(existing.length){
+    const localValue={employee_id:String(remote.employee_id),effective_from:String(remote.effective_from),basic_salary_cents:Number(existing[0].basic_cents),regular_allowances_cents:Number(existing[0].allowances_cents||0),note:existing[0].note||null};
+    if(await sharedDomainFingerprint(localValue)!==hash){result.errors.push({entity:"employee_compensation",localId:String(existing[0].id),message:"A different local compensation record exists for this employee and effective date. Manual review is required."});continue;}
+    await saveSharedDomainMap("employee_compensation",String(existing[0].id),String(remote.id),1,hash);
+   }else{
+    await sharedApplyLocal(()=>xs("INSERT INTO employee_comp(employee_id,effective_from,basic_cents,allowances_cents,note,created_by) VALUES(?,?,?,?,?,?)",[localEmployeeId,value.effective_from,value.basic_salary_cents,value.regular_allowances_cents,value.note,remote.created_by||"cloud"]));
+    const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
+    if(!localId)throw new Error("Downloaded compensation could not be mapped locally.");
+    await saveSharedDomainMap("employee_compensation",localId,String(remote.id),1,hash);
+   }
+  }
+ }
+ if(await cloudPermission("hr.manage",token)){
+  const remoteLeaves=await api("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version,requested_by,decided_by,decided_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
+  if(!Array.isArray(remoteLeaves))throw new Error("The cloud leave-request list is invalid.");
+  for(const remote of remoteLeaves){
+   const mapped=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='leave_request' AND cloud_id=?",[org,await cloudDeviceId(),remote.id]);
+   const employee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=? AND sync_state='synced'",[org,await cloudDeviceId(),remote.employee_id]);
+   if(!employee.length)continue;
+   const localEmployeeId=Number(employee[0].local_key),value={employee_id:String(remote.employee_id),leave_type:String(remote.leave_type),from_date:String(remote.from_date),to_date:String(remote.to_date),reason:String(remote.reason),status:String(remote.status),decision_note:remote.decision_note||null},hash=await sharedDomainFingerprint(value);
+   if(!mapped.length){
+    const duplicate=await q("SELECT id FROM leave_requests WHERE employee_id=? AND from_date=? AND to_date=?",[localEmployeeId,remote.from_date,remote.to_date]);
+    if(duplicate.length){result.errors.push({entity:"leave_request",localId:String(duplicate[0].id),message:"A local leave request matches this employee and date range but has no cloud mapping."});continue;}
+    const holidays=await holidaySet(String(remote.from_date),String(remote.to_date)),days=workingDays(String(remote.from_date),String(remote.to_date),holidays);
+    await sharedApplyLocal(()=>xs("INSERT INTO leave_requests(employee_id,type,from_date,to_date,days,status,reason,decided_by,decided_at,decision_note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[localEmployeeId,remote.leave_type,remote.from_date,remote.to_date,days,remote.status,remote.reason,remote.decided_by||null,remote.decided_at||null,remote.decision_note||null,remote.created_at]));
+    const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
+    if(!localId)throw new Error("Downloaded leave request could not be mapped locally.");
+    await saveSharedDomainMap("leave_request",localId,String(remote.id),Number(remote.version),hash);
+   }else if(mapped[0].sync_state!=="conflict"&&Number(remote.version)>Number(mapped[0].base_remote_version)){
+    const localId=Number(mapped[0].local_key),localRows=await q("SELECT * FROM leave_requests WHERE id=?",[localId]);
+    if(!localRows.length)continue;
+    const localEmployee=await employeeMap(Number(localRows[0].employee_id));
+    const localValue={employee_id:localEmployee?.cloud_id||"",leave_type:String(localRows[0].type),from_date:String(localRows[0].from_date),to_date:String(localRows[0].to_date),reason:String(localRows[0].reason||""),status:String(localRows[0].status),decision_note:localRows[0].decision_note||null},localHash=await sharedDomainFingerprint(localValue);
+    const pending=await q("SELECT id FROM sync_shared_outbox WHERE entity_type='leave_request' AND local_key=? AND status='pending' LIMIT 1",[String(localId)]);
+    if(localHash!==mapped[0].last_synced_fingerprint||pending.length){await sharedDomainConflict("leave_request",String(localId),"The local and cloud leave request changed independently. Neither decision was overwritten.");result.conflicts++;continue;}
+    const holidays=await holidaySet(String(remote.from_date),String(remote.to_date)),days=workingDays(String(remote.from_date),String(remote.to_date),holidays);
+    await sharedApplyLocal(()=>xs("UPDATE leave_requests SET employee_id=?,type=?,from_date=?,to_date=?,days=?,status=?,reason=?,decision_note=?,decided_by=?,decided_at=? WHERE id=?",[localEmployeeId,remote.leave_type,remote.from_date,remote.to_date,days,remote.status,remote.reason,remote.decision_note,remote.decided_by||null,remote.decided_at||null,localId]));
+    await saveSharedDomainMap("leave_request",String(localId),String(remote.id),Number(remote.version),hash);
+   }
+  }
+ }
+
 }
 
 
