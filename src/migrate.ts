@@ -12,13 +12,13 @@ export async function restoreAll(db:Db,o:any){
  if(!o||o.app!=="elitext")throw new Error("This file is not an Elitext backup.");
  const present=new Set(TABLES.filter(t=>Array.isArray(o[t])));for(const t of ["clients","invoices","payments"])if(!present.has(t))throw new Error("Backup is incomplete: "+t);
  const sharedTriggers=await db.q("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_shared_sync_%' AND sql IS NOT NULL");
- const loadSnapshot=async(snapshot:any,available:Set<string>)=>{
+ let stage="begin transaction";\n const loadSnapshot=async(snapshot:any,available:Set<string>)=>{
   const shared=new Set(["sync_shared_record_map","sync_shared_outbox"]);
   const corePresent=new Set([...available].filter(table=>!shared.has(table)));
-  await loadAll(db,snapshot,corePresent);
+  stage="restore local tables";await loadAll(db,snapshot,corePresent);
   // Restore queue and mapping state after domain rows, without manufacturing new outbox events.
   for(const table of ["sync_shared_record_map","sync_shared_outbox"]){
-   await db.exec(`DELETE FROM ${table}`);
+   stage="clear "+table;await db.exec(`DELETE FROM ${table}`);
    if(Array.isArray(snapshot[table]))for(const row of snapshot[table]){
     const columns=Object.keys(row).filter(column=>/^[A-Za-z0-9_]+$/.test(column));
     await db.run(`INSERT INTO ${table}(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")})`,columns.map(column=>row[column]));
@@ -27,17 +27,17 @@ export async function restoreAll(db:Db,o:any){
  };
  await db.exec("BEGIN IMMEDIATE");
  try{
-  for(const t of LEDGER_TRIGGERS)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
+  stage="drop ledger triggers";for(const t of LEDGER_TRIGGERS)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
   await db.exec("DROP TRIGGER IF EXISTS trg_client_interaction_sync_outbox");
   for(const t of sharedTriggers)await db.exec(`DROP TRIGGER IF EXISTS ${t.name}`);
-  await loadSnapshot(o,present);
-  for(const t of LEDGER_TRIGGERS)await db.exec(t.sql);
+  stage="restore backup rows";await loadSnapshot(o,present);
+  stage="recreate ledger triggers";for(const t of LEDGER_TRIGGERS)await db.exec(t.sql);
   if((await db.q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_interactions'")).length&&(await db.q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_outbox'")).length)await db.exec(CLIENT_INTERACTION_SYNC_TRIGGER);
-  for(const t of sharedTriggers)if(t.sql)await db.exec(String(t.sql));
+  stage="recreate shared sync triggers";for(const t of sharedTriggers)if(t.sql)await db.exec(String(t.sql));
   await db.exec("COMMIT");
  }catch(e){
   await db.exec("ROLLBACK").catch(()=>{});
-  throw new Error("Restore failed; your existing data was left unchanged. Details: "+((e as any)?.message||e));
+  throw new Error("Restore failed during "+stage+"; your existing data was left unchanged. Details: "+((e as any)?.message||e));
  }
 }
 /** Applies pending migrations. Every migration is safe to repeat, so a crash half-way is repaired on the next start. Returns the versions applied. */
