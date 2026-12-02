@@ -19,7 +19,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
  const [adjustments,setAdjustments]=useState<Record<string,{piece:string;bonus:string;overtime:string;other:string}>>({});
  const [settingDate,setSettingDate]=useState("2026-02-01"),[settingParams,setSettingParams]=useState<Params|null>(null),[settingNote,setSettingNote]=useState("Kenya statutory configuration. Verify against official notices before payroll.");
  const isAdmin=["owner","admin"].includes(session.role);
- const canPrepare=isAdmin||permissions.includes("payroll.prepare"),canApprove=isAdmin||permissions.includes("payroll.approve")||permissions.includes("payroll.approve_l1"),canPay=isAdmin||permissions.includes("payroll.pay"),canConfig=isAdmin||permissions.includes("payroll.config");
+ const canPrepare=isAdmin||permissions.includes("payroll.prepare"),canPay=isAdmin||permissions.includes("payroll.pay"),canConfig=isAdmin||permissions.includes("payroll.config");
  const load=async()=>{
   setLoading(true);setError("");
   try{
@@ -29,7 +29,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
     webPayrollRows(session,"elitext_payroll_runs"),webPayrollRows(session,"elitext_payroll_slips"),
     webPayrollRows(session,"elitext_payroll_approvals"),webPayrollRows(session,"elitext_payroll_remittances")
    ];
-   if(isAdmin||grants.includes("payroll.view")||grants.includes("payroll.prepare")||grants.includes("payroll.config")){
+   if(isAdmin||grants.includes("payroll.view")||grants.includes("payroll.prepare")||grants.includes("payroll.approve_l1")||grants.includes("payroll.config")){
     baseTables.push(webPayrollRows(session,"elitext_hr_employees"),webPayrollRows(session,"elitext_payroll_tax_profiles"),
      webPayrollRows(session,"elitext_payroll_compensation"),webPayrollRows(session,"elitext_payroll_parameters"));
    }
