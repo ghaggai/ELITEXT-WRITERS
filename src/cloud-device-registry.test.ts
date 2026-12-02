@@ -61,6 +61,17 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(migration).toContain("primary key (organization_id, device_id)");
   expect(migration).not.toMatch(/grant .* to anon/i);
  });
+ it("integrates desktop order detail with the shared cloud staff workflow without replacing local writer assignment",()=>{
+  expect(desktop).toContain("export async function cloudOrderWorkflow(");
+  expect(desktop).toContain("localCloudRecordMap(\"order\",localOrderId)");
+  expect(desktop).toContain("/rpc/elitext_assign_order");
+  expect(desktop).toContain("/rpc/elitext_update_order_stage");
+  expect(desktop).toContain("expectedVersion");
+  expect(desktopApp).toContain("function SharedCloudWorkflow({orderId}:{orderId:number})");
+  expect(desktopApp).toContain("<SharedCloudWorkflow orderId={id}/>");
+  expect(desktopApp).toContain("Local writer assignment remains separate");
+  expect(desktopApp).toContain("Synchronise this order and its client first");
+ });
  it("surfaces the same connected-device list in desktop cloud settings",()=>{
   expect(desktop).toContain("export async function listCloudDevices()");
   expect(desktopApp).toContain("Cloud.listCloudDevices()");
