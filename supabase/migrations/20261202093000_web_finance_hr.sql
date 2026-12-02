@@ -135,26 +135,68 @@ alter table public.elitext_finance_expenses enable row level security;
 alter table public.elitext_hr_employees enable row level security;
 alter table public.elitext_hr_leave_requests enable row level security;
 alter table public.elitext_admin_audit_events enable row level security;
-create policy finance_suppliers_read on public.elitext_finance_suppliers for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view'));
-create policy finance_suppliers_write on public.elitext_finance_suppliers for all to authenticated using(public.elitext_has_permission(organization_id,'finance.manage')) with check(public.elitext_has_permission(organization_id,'finance.manage') and created_by=auth.uid());
-create policy finance_invoices_read on public.elitext_finance_invoices for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view'));
+create policy finance_suppliers_read on public.elitext_finance_suppliers for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view') or public.elitext_has_permission(organization_id,'finance.manage'));
+create policy finance_suppliers_insert on public.elitext_finance_suppliers for insert to authenticated with check(public.elitext_has_permission(organization_id,'finance.manage') and created_by=auth.uid());
+create policy finance_suppliers_update on public.elitext_finance_suppliers for update to authenticated using(public.elitext_has_permission(organization_id,'finance.manage')) with check(public.elitext_has_permission(organization_id,'finance.manage'));
+create policy finance_invoices_read on public.elitext_finance_invoices for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view') or public.elitext_has_permission(organization_id,'finance.manage'));
 create policy finance_invoices_insert on public.elitext_finance_invoices for insert to authenticated with check(public.elitext_has_permission(organization_id,'finance.manage') and created_by=auth.uid() and updated_by=auth.uid());
 create policy finance_invoices_update on public.elitext_finance_invoices for update to authenticated using(public.elitext_has_permission(organization_id,'finance.manage')) with check(public.elitext_has_permission(organization_id,'finance.manage') and updated_by=auth.uid());
-create policy finance_payments_read on public.elitext_finance_payments for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view'));
+create policy finance_payments_read on public.elitext_finance_payments for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view') or public.elitext_has_permission(organization_id,'finance.manage'));
 create policy finance_payments_insert on public.elitext_finance_payments for insert to authenticated with check(public.elitext_has_permission(organization_id,'finance.manage') and recorded_by=auth.uid());
-create policy finance_expenses_read on public.elitext_finance_expenses for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view'));
+create policy finance_expenses_read on public.elitext_finance_expenses for select to authenticated using(public.elitext_has_permission(organization_id,'finance.view') or public.elitext_has_permission(organization_id,'finance.manage'));
 create policy finance_expenses_insert on public.elitext_finance_expenses for insert to authenticated with check(public.elitext_has_permission(organization_id,'finance.manage') and created_by=auth.uid());
 create policy finance_expenses_update on public.elitext_finance_expenses for update to authenticated using(public.elitext_has_permission(organization_id,'finance.manage')) with check(public.elitext_has_permission(organization_id,'finance.manage'));
-create policy hr_employees_read on public.elitext_hr_employees for select to authenticated using(public.elitext_has_permission(organization_id,'hr.view'));
+create policy hr_employees_read on public.elitext_hr_employees for select to authenticated using(public.elitext_has_permission(organization_id,'hr.view') or public.elitext_has_permission(organization_id,'hr.manage'));
 create policy hr_employees_insert on public.elitext_hr_employees for insert to authenticated with check(public.elitext_has_permission(organization_id,'hr.manage') and created_by=auth.uid() and updated_by=auth.uid());
 create policy hr_employees_update on public.elitext_hr_employees for update to authenticated using(public.elitext_has_permission(organization_id,'hr.manage')) with check(public.elitext_has_permission(organization_id,'hr.manage') and updated_by=auth.uid());
-create policy hr_leave_read on public.elitext_hr_leave_requests for select to authenticated using(public.elitext_has_permission(organization_id,'hr.view'));
+create policy hr_leave_read on public.elitext_hr_leave_requests for select to authenticated using(public.elitext_has_permission(organization_id,'hr.view') or public.elitext_has_permission(organization_id,'hr.manage'));
 create policy hr_leave_insert on public.elitext_hr_leave_requests for insert to authenticated with check(public.elitext_has_permission(organization_id,'hr.manage') and requested_by=auth.uid());
 create policy hr_leave_update on public.elitext_hr_leave_requests for update to authenticated using(public.elitext_has_permission(organization_id,'hr.manage')) with check(public.elitext_has_permission(organization_id,'hr.manage'));
 create policy admin_audit_read on public.elitext_admin_audit_events for select to authenticated using(
- public.elitext_has_permission(organization_id,'finance.view') or public.elitext_has_permission(organization_id,'hr.view')
+ public.elitext_has_permission(organization_id,'finance.view') or public.elitext_has_permission(organization_id,'finance.manage') or public.elitext_has_permission(organization_id,'hr.view') or public.elitext_has_permission(organization_id,'hr.manage')
 );
 revoke all on public.elitext_finance_suppliers,public.elitext_finance_invoices,public.elitext_finance_payments,public.elitext_finance_expenses,public.elitext_hr_employees,public.elitext_hr_leave_requests,public.elitext_admin_audit_events from anon,authenticated;
 grant select,insert,update on public.elitext_finance_suppliers,public.elitext_finance_invoices,public.elitext_finance_expenses,public.elitext_hr_employees,public.elitext_hr_leave_requests to authenticated;
 grant select,insert on public.elitext_finance_payments to authenticated;
 grant select on public.elitext_admin_audit_events to authenticated;
+
+-- Payments are append-only, must match the invoice currency and may not exceed its balance.
+create or replace function public.elitext_validate_finance_payment()
+returns trigger language plpgsql set search_path=public,pg_temp as $$
+declare v_invoice public.elitext_finance_invoices; v_paid bigint;
+begin
+ select * into v_invoice from public.elitext_finance_invoices
+  where organization_id=new.organization_id and id=new.invoice_id for update;
+ if not found then raise exception 'Invoice not found'; end if;
+ if v_invoice.currency<>new.currency then raise exception 'Payment currency must match the invoice currency'; end if;
+ if v_invoice.status in ('Draft','Void') then raise exception 'Payments can only be recorded against issued invoices'; end if;
+ select coalesce(sum(amount_cents),0) into v_paid from public.elitext_finance_payments
+  where organization_id=new.organization_id and invoice_id=new.invoice_id;
+ if v_paid+new.amount_cents>v_invoice.total_cents then raise exception 'Payment exceeds the outstanding invoice balance'; end if;
+ return new;
+end; $$;
+drop trigger if exists elitext_finance_payment_validate on public.elitext_finance_payments;
+create trigger elitext_finance_payment_validate before insert on public.elitext_finance_payments
+for each row execute function public.elitext_validate_finance_payment();
+create or replace function public.elitext_refresh_invoice_payment_status()
+returns trigger language plpgsql set search_path=public,pg_temp as $$
+declare v_total bigint; v_paid bigint; v_status text;
+begin
+ select total_cents,status into v_total,v_status from public.elitext_finance_invoices
+  where organization_id=new.organization_id and id=new.invoice_id for update;
+ select coalesce(sum(amount_cents),0) into v_paid from public.elitext_finance_payments
+  where organization_id=new.organization_id and invoice_id=new.invoice_id;
+ update public.elitext_finance_invoices
+ set status=case when v_paid>=v_total then 'Paid' when v_paid>0 then 'Part Paid' else status end,
+     updated_at=now(),version=version+1,updated_by=new.recorded_by
+ where organization_id=new.organization_id and id=new.invoice_id and status not in ('Draft','Void');
+ insert into public.elitext_admin_audit_events(organization_id,entity_type,entity_id,action,actor_user_id,details)
+ values(new.organization_id,'invoice',new.invoice_id,'payment_recorded',new.recorded_by,
+  jsonb_build_object('payment_id',new.id,'amount_cents',new.amount_cents,'currency',new.currency,'reference',new.reference));
+ return new;
+end; $$;
+drop trigger if exists elitext_finance_payment_status on public.elitext_finance_payments;
+create trigger elitext_finance_payment_status after insert on public.elitext_finance_payments
+for each row execute function public.elitext_refresh_invoice_payment_status();
+revoke all on function public.elitext_validate_finance_payment() from public,anon,authenticated;
+revoke all on function public.elitext_refresh_invoice_payment_status() from public,anon,authenticated;
