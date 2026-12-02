@@ -15,7 +15,7 @@ export async function setHrSetting(key:string,value:string){if(!allowed("hr.appr
 export type LType={type:string;days_per_year:number|null;paid:number;calendar:number};
 export const leaveTypes=()=>q("SELECT * FROM leave_types ORDER BY CASE type WHEN 'Annual' THEN 0 ELSE 1 END,type") as Promise<LType[]>;
 export async function saveLeaveType(type:string,days:any,paid:number,calendar:number){must("hr.approve");const d=String(days??"").trim()===""?null:+days;if(d!==null&&!(d>=0&&d<=366))throw new Error("Days per year must be between 0 and 366, or blank for no limit.");
- if(type==="Annual"&&d!==null)throw new Error("Annual leave days are set below (or per employee).");const o=(await q("SELECT * FROM leave_types WHERE type=?",[type]))[0];if(!o)throw new Error("Unknown leave type.");
+ if(type==="Annual"&&d!==null)throw new Error("Annual leave days are set below (or per employee).");if(type!=="Unpaid"&&!paid)throw new Error("V14 shared payroll treats only the Unpaid leave type as unpaid. Keep other leave types paid.");const o=(await q("SELECT * FROM leave_types WHERE type=?",[type]))[0];if(!o)throw new Error("Unknown leave type.");
  await x("UPDATE leave_types SET days_per_year=?,paid=?,calendar=? WHERE type=?",[d,paid?1:0,calendar?1:0,type]);await audit("leave type","hr",type,"",o,{days:d,paid,calendar})}
 const baseEntitlement=async(emp:any)=>{if(emp.annual_leave_days!=null)return +emp.annual_leave_days;const h=(await q("SELECT value FROM hr_settings WHERE key='leave_annual_days'"))[0]||(await q("SELECT value FROM business_settings WHERE key='leave_annual_days'"))[0];return h?+h.value||21:21};
 /** Days of leave of one type taken in a year (approved), counted by the year the leave starts. */
