@@ -46,7 +46,8 @@ describe("V14 shared production schema",()=>{
   expect(ownerMigration).toContain("Owner drawings");
   expect(ownerImport).toContain("source_local_id");
   expect(ownerWorkspace).toContain("Record owner distribution");
-  expect(ownerWorkspace).toContain("posted to the equity ledger");
+  expect(ownerWorkspace).toContain("automatic ledger posting");
+  expect(ownerWorkspace).toContain("webRecordOwnerDistribution");
   expect(myHrWorkspace).toContain("Submit leave request");
   expect(myHrWorkspace).toContain("My payslips");
   expect(cloudMigration).toContain("writer_earnings.approve");
