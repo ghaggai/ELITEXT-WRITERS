@@ -298,3 +298,15 @@ describe("V14 permission-aware retry and employee self-service sync",()=>{
   expect(cloud).toContain("if(!canManage&&!canPayroll&&!canSelf)return;");
  });
 });
+
+describe("V14 domain sync issue visibility",()=>{
+ it("lists blocked domain records without exposing queued payload contents",()=>{
+  expect(cloud).toContain("listSharedDomainSyncIssues");
+  expect(cloud).toContain("last_error");
+  expect(cloud).toContain("retrySharedDomainSyncIssue");
+  expect(cloud).not.toContain("SELECT payload_json FROM sync_shared_outbox");
+ });
+ it("does not offer blind retry for data conflicts",()=>{
+  expect(cloud).toContain("This is a data conflict, not a retryable network failure");
+ });
+});
