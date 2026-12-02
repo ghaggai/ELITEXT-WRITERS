@@ -927,7 +927,8 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncAccountingJournals(token,limit,result);
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device]);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
  return result;
@@ -1126,7 +1127,8 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
   const heads=await q("SELECT * FROM journal_entries WHERE id=?",[id]);if(!heads.length)throw new Error("The local journal no longer exists.");
   const lines=await q("SELECT jl.*,a.code AS account_code FROM journal_lines jl JOIN accounts a ON a.id=jl.account_id WHERE jl.entry_id=? ORDER BY jl.id",[id]);
   if(lines.length<2)throw new Error("A posted journal must contain at least two lines.");
-  return {journal_number:String(heads[0].number),journal_date:String(heads[0].date),memo:String(heads[0].memo||""),currency:String(heads[0].ccy),kes_per_usd:Number(heads[0].rate),source:String(heads[0].source||"manual"),source_id:heads[0].source_id||null,lines:lines.map((l:any)=>({account_code:String(l.account_code),currency:String(l.ccy),debit_cents:Number(l.orig_debit||0),credit_cents:Number(l.orig_credit||0),memo:l.memo||null}))};
+  const normalized=lines.map((l:any)=>({account_code:String(l.account_code),currency:String(l.ccy),debit_cents:Number(l.orig_debit||0),credit_cents:Number(l.orig_credit||0),memo:l.memo||null})).sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return {journal_number:String(heads[0].number),journal_date:String(heads[0].date),memo:String(heads[0].memo||""),currency:String(heads[0].ccy),kes_per_usd:Number(heads[0].rate),source:String(heads[0].source||"manual"),source_id:heads[0].source_id||null,lines:normalized};
  };
  const remotePayload=async(r:any)=>{
   const lines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(r.id)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
@@ -1139,7 +1141,8 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
    if(!localAccount.length)throw new Error("A journal account mapping points to a missing local account.");
    mapped.push({id:String(line.id),account_code:String(localAccount[0].code),currency:String(line.currency),debit_cents:Number(line.debit_original_cents),credit_cents:Number(line.credit_original_cents),memo:line.memo||null});
   }
-  return {journal_number:String(r.journal_number),journal_date:String(r.journal_date),memo:String(r.memo),currency:String(r.currency),kes_per_usd:Number(r.kes_per_usd),source:String(r.source),source_id:r.source_id||null,lines:mapped.map(({id,...line})=>line)};
+  const normalized=mapped.map(({id,...line})=>line).sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return {journal_number:String(r.journal_number),journal_date:String(r.journal_date),memo:String(r.memo),currency:String(r.currency),kes_per_usd:Number(r.kes_per_usd),source:String(r.source),source_id:r.source_id||null,lines:normalized};
  };
  if(canPost){
   const localJournals=await q("SELECT id,status FROM journal_entries WHERE status IN('posted','reversed') ORDER BY id LIMIT ?",[limit]);
@@ -1159,11 +1162,10 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
       if(typeof remoteId!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(remoteId))throw new Error("The server-side journal posting workflow returned an invalid ID.");
       const confirmed=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
       if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="posted")throw new Error("The posted journal could not be confirmed in the cloud.");
-      const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId)+"&order=created_at.asc,id.asc",{method:"GET"},token) as any[];
-      const localLines=await q("SELECT id FROM journal_lines WHERE entry_id=? ORDER BY id",[Number(row.id)]);
+      const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
+      const localLines=await q("SELECT id FROM journal_lines WHERE entry_id=?",[Number(row.id)]);
       if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The posted journal line count does not match the local journal.");
       await saveSharedDomainMap("journal_entry",key,remoteId,1,hash);
-      for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("journal_line",String(localLines[i].id),String(remoteLines[i].id),1,await sharedDomainFingerprint({journal:remoteId,line:i,payload:payload.lines[i]}));
      }
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("journal_entry",key,"Posted journals are immutable. A local mismatch requires a correcting journal, not an overwrite.");result.conflicts++;
@@ -1191,8 +1193,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
        if(!account.length)throw new Error("A journal account is not mapped locally.");
        const localAccountId=Number(account[0].local_key);
        await xs("INSERT INTO journal_lines(entry_id,account_id,debit_kes,credit_kes,orig_debit,orig_credit,ccy,memo) VALUES(?,?,?,?,?,?,?,?)",[localId,localAccountId,line.debit_base_cents,line.credit_base_cents,line.debit_original_cents,line.credit_original_cents,line.currency,line.memo]);
-       const lineId=await q("SELECT last_insert_rowid() AS id");
-       await saveSharedDomainMap("journal_line",String(lineId[0].id),String(line.id),1,await sharedDomainFingerprint({journal:String(remote.id),line:i,payload:payload.lines[i]}));
+
       }
       await xs("UPDATE journal_entries SET status='posted' WHERE id=?",[localId]);
       await saveSharedDomainMap("journal_entry",String(localId),String(remote.id),1,hash);
