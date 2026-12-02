@@ -35,6 +35,8 @@ describe("V14 browser finance automatic ledger posting",()=>{
   expect(migration).toContain("'4010'");
   expect(migration).toContain("'2410'");
   expect(migration).toContain("Ledger posting currently supports KES and USD");
+  expect(migration).toContain("lower(new.method) like '%m-pesa%'");
+  expect(migration).toContain("finance.manage') or public.elitext_has_permission(p_organization_id,'accounting.post");
  });
  it("exposes expense payment in the browser and loads the payment reference",()=>{
   expect(admin).toContain("markExpensePaid");
