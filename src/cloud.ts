@@ -1644,11 +1644,15 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
       header=created[0];
      }
      const remoteId=String(header.id),localLines=await q("SELECT * FROM statement_lines WHERE recon_id=? ORDER BY date,ref,id",[Number(row.id)]);
+     const localCandidates:any[]=[];
+     for(const line of localLines){const journalMap=line.ledger_line_id?await sharedDomainMap("journal_line",String(line.ledger_line_id)):null;localCandidates.push({line,matched:journalMap?.cloud_id||null});}
      const existingLines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,statement_date,description,reference,amount_cents,matched_journal_line_id,status&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remoteId),limit,token) as any[];
      if(!Array.isArray(existingLines))throw new Error("The existing cloud statement lines are invalid.");
      const unused=[...existingLines];let lineConflict=false;
-     for(let i=0;i<localLines.length;i++){
-      const localLine=localLines[i],remoteValue=payload.lines[i],description=remoteValue.description||"Statement transaction";
+     for(const remoteValue of payload.lines){
+      const localIndex=localCandidates.findIndex((candidate:any)=>String(candidate.line.date)===remoteValue.date&&String(candidate.line.description||"")===remoteValue.description&&String(candidate.line.ref||"")===String(remoteValue.reference||"")&&Number(candidate.line.amount_cents)===remoteValue.amount_cents&&(candidate.line.status==="Matched"?"Matched":candidate.line.status==="Ignored"?"Excluded":"Unmatched")===remoteValue.status&&String(candidate.matched||"")===String(remoteValue.matched_journal_line_id||""));
+      if(localIndex<0)throw new Error("A local bank statement line could not be matched to its canonical sync snapshot.");
+      const localLine=localCandidates.splice(localIndex,1)[0].line,description=remoteValue.description||"Statement transaction";
       const matchIndex=unused.findIndex((line:any)=>String(line.statement_date)===remoteValue.date&&String(line.description)===description&&String(line.reference||"")===String(remoteValue.reference||"")&&Number(line.amount_cents)===remoteValue.amount_cents);
       let remoteLine:any;
       if(matchIndex>=0)remoteLine=unused.splice(matchIndex,1)[0];
