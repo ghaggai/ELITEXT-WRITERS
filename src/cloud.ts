@@ -1147,6 +1147,23 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    try{
     const payload=await invoicePayload(row),hash=await invoiceHash(payload);
     if(!map){
+     const existing=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes&organization_id=eq."+encodeURIComponent(org)+"&invoice_number=eq."+encodeURIComponent(payload.invoice.invoice_number),{method:"GET"},token) as any[];
+     if(!Array.isArray(existing))throw new Error("The cloud invoice identity lookup is invalid.");
+     if(existing.length){
+      const r=existing[0],existingLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+      const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:existingLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
+      await saveSharedDomainMap("invoice",key,String(r.id),Number(r.version),remoteHash);
+      if(remoteHash!==hash){await sharedDomainConflict("invoice",key,"An invoice with this number exists in the cloud with different content. Both copies were preserved.");result.conflicts++;continue;}
+      const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
+      if(localLines.length!==existingLines.length)throw new Error("The existing cloud invoice has a different line count.");
+      for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("invoice_line",String(localLines[i].id),String(existingLines[i].id),1,await sharedDomainFingerprint(payload.lines[i]));
+      if(row.status==="sent"&&r.status==="Draft"){
+       const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(r.id)+"&version=eq."+Number(r.version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
+       if(!Array.isArray(issued)||issued.length!==1)throw new Error("The server did not confirm invoice issuance.");
+       await saveSharedDomainMap("invoice",key,String(r.id),Number(issued[0].version),hash);
+      }
+      continue;
+     }
      const created=await api("/rest/v1/rpc/elitext_create_invoice_with_lines",{method:"POST",body:JSON.stringify({p_organization_id:org,p_invoice:payload.invoice,p_lines:payload.lines})},token) as string;
      if(typeof created!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(created))throw new Error("The server-side invoice creation workflow returned an invalid ID.");
      const remote=await api("/rest/v1/elitext_finance_invoices?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
