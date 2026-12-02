@@ -20,7 +20,7 @@ export async function restoreAll(db:Db,o:any){
   for(const table of ["sync_shared_record_map","sync_shared_outbox"]){
    await db.exec(`DELETE FROM ${table}`);
    if(Array.isArray(snapshot[table]))for(const row of snapshot[table]){
-    const columns=Object.keys(row).filter(column=>/^\\w+$/.test(column));
+    const columns=Object.keys(row).filter(column=>/^[A-Za-z0-9_]+$/.test(column));
     await db.run(`INSERT INTO ${table}(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")})`,columns.map(column=>row[column]));
    }
   }
