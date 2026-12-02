@@ -383,3 +383,42 @@ export async function webSaveOrderInstructions(session:WebSession,orderId:string
  if(!Array.isArray(rows)||rows.length!==1)throw new Error("Instructions changed or access was revoked. Refresh before saving.");
  return rows[0];
 }
+
+
+export type AccountingTable="elitext_accounting_accounts"|"elitext_accounting_exchange_rates"|"elitext_accounting_journals"|"elitext_accounting_journal_lines"|"elitext_accounting_trial_balance"|"elitext_accounting_profit_loss"|"elitext_accounting_balance_sheet";
+const accountingFields:Record<AccountingTable,string>={
+ elitext_accounting_accounts:"id,code,name,account_type,currency,is_cash,is_system,active,created_at,updated_at",
+ elitext_accounting_exchange_rates:"id,effective_date,kes_per_usd,note,created_by,created_at",
+ elitext_accounting_journals:"id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status,reverses_id,created_by,created_at",
+ elitext_accounting_journal_lines:"id,journal_id,account_id,debit_base_cents,credit_base_cents,debit_original_cents,credit_original_cents,currency,memo",
+ elitext_accounting_trial_balance:"account_id,code,name,account_type,currency,debit_base_cents,credit_base_cents,net_debit_base_cents",
+ elitext_accounting_profit_loss:"account_id,code,name,account_type,amount_base_cents",
+ elitext_accounting_balance_sheet:"account_id,code,name,account_type,balance_base_cents"
+};
+export async function webAccountingRows(session:WebSession,table:AccountingTable){
+ const token=await webToken(session);
+ return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(accountingFields[table])+"&organization_id=eq."+encodeURIComponent(session.organizationId)+(table==="elitext_accounting_accounts"?"&order=code.asc":table==="elitext_accounting_exchange_rates"?"&order=effective_date.desc":table==="elitext_accounting_journals"?"&order=journal_date.desc,created_at.desc":""),token);
+}
+export async function webSeedAccountingChart(session:WebSession){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_seed_accounting_chart",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId})},token);
+}
+export async function webCreateAccountingAccount(session:WebSession,input:{code:string;name:string;account_type:string;currency:string|null;is_cash:boolean}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_accounting_accounts",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The account was not saved.");
+ return rows[0];
+}
+export async function webCreateAccountingRate(session:WebSession,input:{effective_date:string;kes_per_usd:number;note:string|null}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_accounting_exchange_rates",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("The exchange rate was not saved.");
+ return rows[0];
+}
+export async function webPostAccountingJournal(session:WebSession,input:{journal_number:string;journal_date:string;memo:string;currency:string;kes_per_usd:number;lines:{account_code:string;debit_cents:number;credit_cents:number;currency:string;memo?:string|null}[]}){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_post_accounting_journal",{method:"POST",body:JSON.stringify({
+  p_organization_id:session.organizationId,p_journal_number:input.journal_number,p_journal_date:input.journal_date,
+  p_memo:input.memo,p_currency:input.currency,p_kes_per_usd:input.kes_per_usd,p_source:"manual",p_source_id:null,p_lines:input.lines
+ })},token);
+}
