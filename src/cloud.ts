@@ -2703,11 +2703,11 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
  const fingerprint=(v:any)=>sharedDomainFingerprint(v);
  const canAssignOrders=await cloudPermission("orders.assign",token),canUpdateStages=await cloudPermission("orders.update_stage",token),canReviewOrders=await cloudPermission("orders.review",token)||canUpdateStages;
- if(canAssignOrders||canUpdateStages||allowed("orders.view")){
+ if(canAssignOrders||canUpdateStages||canReviewOrders||allowed("orders.view")||allowed("portal.writer")){
   const workflows=await apiPaged("/rest/v1/elitext_order_workflows?select=order_id,assigned_to,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc",limit,token) as any[];
   const cloudOrders=await apiPaged("/rest/v1/elitext_orders?select=id,version,pages_submitted,pages_approved,status&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
-  if(canAssignOrders||canUpdateStages){
-   const localOrders=await q("SELECT id,writer_id,status FROM orders ORDER BY id LIMIT ?",[limit]);
+  if(canAssignOrders||canUpdateStages||canReviewOrders||allowed("portal.writer")){
+   const localOrders=await q("SELECT id,writer_id,status,pages_submitted,pages_approved FROM orders ORDER BY id LIMIT ?",[limit]);
    for(const order of localOrders){
     try{
      const orderMap=await localCloudRecordMap("order",Number(order.id));if(!orderMap||orderMap.sync_state!=="synced")continue;
