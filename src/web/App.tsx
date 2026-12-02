@@ -7,7 +7,8 @@ import OnboardingManager from "./OnboardingManager";
 import SalesWorkspace from "./SalesWorkspace";
 import MasterDataWorkspace from "./MasterDataWorkspace";
 import TeamAccess from "./TeamAccess";
-import AdminWorkspace from "./AdminWorkspace";\nimport AccountingWorkspace from "./AccountingWorkspace";
+import AdminWorkspace from "./AdminWorkspace";
+import AccountingWorkspace from "./AccountingWorkspace";
 import "./style.css";
 
 type Section="clients"|"services"|"leads"|"orders"|"campaigns"|"consent"|"onboarding"|"team"|"finance"|"people"|"accounting";
@@ -21,7 +22,8 @@ const sections:{id:Section;label:string;table?:"elitext_clients"|"elitext_servic
  {id:"onboarding",label:"Onboarding"},
  {id:"team",label:"Team access"},
  {id:"finance",label:"Finance"},
- {id:"people",label:"People & HR"},\n {id:"accounting",label:"Accounting"}
+ {id:"people",label:"People & HR"},
+ {id:"accounting",label:"Accounting"}
 ];
 export default function WebApp(){
  const [session,setSession]=useState<WebSession|null>(null);
