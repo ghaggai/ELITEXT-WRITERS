@@ -156,7 +156,7 @@ begin
  end loop;
  update public.elitext_finance_credit_notes set status='Issued',updated_by=auth.uid(),updated_at=now(),version=version+1 where organization_id=p_organization_id and id=v_id;
  return v_id;
-end $;
+end $$;
 revoke all on function public.elitext_issue_credit_note(uuid,uuid,text,date,text,jsonb) from public,anon;
 grant execute on function public.elitext_issue_credit_note(uuid,uuid,text,date,text,jsonb) to authenticated;
 
