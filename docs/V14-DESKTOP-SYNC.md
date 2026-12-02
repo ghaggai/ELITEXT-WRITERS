@@ -67,4 +67,4 @@ The focused live RLS diagnostic passes 17/17 policy checks, including payroll ap
 
 ## Validation boundary
 
-Latest successful CI on `e13ac07f237acf08f33d2bdd081e3f5353d5b964` passed all 42 test files and 509 tests; Supabase Edge Function type-check, TypeScript validation and the production build also passed. The parallel V3.10 compatibility workflow passed. The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
+Latest successful CI on `84aa2c871fa13a40cd383136bedd202166fdc5e9` passed all 42 test files and 510 tests; Supabase Edge Function type-check, TypeScript validation and the production web build also passed. The parallel V3.10 compatibility workflow passed. The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
