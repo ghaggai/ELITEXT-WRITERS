@@ -208,7 +208,7 @@ export async function cloudLiveSchemaCheck():Promise<CloudSchemaCheck[]>{
   {name:"Payroll remittances",path:"/rest/v1/elitext_payroll_remittances?select=id,run_id,contribution_type,amount_cents,paid_at,reference&limit=0"},
   {name:"Accounting chart of accounts",path:"/rest/v1/elitext_accounting_accounts?select=id,code,account_type,currency,active&limit=0"},
   {name:"Accounting exchange rates",path:"/rest/v1/elitext_accounting_exchange_rates?select=id,effective_date,kes_per_usd&limit=0"},
-  {name:"Accounting journals",path:"/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,status,version&limit=0"},
+  {name:"Accounting journals",path:"/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,status&limit=0"},
   {name:"Accounting journal lines",path:"/rest/v1/elitext_accounting_journal_lines?select=id,journal_id,account_id,debit_base_cents,credit_base_cents&limit=0"},
   {name:"Invoice headers",path:"/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,status,version&limit=0"},
   {name:"Invoice lines",path:"/rest/v1/elitext_finance_invoice_lines?select=id,invoice_id,line_no,quantity,unit_price_cents,line_total_cents&limit=0"},
