@@ -12,7 +12,8 @@ export async function restoreAll(db:Db,o:any){
  if(!o||o.app!=="elitext")throw new Error("This file is not an Elitext backup.");
  const present=new Set(TABLES.filter(t=>Array.isArray(o[t])));for(const t of ["clients","invoices","payments"])if(!present.has(t))throw new Error("Backup is incomplete: "+t);
  const sharedTriggers=await db.q("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_shared_sync_%' AND sql IS NOT NULL");
- let stage="begin transaction";\n const loadSnapshot=async(snapshot:any,available:Set<string>)=>{
+ let stage="begin transaction";
+ const loadSnapshot=async(snapshot:any,available:Set<string>)=>{
   const shared=new Set(["sync_shared_record_map","sync_shared_outbox"]);
   const corePresent=new Set([...available].filter(table=>!shared.has(table)));
   stage="restore local tables";await loadAll(db,snapshot,corePresent);
