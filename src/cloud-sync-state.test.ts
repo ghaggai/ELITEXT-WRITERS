@@ -616,3 +616,14 @@ describe("V14 read-only payroll parameter refresh",()=>{
   expect(adapter).toContain("Local statutory settings changed but this account does not have payroll.config permission");
  });
 });
+
+describe("V14 read-only mapped employee refresh",()=>{
+ it("applies cloud employee updates to mapped local records when local fields remain unchanged",()=>{
+  const start=cloud.indexOf("async function syncHrEmployees");
+  const end=cloud.indexOf("async function syncHrLeaveAndCompensation",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(maps.length)");
+  expect(adapter).toContain("localHash===map.last_synced_fingerprint&&remoteHash!==map.last_synced_fingerprint");
+  expect(adapter).toContain("does not have hr.edit permission to publish them");
+ });
+});
