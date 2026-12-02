@@ -268,9 +268,14 @@ describe("V14 organisation-scoped outbox triggers",()=>{
 });
 
 describe("V14 credit note and refund posting sync",()=>{
- it("posts credit note headers and lines, then issues them with a version guard",()=>{
+ it("keeps local drafts offline until issue and uses an atomic cloud operation",()=>{
+  expect(cloud).toContain('if(String(credit.status).toLowerCase()==="draft")continue');
+  expect(cloud).toContain("/rpc/elitext_issue_credit_note");
+ });
+ it("issues first-time credit notes atomically and verifies the returned header and lines",()=>{
   expect(cloud).toContain("elitext_finance_credit_notes?select=id,version,status");
-  expect(cloud).toContain("elitext_finance_credit_note_lines?select=id");
+  expect(cloud).toContain("/rpc/elitext_issue_credit_note");
+  expect(cloud).toContain("confirmedLines.length!==lines.length");
   expect(cloud).toContain('status:"Issued"');
   expect(cloud).toContain("Credit note content differs between the desktop and cloud");
  });
