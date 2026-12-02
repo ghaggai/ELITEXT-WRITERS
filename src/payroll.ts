@@ -1,6 +1,6 @@
 /* Pure Kenyan payroll engine. All money in KES cents. Rates are DATA (see DEFAULT_PARAMS / payroll_params table), never hard-coded in calculations. */
 export type Params={bands:[number|null,number][];relief:number;nssfRate:number;nssfLel:number;nssfUel:number;nssfBase:"gross"|"basic";shifRate:number;shifMin:number;ahlEmp:number;ahlEr:number;nita:number;insRate:number;insCap:number;on:{paye:boolean;nssf:boolean;shif:boolean;ahl:boolean;nita:boolean}};
-/** Rates in force from 1 Feb 2026 (researched Nov 2026 from secondary sources citing KRA, NSSF Year 4 notice and SHA). VERIFY with official notices before relying on them. */
+/** Default statutory rates effective 1 Feb 2026: KRA PAYE bands and relief, NSSF Year 4 (LEL KES 9,000; UEL KES 108,000), SHIF 2.75% with KES 300 minimum, AHL 1.5% employee and employer, NITA KES 50. All parameters remain effective-dated and configurable; verify official notices before each payroll. */
 export const DEFAULT_PARAMS:Params={bands:[[2400000,10],[3233300,25],[50000000,30],[80000000,32.5],[null,35]],relief:240000,nssfRate:6,nssfLel:900000,nssfUel:10800000,nssfBase:"gross",shifRate:2.75,shifMin:30000,ahlEmp:1.5,ahlEr:1.5,nita:5000,insRate:15,insCap:500000,on:{paye:true,nssf:true,shif:true,ahl:true,nita:true}};
 export const paramsToRows=(p:Params)=>Object.entries(p).map(([k,v])=>[k,JSON.stringify(v)] as [string,string]);
 export const rowsToParams=(rows:{key:string;value:string}[]):Params=>{const o:any={...DEFAULT_PARAMS};for(const r of rows)o[r.key]=JSON.parse(r.value);return o};
