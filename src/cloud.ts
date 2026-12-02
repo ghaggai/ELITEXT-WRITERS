@@ -80,6 +80,8 @@ export async function bindCloudIdentity(localUserId:number){
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[session.user.id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_organization_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[membership.organization_id]);
  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_local_user_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[String(localUserId)]);
+ const device=await cloudDeviceId();
+ await xs("UPDATE sync_shared_outbox SET organization_id=?,device_id=? WHERE organization_id IS NULL AND device_id IS NULL",[membership.organization_id,device]);
  // Device registration is additive and must not prevent offline desktop login if
  // the V14.0 device-registry migration has not yet been applied.
  try{await touchCloudDevice()}catch{/* Core record sync remains independently available. */}
