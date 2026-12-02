@@ -1068,7 +1068,7 @@ async function cloudPermission(permission:string,token:string):Promise<boolean>{
   "payroll.prepare":["payroll.prepare"],"payroll.view":["payroll.view"],"payroll.approve":["payroll.approve"],"payroll.approve_l1":["payroll.approve_l1"],"payroll.pay":["payroll.pay"],"payroll.config":["payroll.prepare"],
   "finance.manage":["invoices.edit","payments.edit","suppliers.edit","expenses.submit","expenses.approve","accounting.manage"],
   "finance.view":["invoices.view","payments.view","expenses.view","suppliers.view","accounting.view"],
-  "writers.view":["writers.view"],"writers.manage":["writers.edit"],"tasks.view_all":["tasks.manage"],"tasks.manage":["tasks.manage"],
+  "writers.view":["writers.view"],"writers.manage":["writers.edit"],"writers.rates":["writers.rates"],"tasks.view_all":["tasks.manage"],"tasks.manage":["tasks.manage"],
   "writer_earnings.view":["earnings.view"],"writer_earnings.manage":["earnings.approve"],"writer_earnings.approve":["earnings.approve"],"writer_earnings.pay":["earnings.pay"],"orders.assign":["orders.assign"],"orders.update_stage":["orders.status"]
  };
  const required=localGate[permission];
@@ -2883,7 +2883,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
 async function syncWriterRatesAndEarnings(token:string,limit:number,result:SharedDesktopSyncResult){
  if(!session||!membership)return;
  const org=membership.organization_id,device=await cloudDeviceId();
- const canRates=await cloudPermission("writers.manage",token)&&(allowed("writers.rates")||allowed("writers.edit"));
+ const canRates=await cloudPermission("writers.rates",token)||await cloudPermission("writers.manage",token);
  const canEarningManage=await cloudPermission("writer_earnings.manage",token)&&allowed("earnings.approve");
  const canEarningApprove=await cloudPermission("writer_earnings.approve",token)&&allowed("earnings.approve");
  const canEarningPay=await cloudPermission("writer_earnings.pay",token)&&allowed("earnings.pay");
