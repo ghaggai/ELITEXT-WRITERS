@@ -266,3 +266,17 @@ describe("V14 organisation-scoped outbox triggers",()=>{
   expect(migrations).toContain("sharedSyncTriggerScoped('employees','employee_payroll_profile'");
  });
 });
+
+describe("V14 credit note and refund posting sync",()=>{
+ it("posts credit note headers and lines, then issues them with a version guard",()=>{
+  expect(cloud).toContain("elitext_finance_credit_notes?select=id,version,status");
+  expect(cloud).toContain("elitext_finance_credit_note_lines?select=id");
+  expect(cloud).toContain('status:"Issued"');
+  expect(cloud).toContain("Credit note line edits after initial sync");
+ });
+ it("posts refunds only against mapped original payments and invoices",()=>{
+  expect(cloud).toContain("elitext_finance_refunds?select=id");
+  expect(cloud).toContain("Synchronise the original payment and invoice before its refund");
+  expect(cloud).toContain("Refund records are immutable after posting");
+ });
+});
