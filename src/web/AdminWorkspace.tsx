@@ -25,6 +25,7 @@ export default function AdminWorkspace({session,area}:{session:WebSession;area:A
    const grants=isAdmin?["finance.view","finance.manage","hr.view","hr.manage"]:await webMyPermissions(session);
    setPermissions(grants);
    if(area==="finance"){
+    if(isAdmin||grants.includes("accounting.manage"))await webSeedAccountingChart(session);
     const [iv,pay,ex,sup,il,cn,rf,cl]=await Promise.all([
      webAdminRows(session,"elitext_finance_invoices"),webAdminRows(session,"elitext_finance_payments"),
      webAdminRows(session,"elitext_finance_expenses"),webAdminRows(session,"elitext_finance_suppliers"),
