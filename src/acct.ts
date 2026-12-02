@@ -81,6 +81,7 @@ export async function fxRevalue(asOf:string,backdate=false){must("accounting.pos
 /* ---------- automatic posting from other modules ---------- */
 const NOT=(src:string,idx:string)=>`NOT EXISTS(SELECT 1 FROM journal_entries je WHERE je.source='${src}' AND je.source_id=CAST(${idx} AS TEXT) AND je.reverses_id IS NULL)`;
 const c100=(v:number)=>Math.round(v*100);
+export function refundLedgerAllocation(amountCents:number,originalOverpaymentCents:number,previousRefundsCents:number){const excessRefund=Math.min(amountCents,Math.max(0,originalOverpaymentCents-previousRefundsCents));return {excessRefund,receivableRefund:amountCents-excessRefund};}
 async function collect(){const t:{label:string;fn:()=>Promise<any>}[]=[];
  for(const i of await q(`SELECT i.* FROM invoices i WHERE i.status='sent' AND ${NOT("invoice","i.id")}`))t.push({label:"Invoice "+i.number,fn:async()=>{const tot=c100(i.total),tax=c100(i.total-(i.subtotal-i.discount));
   await post({date:i.issue_date,memo:`Invoice ${i.number}`,ccy:"USD",source:"invoice",source_id:String(i.id),lines:[{a:"1100",dr:tot,ccy:"USD"},{a:"4000",cr:tot-tax,ccy:"USD"},...(tax>0?[{a:"2400",cr:tax,ccy:"USD"}]:[])]})}});
@@ -92,7 +93,7 @@ async function collect(){const t:{label:string;fn:()=>Promise<any>}[]=[];
  for(const r of await q('SELECT je.id eid,c.number FROM credit_notes c JOIN journal_entries je ON je.source=\'credit_note\' AND je.source_id=CAST(c.id AS TEXT) AND je.reverses_id IS NULL AND je.status=\'posted\' WHERE c.status=\'void\''))t.push({label:'Reverse credit note '+r.number,fn:()=>reverseCore(r.eid,'Credit note voided')});
  for(const r of await q('SELECT r.*,p.amount payment_amount,p.overpay,i.number inv_no,i.total inv_total,(SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=p.invoice_id AND id<=p.id) cum,(SELECT COALESCE(SUM(amount),0) FROM write_offs WHERE invoice_id=p.invoice_id AND reversed_at IS NULL) wo,(SELECT COALESCE(SUM(amount),0) FROM refunds WHERE payment_id=p.id AND id<r.id) prior_refunds FROM refunds r JOIN payments p ON p.id=r.payment_id JOIN invoices i ON i.id=r.invoice_id WHERE NOT EXISTS(SELECT 1 FROM journal_entries je WHERE je.source=\'refund\' AND je.source_id=CAST(r.id AS TEXT) AND je.reverses_id IS NULL)'))t.push({label:'Refund '+r.reference,fn:async()=>{
   const amt=c100(r.amount),ex=r.overpay?Math.max(0,Math.min(c100(r.payment_amount),c100(r.cum)-c100(r.inv_total-r.wo))):0;
-  const excessRefund=Math.min(amt,Math.max(0,ex-c100(r.prior_refunds||0))),receivableRefund=amt-excessRefund;
+  const {excessRefund,receivableRefund}=refundLedgerAllocation(amt,ex,c100(r.prior_refunds||0));
   const rem=methodKey(r.method)==='remitly',rate=await rateFor(r.date);if(!rate)throw new Error('No exchange rate on or before '+r.date+'.');
   const lines:any[]=[];if(excessRefund>0)lines.push({a:'2300',dr:excessRefund,ccy:'USD'});if(receivableRefund>0)lines.push({a:'1100',dr:receivableRefund,ccy:'USD'});
   lines.push(rem?{a:'1020',cr:Math.round(amt*rate),ccy:'KES'}:{a:'1010',cr:amt,ccy:'USD'});
