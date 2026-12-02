@@ -38,7 +38,8 @@ export default function AdminWorkspace({session,area,initialTab}:{session:WebSes
    }
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
  };
- useEffect(()=>{void load()},[session,area]);\n useEffect(()=>{if(showForm)return;const timer=window.setInterval(()=>{void load()},15000);return()=>window.clearInterval(timer)},[session,area,showForm]);
+ useEffect(()=>{void load()},[session,area]);
+ useEffect(()=>{if(showForm)return;const timer=window.setInterval(()=>{void load()},15000);return()=>window.clearInterval(timer)},[session,area,showForm]);
  const openNew=()=>{
   setEditing(null);
   setForm(tab==="invoices"?{invoice_number:"",client_id:"",issue_date:dateToday(),due_date:dateToday(),currency:"USD",items:[{description:"",quantity:"1",unit_price:"0",discount:"0",tax_rate:"0"}],notes:""}:
