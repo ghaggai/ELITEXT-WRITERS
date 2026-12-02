@@ -55,14 +55,14 @@ const calc=(e:any,v:any,p:Params,extra:string[]=[])=>{const r=compute({basic:v.b
 async function undoRun(run:number){await xs("UPDATE writer_earnings SET payroll_slip_id=NULL WHERE payroll_slip_id IN (SELECT id FROM payslips WHERE run_id=?)",[run]);await x("DELETE FROM payslips WHERE run_id=?",[run]);await x("DELETE FROM payroll_runs WHERE id=?",[run])}
 export async function prepareRun(period:string){must("payroll.prepare");if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw new Error("Use the format YYYY-MM.");
  if((await q("SELECT 1 FROM payroll_runs WHERE period=?",[period])).length)throw new Error("A payroll run already exists for "+period+".");
- const {p,from}=await loadParams(period),ps=period+"-01",end=lastDay(period),basis=(await hrSetting("proration_basis"))==="working"?"working":"calendar",ded=(await hrSetting("deduct_unpaid_leave"))==="1",hol=await holidaySet(ps,end);
+ const {p,from}=await loadParams(period),ps=period+"-01",end=lastDay(period),basis=p.prorationBasis||"calendar",ded=p.deductUnpaidLeave!==false,hol=new Set<string>();
  // leavers are paid up to their last day, so terminated staff with an end date in or after this month are included
  const emps=await q("SELECT * FROM employees WHERE archived=0 AND (status IN ('Active','On leave') OR (status='Terminated' AND end_date IS NOT NULL)) AND start_date<=? AND (end_date IS NULL OR end_date>=?)",[end,ps]);if(!emps.length)throw new Error("There are no active employees to pay for this period.");
  const run=(await x("INSERT INTO payroll_runs(period,status,params_from,prepared_by,prepared_at) VALUES(?,'Draft',?,?,?)",[period,from,me().username,new Date().toISOString()])).lastInsertId as number,skipped:string[]=[];
  try{for(const e of emps){const comps=(await q("SELECT effective_from `from`,basic_cents basic,allowances_cents allow FROM employee_comp WHERE employee_id=? AND effective_from<=? ORDER BY effective_from,id",[e.id,end])) as any[],
    w=(await q("SELECT id FROM writers WHERE employee_id=?",[e.id]))[0],earns=w?await q("SELECT id,gross_cents+bonus_cents v FROM writer_earnings WHERE writer_id=? AND status='Approved' AND payroll_slip_id IS NULL",[w.id]):[],piece=earns.reduce((s:number,r:any)=>s+r.v,0);
   const eFrom=e.start_date>ps?e.start_date:ps,eTo=e.end_date&&e.end_date<end?e.end_date:end;let unpaid=0;
-  if(ded)for(const l of await q("SELECT l.from_date,l.to_date FROM leave_requests l JOIN leave_types t ON t.type=l.type WHERE l.employee_id=? AND l.status='Approved' AND t.paid=0 AND l.from_date<=? AND l.to_date>=?",[e.id,eTo,eFrom])){const a=l.from_date>eFrom?l.from_date:eFrom,b=l.to_date<eTo?l.to_date:eTo;unpaid+=workingDays(a,b,hol)}
+  if(ded)unpaid=approvedUnpaidLeaveDays(eFrom,eTo,await q("SELECT from_date,to_date,status,type leave_type FROM leave_requests WHERE employee_id=? AND status='Approved' AND type='Unpaid' AND from_date<=? AND to_date>=?",[e.id,eTo,eFrom]));
   const pr=prorate({period,start:e.start_date,end:e.end_date,comps,basis,holidays:hol,unpaidDays:unpaid});
   if((pr.none||!comps.length)&&!piece){skipped.push(e.full_name);continue}
   const extra:string[]=[];if(pr.note&&comps.length&&!pr.none)extra.push(pr.note);
