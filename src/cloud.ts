@@ -1603,6 +1603,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
    if(line.ledger_line_id){const map=await sharedDomainMap("journal_line",String(line.ledger_line_id));if(!map)throw new Error("Synchronise the matching posted journal before this bank reconciliation.");matched=map.cloud_id;}
    normalized.push({date:String(line.date),description:String(line.description||""),reference:line.ref||null,amount_cents:Number(line.amount_cents),status:line.status==="Matched"?"Matched":line.status==="Ignored"?"Excluded":"Unmatched",matched_journal_line_id:matched});
   }
+  normalized.sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return {account_id:account.cloud_id,statement_date:String(head[0].statement_date),opening_balance_cents:opening,closing_balance_cents:closing,currency,lines:normalized};
  };
  if(canManage){
@@ -1644,7 +1645,7 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
   const remoteRows=await apiPaged("/rest/v1/elitext_accounting_bank_reconciliations?select=id,account_id,statement_date,opening_balance_cents,closing_balance_cents,currency,status,version,created_by,created_at,completed_at&organization_id=eq."+encodeURIComponent(org)+"&order=statement_date.asc&limit="+limit,limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud bank reconciliation list is invalid.");
   for(const remote of remoteRows){
-   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='bank_reconciliation' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='bank_reconciliation' AND cloud_id=?",[org,device,remote.id]);
    try{
     const account=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=? AND sync_state='synced'",[org,device,remote.account_id]);
     if(!account.length)throw new Error("The bank account for this reconciliation is not mapped locally.");
@@ -1661,8 +1662,46 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
      payload.lines.push({date:String(line.statement_date),description:String(line.description),reference:line.reference||null,amount_cents:Number(line.amount_cents),status:line.status==="Excluded"?"Ignored":line.status,matched_journal_line_id:line.matched_journal_line_id||null});
      line.localLedgerLineId=localLedgerLineId;
     }
-    const hash=await sharedDomainFingerprint(payload),duplicate=await q("SELECT id FROM reconciliations WHERE account_id=? AND statement_date=? AND statement_cents=?",[Number(account[0].local_key),remote.statement_date,remote.closing_balance_cents]);
-    if(duplicate.length){result.errors.push({entity:"bank_reconciliation",localId:String(duplicate[0].id),message:"A local reconciliation matches the cloud statement date and closing balance but has no mapping."});continue;}
+    payload.lines.sort((a:any,b:any)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    const hash=await sharedDomainFingerprint(payload);
+    if(found.length){
+     const localId=Number(found[0].local_key),map=await sharedDomainMap("bank_reconciliation",String(localId));
+     if(!map||map.sync_state==="conflict")continue;
+     const local=await localPayload(localId),localHash=await sharedDomainFingerprint(local);
+     const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type IN('bank_reconciliation','bank_statement_line') AND (local_key=? OR parent_local_key=?) AND status='pending' LIMIT 1",[org,device,String(localId),String(localId)]);
+     if(hash===map.last_synced_fingerprint&&localHash===map.last_synced_fingerprint)continue;
+     if(pending.length||(hash!==map.last_synced_fingerprint&&localHash!==map.last_synced_fingerprint&&hash!==localHash)){
+      await sharedDomainConflict("bank_reconciliation",String(localId),"The cloud statement or matching status changed while this desktop also has local reconciliation changes. Neither version was overwritten.");result.conflicts++;continue;
+     }
+     if(localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
+      await xs("BEGIN IMMEDIATE");
+      try{
+       await sharedApplyLocal(async()=>{
+        for(let i=0;i<lines.length;i++){
+         const line=lines[i],mappedLine=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='bank_statement_line' AND cloud_id=?",[org,device,line.id]);
+         let localLineId:number;
+         if(mappedLine.length)localLineId=Number(mappedLine[0].local_key);
+         else{
+          await xs("INSERT INTO statement_lines(recon_id,date,description,ref,amount_cents,ledger_line_id,status) VALUES(?,?,?,?,?,?,?)",[localId,line.statement_date,line.description,line.reference,line.amount_cents,line.localLedgerLineId,line.status==="Excluded"?"Ignored":line.status]);
+          const createdLine=await q("SELECT last_insert_rowid() AS id");localLineId=Number(createdLine[0]?.id);
+          if(!localLineId)throw new Error("A new cloud statement line could not be imported.");
+          await saveSharedDomainMap("bank_statement_line",String(localLineId),String(line.id),1,await sharedDomainFingerprint(payload.lines[i]));
+         }
+         await xs("UPDATE statement_lines SET date=?,description=?,ref=?,amount_cents=?,ledger_line_id=?,status=? WHERE id=? AND recon_id=?",[line.statement_date,line.description,line.reference,line.amount_cents,line.localLedgerLineId,line.status==="Excluded"?"Ignored":line.status,localLineId,localId]);
+         await saveSharedDomainMap("bank_statement_line",String(localLineId),String(line.id),1,await sharedDomainFingerprint(payload.lines[i]));
+        }
+        await xs("UPDATE reconciliations SET statement_cents=?,status=?,done_at=? WHERE id=?",[remote.closing_balance_cents,remote.status==="Completed"?"Done":"Draft",remote.completed_at||null,localId]);
+       });
+       await xs("COMMIT");
+      }catch(error){await xs("ROLLBACK").catch(()=>{});throw error;}
+      await saveSharedDomainMap("bank_reconciliation",String(localId),String(remote.id),Number(remote.version),hash);
+     }else if(hash===map.last_synced_fingerprint&&localHash!==map.last_synced_fingerprint){
+      await sharedDomainConflict("bank_reconciliation",String(localId),"Local bank reconciliation edits cannot overwrite the cloud matching workflow. Review the cloud matches and restore or correct the local statement.");result.conflicts++;
+     }
+     continue;
+    }
+    const duplicate=await q("SELECT id FROM reconciliations WHERE account_id=? AND statement_date=? AND statement_cents=?",[Number(account[0].local_key),remote.statement_date,remote.closing_balance_cents]);
+    if(duplicate.length){result.errors.push({entity:"bank_reconciliation",localId:String(duplicate[0].id),message:"A local reconciliation matches the cloud statement date and closing balance but has no mapping. Manual identity review is required."});continue;}
     await xs("BEGIN IMMEDIATE");
     try{
      await sharedApplyLocal(async()=>{
