@@ -486,3 +486,9 @@ describe("V14 shared outbox automatic retry lifecycle",()=>{
   expect(cloud).toContain("const canPushRunStatus=runDue&&(!map||pendingRunEvents.length>0)");
  });
 });
+
+describe("V14 payslip retry isolation",()=>{
+ it("applies payroll failure backoff to individual payslip outbox events as well as the run",()=>{
+  expect(cloud).toContain('sharedDomainFailure("payroll_run",key,error);for(const slip of localSlipIds)await sharedDomainFailure("payslip",String(slip.id),error)');
+ });
+});
