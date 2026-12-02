@@ -61,18 +61,36 @@ All live workflow tests below used temporary rows inside explicit transactions a
 - Employee → compensation → approved leave → payroll preparation → review → approval → payslip payment → payroll journal → PAYE remittance: passed for one employee and one approval level. The resulting payroll journal balanced.
 - Posted journal → bank statement line → match → complete reconciliation: passed.
 
-### Remaining web/desktop parity blocker
+### Finance and payroll parity update — 2 December 2026
 
-The browser finance workspace currently writes invoices, payments, credit notes, refunds and expense approvals to their finance tables, but does not post those events to the shared accounting ledger. A rollback-only live test confirmed that approving an expense creates no ledger journal. Its expense approval handler only updates the expense status. The desktop has a separate local automatic posting queue in `src/acct.ts`; the browser AdminWorkspace does not invoke an equivalent workflow. Consequently, the browser financial statements can omit transactions that exist in the browser finance screens. This remains a release blocker and requires a shared, idempotent finance-to-ledger posting workflow plus browser UI integration.
+The previous browser-to-ledger and unpaid-leave gaps have been addressed in V14 and deployed to the connected Supabase project.
 
-Additional workflow gaps confirmed by source and schema inspection:
+- Finance migration `20261202210000_finance_auto_ledger_posting.sql` creates source-triggered, idempotent ledger postings for issued invoices, payments, issued credit notes, refunds, approved expenses and expense payments. Finance managers may post these source-generated journals; manual journals still require `accounting.post`.
+- KES and USD have separate receivable/revenue/tax accounts. The browser finance workspace now seeds the accounting chart before finance operations for owners/administrators and exposes an expense payment action. USD entries require an effective exchange rate. Browser currency choices are restricted to KES and USD because the current ledger does not support GBP/EUR.
+- Approved expenses debit the selected/default expense account and credit accounts payable. Marking an expense paid settles payables against the selected bank/cash account. Cancelling an approved unpaid expense creates a dated reversing journal.
+- Payroll now stores `prorationBasis` and `deductUnpaidLeave` in effective-dated shared parameters. Both desktop and browser use the same payroll engine; approved leave with type `Unpaid` reduces basic salary and allowances by the weekday proportion. The browser loads approved leave, and the server independently recalculates the deduction before accepting a payroll run. Terminated employees with an end date are included for final pay.
+- Browser payroll uses local calendar dates for payroll periods and remittance dates to avoid timezone drift.
 
-- Browser payroll does not load approved unpaid-leave requests or pass unpaid leave days to `prorate`. Desktop payroll does calculate approved unpaid leave. The server payroll validation RPC also validates compensation and statutory deductions without independently validating unpaid leave. The web workflow can therefore calculate full pay where desktop reduces it.
-- The browser invoice and payment forms offer GBP and EUR, but the live accounting journal RPC and current exchange-rate model support only KES and USD. Those currencies cannot be reliably posted into the current ledger.
-- The browser expense workspace has create and approve/reject actions but no equivalent of the desktop `payExpense` action, payment details or expense-payment journal.
+### Live finance and payroll validation — 2 December 2026
 
-The full Vitest suite, TypeScript check and production build must be rerun after the latest migration and regression test commit. The prior automated-test result recorded below predates these changes.
+All temporary workflow rows were created inside explicit transactions and rolled back.
 
+- Invoice issue → partial payment → credit note against a paid/part-paid invoice → refund: passed. Each source generated a posted journal.
+- Expense record → approval → payment: passed. Both accrual and settlement journals were created.
+- All six finance journals (invoice, payment, credit note, refund, expense and expense payment) balanced in base KES currency. Invoice balance/status returned to Part Paid after the refund.
+- The first finance test exposed a bad payment-trigger invoice lookup. A follow-up migration corrected it; the complete workflow then passed.
+- Payroll test with five approved unpaid weekdays: the server rejected full salary, accepted the correctly prorated basic salary and allowances, and persisted the expected net pay. The test was rolled back.
+- Focused live RLS policy diagnostic passed 10/10 checks, including finance expense payment/cancellation, invoice-line guards, payroll leave reads and approval permissions.
+
+The following release acceptance remains open:
+
+- A real two-install desktop ↔ browser test on separate devices has not been performed from this connected development environment. A local SQLite two-device simulation now covers device-scoped offline queues, concurrent-edit conflict decisions and backup restoration, but it is not a substitute for two real desktop installations.
+- Signed-in role isolation with separate owner, finance, HR, payroll preparer, approver and employee accounts remains unverified at the live API boundary.
+- Pagination and retry acceptance with real large datasets, interrupted network uploads, and partial payroll payment/remittance replay remain to be exercised.
+- Backup/restore now runs in a single SQLite transaction, so a failed restore rolls back data and trigger changes atomically. Automated round-trip and failure-recovery tests are in the suite; a real user backup/restore on a desktop installation remains outstanding.
+
+The branch is not production-signed-off until the remaining external acceptance checks below pass.
+ 
 ## Required release acceptance
 
 The code and schema are not production-sign-off until all of the following are completed:
