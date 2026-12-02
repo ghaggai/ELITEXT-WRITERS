@@ -385,3 +385,14 @@ describe("V14 read-only HR and payroll leave sync permissions",()=>{
   expect(cloud).toContain("if(canManageHr||canViewHr||canPayrollPrepare||canSelfRequest)");
  });
 });
+
+describe("V14 sensitive compensation permissions",()=>{
+ it("requires payroll.prepare for compensation history and does not let hr.manage alone upload it",()=>{
+  const start=cloud.indexOf("async function syncHrLeaveAndCompensation");
+  const end=cloud.indexOf("async function syncInvoicesPaymentsAndAdjustments",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain('if(await cloudPermission("payroll.prepare",token))');
+  expect(adapter).not.toContain("if(canManageHr||await cloudPermission(\"payroll.prepare\",token))");
+  expect(cloud).toContain('ack(["employee_compensation"],canPayroll)');
+ });
+});
