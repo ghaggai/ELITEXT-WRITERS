@@ -669,3 +669,23 @@ describe("V14 read-only mapped chart refresh",()=>{
   expect(adapter).toContain("does not have accounting.manage permission to publish them");
  });
 });
+
+describe("V14 retry-safe first uploads",()=>{
+ it("recovers an expense created in the cloud when the original response was lost",()=>{
+  const start=cloud.indexOf("async function syncFinanceSuppliersAndExpenses");
+  const end=cloud.indexOf("async function syncSensitiveEmployeeProfiles",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("expense idempotency lookup");
+  expect(adapter).toContain('reference=eq.');
+  expect(adapter).toContain("An expense with this reference already exists in the cloud");
+ });
+ it("recovers a leave request by authenticated requester, employee and date range",()=>{
+  const start=cloud.indexOf("async function syncHrLeaveAndCompensation");
+  const end=cloud.indexOf("async function syncInvoicesPaymentsAndAdjustments",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("leave-request identity");
+  expect(adapter).toContain("requested_by=eq.");
+  expect(adapter).toContain("from_date=eq.");
+  expect(adapter).toContain("to_date=eq.");
+ });
+});
