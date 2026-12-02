@@ -107,7 +107,7 @@ const invoiceLineSyncMigration=fs.readFileSync(
 );
 describe("V14 atomic draft invoice line replacement",()=>{
  it("uses SECURITY INVOKER, finance.manage and expected-version checks",()=>{
-  expect(invoiceLineSyncMigration).toContain("SECURITY INVOKER");
+  expect(invoiceLineSyncMigration).toContain("security invoker");
   expect(invoiceLineSyncMigration).toContain("finance.manage");
   expect(invoiceLineSyncMigration).toContain("v_invoice.version<>p_expected_version");
   expect(invoiceLineSyncMigration).toContain("status<>'Draft'");
