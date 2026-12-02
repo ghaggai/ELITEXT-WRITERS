@@ -862,7 +862,7 @@ export type SharedDesktopSyncResult={orderInstructionsUploaded:number;orderInstr
  * from order headers. RLS decides whether this signed-in member may read/write each
  * order. A stale version or simultaneous edit is preserved as a conflict.
  */
-export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopSyncResult>{
+async function syncSharedDesktopRecordsUnlocked(limit=100):Promise<SharedDesktopSyncResult>{
  const result:SharedDesktopSyncResult={orderInstructionsUploaded:0,orderInstructionsDownloaded:0,conflicts:0,pendingQueued:0,errors:[]};
  if(!cloudConnected()||!session||!membership)return result;
  if(!Number.isSafeInteger(limit)||limit<1||limit>250)throw new Error("Shared desktop sync batch size must be between 1 and 250.");
@@ -1002,6 +1002,15 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  return result;
 }
 
+
+let sharedDesktopSyncInFlight:Promise<SharedDesktopSyncResult>|null=null;
+/** Prevent timer, reconnect and manual refresh events from running overlapping sync cycles. */
+export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopSyncResult>{
+ if(sharedDesktopSyncInFlight)return sharedDesktopSyncInFlight;
+ const run=syncSharedDesktopRecordsUnlocked(limit);
+ sharedDesktopSyncInFlight=run;
+ try{return await run}finally{if(sharedDesktopSyncInFlight===run)sharedDesktopSyncInFlight=null}
+}
 
 type SharedDomainMap={cloud_id:string;base_remote_version:number;last_synced_fingerprint:string;sync_state:string};
 const sharedDomainFingerprint=(value:Record<string,unknown>)=>operationalFingerprint(value);
