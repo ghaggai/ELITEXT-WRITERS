@@ -5,7 +5,7 @@ type Area="finance"|"people";
 const financeTabs=[["invoices","Invoices"],["expenses","Expenses"],["suppliers","Suppliers"]] as const;
 const peopleTabs=[["employees","Employees"],["leave","Leave requests"]] as const;
 const currency=(cents:number,code:string)=>new Intl.NumberFormat("en",{style:"currency",currency:code,maximumFractionDigits:2}).format((Number(cents)||0)/100);
-const dateToday=()=>new Date().toISOString().slice(0,10);
+const dateToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 export default function AdminWorkspace({session,area}:{session:WebSession;area:Area}){
  const [tab,setTab]=useState<string>(area==="finance"?"invoices":"employees");
  const [permissions,setPermissions]=useState<string[]>([]);
