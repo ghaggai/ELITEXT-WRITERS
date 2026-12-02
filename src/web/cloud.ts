@@ -341,7 +341,7 @@ const adminFields:Record<AdminTable,string>={
  elitext_finance_credit_notes:"id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,version,created_at",
  elitext_finance_credit_note_lines:"id,credit_note_id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_subtotal_cents,line_tax_cents,line_total_cents,created_at",
  elitext_finance_refunds:"id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_by,created_at",
- elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,version,created_at,updated_at",
+ elitext_finance_expenses:"id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,version,created_at,updated_at",
  elitext_hr_employees:"id,employee_number,full_name,work_email,phone,job_title,department,start_date,employment_type,status,end_date,notes,version,created_at,updated_at",
  elitext_hr_leave_requests:"id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,requested_by,decided_by,decided_at,version,created_at,updated_at"
 };
