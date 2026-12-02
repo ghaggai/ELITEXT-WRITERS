@@ -289,7 +289,6 @@ function CloudSyncConflicts(){
  const runSchema=async()=>{setSchemaBusy(true);try{setSchema(await Cloud.cloudLiveSchemaCheck())}catch(e){setError(String((e as Error)?.message||e))}finally{setSchemaBusy(false)}};
  const runSync=async()=>{setSyncBusy(true);setError("");try{const result=await Cloud.syncOperationalRecords(250);setSyncResult(result);await load();if(result.errors.length)setError(result.errors.slice(0,5).map((x:any)=>x.entity+" #"+x.localId+": "+x.message).join("\\n"));bump()}catch(e){setError(String((e as Error)?.message||e))}finally{setSyncBusy(false)}};
 
- const {tick,bump}=useC();const [rows,setRows]=useState<any[]>([]);const [devices,setDevices]=useState<any[]>([]);const [loading,setLoading]=useState(true);const [busy,setBusy]=useState("");const [error,setError]=useState("");const [deviceError,setDeviceError]=useState("");
  const load=async()=>{setLoading(true);setError("");try{setRows(await Cloud.listCloudSyncConflicts())}catch(e){setError(String((e as Error)?.message||e))}finally{setLoading(false)}
   try{setDevices(await Cloud.listCloudDevices());setDeviceError("")}catch(e){setDeviceError("Shared device registry is not available yet. Apply the V14.0 migration to enable cross-channel presence.")}};
  useEffect(()=>{load()},[tick]);
