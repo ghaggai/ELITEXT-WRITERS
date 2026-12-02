@@ -1027,9 +1027,15 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
     const value={employee_id:employee.cloud_id,leave_type:String(row.type),from_date:String(row.from_date),to_date:String(row.to_date),reason:String(row.reason||"Leave request"),status:String(row.status||"Pending"),decision_note:row.decision_note||null};
     const hash=await sharedDomainFingerprint(value);
     if(!map){
-     const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,requested_by:session!.user.id,decided_by:row.status==="Pending"?null:session!.user.id})},token) as any[];
+     const requester=String(row.requested_by||"");
+     const requesterUser=requester?await q("SELECT email FROM users WHERE username=?",[requester]):[];
+     if(!requester||requester!==me().username||String(requesterUser[0]?.email||"").toLowerCase()!==String(session!.user.email||"").toLowerCase())throw new Error("The original leave requester is not the currently authenticated cloud user. Sign in as the requester before uploading this leave request.");
+     const remoteValue={...value,status:"Pending"};
+     const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...remoteValue,requested_by:session!.user.id,decided_by:null})},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud did not confirm the leave request.");
-     await saveSharedDomainMap("leave_request",key,String(remote[0].id),Number(remote[0].version),hash);
+     const remoteHash=await sharedDomainFingerprint(remoteValue);
+     await saveSharedDomainMap("leave_request",key,String(remote[0].id),Number(remote[0].version),remoteHash);
+     if(value.status!=="Pending"){await sharedDomainConflict("leave_request",key,"The desktop request already has a local decision. It was uploaded as Pending so an authorised cloud approver can record the decision without impersonation.");result.conflicts++;}
     }else if(map.sync_state!=="conflict"){
      const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud leave request is missing.");
@@ -1102,7 +1108,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
     const duplicate=await q("SELECT id FROM leave_requests WHERE employee_id=? AND from_date=? AND to_date=?",[localEmployeeId,remote.from_date,remote.to_date]);
     if(duplicate.length){result.errors.push({entity:"leave_request",localId:String(duplicate[0].id),message:"A local leave request matches this employee and date range but has no cloud mapping."});continue;}
     const holidays=await holidaySet(String(remote.from_date),String(remote.to_date)),days=workingDays(String(remote.from_date),String(remote.to_date),holidays);
-    await sharedApplyLocal(()=>xs("INSERT INTO leave_requests(employee_id,type,from_date,to_date,days,status,reason,decided_by,decided_at,decision_note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[localEmployeeId,remote.leave_type,remote.from_date,remote.to_date,days,remote.status,remote.reason,remote.decided_by||null,remote.decided_at||null,remote.decision_note||null,remote.created_at]));
+    await sharedApplyLocal(()=>xs("INSERT INTO leave_requests(employee_id,type,from_date,to_date,days,status,reason,requested_by,decided_by,decided_at,decision_note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",[localEmployeeId,remote.leave_type,remote.from_date,remote.to_date,days,remote.status,remote.reason,remote.requested_by||null,remote.decided_by||null,remote.decided_at||null,remote.decision_note||null,remote.created_at]));
     const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
     if(!localId)throw new Error("Downloaded leave request could not be mapped locally.");
     await saveSharedDomainMap("leave_request",localId,String(remote.id),Number(remote.version),hash);
