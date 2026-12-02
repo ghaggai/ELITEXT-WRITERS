@@ -992,7 +992,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   await ack(["journal_entry"],canPost);
   if(canPost)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device,org,device]);
   if(canPayroll||canPayrollConfig)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='payroll_parameter' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='payroll_parameter' AND sync_shared_outbox.local_key LIKE m.local_key || ':%' AND m.sync_state='synced')",[org,device,org,device]);
-  if(canPrepare||canPayrollApprove||canPayrollApproveL1)await ack(["payroll_run"],true);
+  if(canPayroll||canPayrollApprove||canPayrollApproveL1)await ack(["payroll_run"],true);
   if(canPayrollPay)await ack(["payslip"],true);
   if(canPayroll)await ack(["employee_payroll_profile"],true);
  }
