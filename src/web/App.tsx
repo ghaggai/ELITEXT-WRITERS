@@ -19,7 +19,6 @@ import "./style.css";
 
 type Section=WebSection;
 const sections=WEB_SECTIONS;
- useEffect(()=>{const handler=(event:Event)=>{const id=(event as CustomEvent<string>).detail;if(sections.some(x=>x.id===id))setActive(id as Section)};window.addEventListener("elitext:navigate",handler);return()=>window.removeEventListener("elitext:navigate",handler)},[]);
 export default function WebApp(){
  const [session,setSession]=useState<WebSession|null>(null);
  const [restoring,setRestoring]=useState(true);
@@ -27,6 +26,7 @@ export default function WebApp(){
  const [deviceStatus,setDeviceStatus]=useState("Checking paired devices…");
  const [email,setEmail]=useState("");const [password,setPassword]=useState("");
  const [active,setActive]=useState<Section>("dashboard");
+ useEffect(()=>{const handler=(event:Event)=>{const id=(event as CustomEvent<string>).detail;if(sections.some(x=>x.id===id))setActive(id as Section)};window.addEventListener("elitext:navigate",handler);return()=>window.removeEventListener("elitext:navigate",handler)},[]);
  const [collapsedGroups,setCollapsedGroups]=useState<string[]>(()=>{try{const saved=JSON.parse(localStorage.getItem("elitext.web.nav.collapsed.v1")||"[]");return Array.isArray(saved)?saved.filter(x=>typeof x==="string"):[]}catch{return []}});
  const [records,setRecords]=useState<Record<Section,any[]>>({dashboard:[],clients:[],services:[],leads:[],orders:[],campaigns:[],consent:[],onboarding:[],team:[],users:[],journey:[],production:[],writers:[],"writer-earnings":[],tasks:[],finance:[],invoices:[],payments:[],credit-notes:[],refunds:[],expenses:[],suppliers:[],people:[],attendance:[],accounting:[],payroll:[],billing-reports:[]});
  const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
