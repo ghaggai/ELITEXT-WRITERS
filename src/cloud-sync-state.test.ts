@@ -689,3 +689,15 @@ describe("V14 retry-safe first uploads",()=>{
   expect(adapter).toContain("to_date=eq.");
  });
 });
+
+describe("V14 retry-safe payroll run creation",()=>{
+ it("reuses a cloud payroll run for the same period only when the full payslip fingerprint matches",()=>{
+  const start=cloud.indexOf("async function syncPayrollRuns");
+  const end=cloud.indexOf("async function syncPayrollParameters",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("existingRuns");
+  expect(adapter).toContain("period=eq.");
+  expect(adapter).toContain("A cloud payroll run already exists for this period with different payslip calculations");
+  expect(adapter).toContain("await saveSharedDomainMap(\"payroll_run\",key,cloudRunId");
+ });
+});
