@@ -1989,7 +1989,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
  if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
  const timestampVersion=(v:string)=>Math.max(1,Date.parse(v)||1);
- const supplierValue=(r:any)=>({name:String(r.name),email:r.email||null,phone:r.phone||null,notes:r.notes||null,active:!!r.active});
+ const supplierValue=(r:any)=>({supplier_code:r.code??r.supplier_code??null,name:String(r.name),contact_name:r.contact??r.contact_name??null,email:r.email||null,phone:r.phone||null,kra_pin:r.kra_pin||null,currency:String(r.ccy||r.currency||"KES"),payment_terms_days:Number(r.terms_days??r.payment_terms_days??30),notes:r.notes||null,active:!!r.active});
  if(canManage){
  const suppliers=await q("SELECT * FROM suppliers ORDER BY id LIMIT ?",[limit]);
  for(const row of suppliers){
@@ -1997,50 +1997,51 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
   const map=await sharedDomainMap("supplier",key),value=supplierValue(row),hash=await sharedDomainFingerprint(value);
   try{
    if(!map){
-    const found=await api("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&name=eq."+encodeURIComponent(String(row.name)),{method:"GET"},token) as any[];
+    const identityFilter=row.code?"&supplier_code=eq."+encodeURIComponent(String(row.code)):"&name=eq."+encodeURIComponent(String(row.name));
+     const found=await api("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version&organization_id=eq."+encodeURIComponent(org)+identityFilter,{method:"GET"},token) as any[];
     if(!Array.isArray(found))throw new Error("The cloud supplier lookup is invalid.");
     if(found.length){
      const r=found[0],remoteHash=await sharedDomainFingerprint(supplierValue(r));
      await saveSharedDomainMap("supplier",key,String(r.id),timestampVersion(r.updated_at),remoteHash);
      if(remoteHash!==hash){await sharedDomainConflict("supplier",key,"A supplier with this name exists in the cloud with different details. Both copies were preserved.");result.conflicts++;}
     }else{
-     const created=await api("/rest/v1/elitext_finance_suppliers?select=id,updated_at",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];
+     const created=await api("/rest/v1/elitext_finance_suppliers?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id,updated_by:session!.user.id})},token) as any[];
      if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the supplier.");
-     await saveSharedDomainMap("supplier",key,String(created[0].id),timestampVersion(created[0].updated_at),hash);
+     await saveSharedDomainMap("supplier",key,String(created[0].id),Number(created[0].version),hash);
     }
    }else if(map.sync_state!=="conflict"){
-    const remote=await api("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    const remote=await api("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud supplier is missing or inaccessible.");
-    const r=remote[0],remoteHash=await sharedDomainFingerprint(supplierValue(r)),remoteVersion=timestampVersion(r.updated_at);
+    const r=remote[0],remoteHash=await sharedDomainFingerprint(supplierValue(r)),remoteVersion=Number(r.version);
     if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("supplier",key,"Supplier details changed independently on both devices. Neither copy was overwritten.");result.conflicts++;continue;}
     if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
-     await sharedApplyLocal(()=>xs("UPDATE suppliers SET name=?,email=?,phone=?,notes=?,active=? WHERE id=?",[r.name,r.email,r.phone,r.notes,Number(r.active),Number(row.id)]));
+     await sharedApplyLocal(()=>xs("UPDATE suppliers SET code=?,name=?,contact=?,email=?,phone=?,kra_pin=?,ccy=?,terms_days=?,notes=?,active=? WHERE id=?",[r.supplier_code,r.name,r.contact_name,r.email,r.phone,r.kra_pin,r.currency,r.payment_terms_days,r.notes,Number(r.active),Number(row.id)]));
      await saveSharedDomainMap("supplier",key,map.cloud_id,remoteVersion,remoteHash);
     }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
-     const patched=await api("/rest/v1/elitext_finance_suppliers?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&updated_at=eq."+encodeURIComponent(String(r.updated_at)),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value})},token) as any[];
+     const patched=await api("/rest/v1/elitext_finance_suppliers?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+map.base_remote_version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,updated_by:session!.user.id})},token) as any[];
      if(!Array.isArray(patched)||patched.length!==1){await sharedDomainConflict("supplier",key,"Supplier details changed in the cloud during the update.");result.conflicts++;continue;}
-     await saveSharedDomainMap("supplier",key,map.cloud_id,timestampVersion(patched[0].updated_at),hash);
+     await saveSharedDomainMap("supplier",key,map.cloud_id,Number(patched[0].version),hash);
     }
    }
   }catch(error){await sharedDomainFailure("supplier",key,error);result.errors.push({entity:"supplier",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  }
- const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,name,email,phone,notes,active,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
+ const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
  for(const r of remoteSuppliers){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.id]);
   if(found.length)continue;
-  const duplicate=await q("SELECT id FROM suppliers WHERE name=?",[r.name]);
+  const duplicate=await q("SELECT id FROM suppliers WHERE (code IS NOT NULL AND code=?) OR name=?",[r.supplier_code,r.name]);
   const value=supplierValue(r),hash=await sharedDomainFingerprint(value);
   if(duplicate.length){
    const local=await q("SELECT * FROM suppliers WHERE id=?",[Number(duplicate[0].id)]);
    if(await sharedDomainFingerprint(supplierValue(local[0]))!==hash){result.errors.push({entity:"supplier",localId:String(duplicate[0].id),message:"A local supplier with this name differs from the cloud copy; manual identity review is required."});continue;}
-   await saveSharedDomainMap("supplier",String(duplicate[0].id),String(r.id),timestampVersion(r.updated_at),hash);
+   await saveSharedDomainMap("supplier",String(duplicate[0].id),String(r.id),Number(r.version),hash);
   }else{
-   await sharedApplyLocal(()=>xs("INSERT INTO suppliers(name,email,phone,notes,active,created_at) VALUES(?,?,?,?,?,?)",[r.name,r.email,r.phone,r.notes,Number(r.active),r.created_at]));
+   await sharedApplyLocal(()=>xs("INSERT INTO suppliers(code,name,contact,email,phone,kra_pin,ccy,terms_days,notes,active,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[r.supplier_code,r.name,r.contact_name,r.email,r.phone,r.kra_pin,r.currency,r.payment_terms_days,r.notes,Number(r.active),r.created_at]));
    const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
    if(!localId)throw new Error("Downloaded supplier could not be mapped locally.");
-   await saveSharedDomainMap("supplier",localId,String(r.id),timestampVersion(r.updated_at),hash);
+   await saveSharedDomainMap("supplier",localId,String(r.id),Number(r.version),hash);
   }
  }
  const expenseStatus=(status:string)=>status==="Submitted"?"Recorded":status==="Recorded"?"Submitted":status;
