@@ -2045,39 +2045,44 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
   }
  }
  const expenseStatus=(status:string)=>status==="Submitted"?"Recorded":status==="Recorded"?"Submitted":status;
- const expenseValue=(r:any,supplierCloudId:string|null)=>({supplier_id:supplierCloudId,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.ccy||r.currency||"KES"),expense_date:String(r.date||r.expense_date),status:expenseStatus(String(r.status)),reference:r.bill_ref||r.reference||r.number||null,notes:r.reject_reason||r.notes||null});
+ const expenseValue=(r:any,supplierCloudId:string|null)=>({supplier_id:supplierCloudId,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.ccy||r.currency||"KES"),expense_date:String(r.date||r.expense_date),status:expenseStatus(String(r.status)),reference:r.bill_ref||r.reference||r.number||null,notes:r.reject_reason||r.notes||null,paid_from:r.paid_from||null,paid_at:r.paid_at||null,payment_reference:r.pay_ref||r.payment_reference||null,cancelled_at:r.cancelled_at||null,cancel_reason:r.cancel_reason||null});
  const expenses=await q("SELECT * FROM expenses WHERE status<>'Draft' ORDER BY id LIMIT ?",[limit]);
  for(const row of expenses){
   const key=String(row.id);if(!await sharedDomainDue("expense",key))continue;
   const map=await sharedDomainMap("expense",key);
-  if(["Paid","Cancelled"].includes(String(row.status))){result.errors.push({entity:"expense",localId:key,message:"This local expense state is not represented by the current cloud schema; it remains queued and was not downgraded."});continue;}
   try{
    const supplier=row.supplier_id?await sharedDomainMap("supplier",String(row.supplier_id)):null;
    if(row.supplier_id&&!supplier)throw new Error("Synchronise the supplier before its expense.");
+   const terminal=["Paid","Cancelled"].includes(String(row.status));
+   const actor=String(row.status)==="Paid"?String(row.paid_by||""):String(row.status)==="Cancelled"?String(row.cancelled_by||""):"";
+   let actorMatches=false;
+   if(actor){const identity=await q("SELECT email FROM users WHERE username=?",[actor]);actorMatches=!!identity.length&&String(identity[0].email||"").toLowerCase()===String(session!.user.email||"").toLowerCase();}
+   if(terminal&&!actorMatches){await sharedDomainConflict("expense",key,"The original payment or cancellation actor is not the currently authenticated cloud user. The terminal expense state was not attributed to another person.");result.conflicts++;continue;}
    const value=expenseValue(row,supplier?.cloud_id||null),hash=await sharedDomainFingerprint(value);
+   const cloudValue={...value,paid_by:String(row.status)==="Paid"?session!.user.id:null,cancelled_by:String(row.status)==="Cancelled"?session!.user.id:null,updated_by:session!.user.id};
    if(!map){
-    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id,reviewed_by:["Approved","Rejected"].includes(String(row.status))?session!.user.id:null})},token) as any[];
+    const created=await api("/rest/v1/elitext_finance_expenses?select=id,updated_at,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...cloudValue,created_by:session!.user.id,reviewed_by:["Approved","Rejected","Paid"].includes(String(row.status))?session!.user.id:null})},token) as any[];
     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the expense.");
     await saveSharedDomainMap("expense",key,String(created[0].id),timestampVersion(created[0].updated_at),hash);
    }else if(map.sync_state!=="conflict"){
-    const remote=await api("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    const remote=await api("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_by,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud expense is missing or inaccessible.");
     const r=remote[0],remoteHash=await sharedDomainFingerprint(expenseValue(r,r.supplier_id||null));
     if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("expense",key,"The expense changed independently on both devices. Neither copy was overwritten.");result.conflicts++;continue;}
     if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
      const localSupplier=r.supplier_id?await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.supplier_id]):[];
      if(r.supplier_id&&!localSupplier.length)throw new Error("The cloud expense supplier is not mapped locally.");
-     await sharedApplyLocal(()=>xs("UPDATE expenses SET supplier_id=?,description=?,category=?,amount_cents=?,ccy=?,date=?,status=?,bill_ref=?,reject_reason=? WHERE id=?",[localSupplier.length?Number(localSupplier[0].local_key):null,r.description,r.category,r.amount_cents,r.currency,r.expense_date,expenseStatus(r.status),r.reference,r.notes,Number(row.id)]));
+     await sharedApplyLocal(()=>xs("UPDATE expenses SET supplier_id=?,description=?,category=?,amount_cents=?,ccy=?,date=?,status=?,bill_ref=?,reject_reason=?,paid_from=?,paid_at=?,pay_ref=?,paid_by=?,cancelled_by=?,cancelled_at=?,cancel_reason=? WHERE id=?",[localSupplier.length?Number(localSupplier[0].local_key):null,r.description,r.category,r.amount_cents,r.currency,r.expense_date,expenseStatus(r.status),r.reference,r.notes,r.paid_from,r.paid_at,r.payment_reference,r.paid_by,r.cancelled_by,r.cancelled_at,r.cancel_reason,Number(row.id)]));
      await saveSharedDomainMap("expense",key,map.cloud_id,timestampVersion(r.updated_at),remoteHash);
     }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
-     const patched=await api("/rest/v1/elitext_finance_expenses?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&updated_at=eq."+encodeURIComponent(String(r.updated_at)),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...value,reviewed_by:["Approved","Rejected"].includes(String(row.status))?session!.user.id:null})},token) as any[];
+     const patched=await api("/rest/v1/elitext_finance_expenses?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&updated_at=eq."+encodeURIComponent(String(r.updated_at)),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...cloudValue,reviewed_by:["Approved","Rejected","Paid"].includes(String(row.status))?session!.user.id:null})},token) as any[];
      if(!Array.isArray(patched)||patched.length!==1){await sharedDomainConflict("expense",key,"The expense changed in the cloud during the update.");result.conflicts++;continue;}
      await saveSharedDomainMap("expense",key,map.cloud_id,timestampVersion(patched[0].updated_at),hash);
     }
    }
   }catch(error){await sharedDomainFailure("expense",key,error);result.errors.push({entity:"expense",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
- const remoteExpenses=await apiPaged("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
+ const remoteExpenses=await apiPaged("/rest/v1/elitext_finance_expenses?select=id,supplier_id,description,category,amount_cents,currency,expense_date,status,reference,notes,paid_from,paid_at,payment_reference,paid_by,cancelled_at,cancel_reason,cancelled_by,updated_by,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteExpenses))throw new Error("The cloud expense list is invalid.");
  for(const r of remoteExpenses){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='expense' AND cloud_id=?",[org,device,r.id]);
@@ -2085,9 +2090,9 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
   const supplier=r.supplier_id?await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.supplier_id]):[];
   if(r.supplier_id&&!supplier.length)continue;
   const number=String(r.reference||("CLOUD-"+String(r.id).slice(0,8))),localDuplicate=await q("SELECT id FROM expenses WHERE number=?",[number]);
-  const value={supplier_id:r.supplier_id||null,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.currency),expense_date:String(r.expense_date),status:String(r.status),reference:r.reference||null,notes:r.notes||null},hash=await sharedDomainFingerprint(value);
+  const value={supplier_id:r.supplier_id||null,description:String(r.description),category:String(r.category),amount_cents:Number(r.amount_cents),currency:String(r.currency),expense_date:String(r.expense_date),status:String(r.status),reference:r.reference||null,notes:r.notes||null,paid_from:r.paid_from||null,paid_at:r.paid_at||null,payment_reference:r.payment_reference||null,cancelled_at:r.cancelled_at||null,cancel_reason:r.cancel_reason||null},hash=await sharedDomainFingerprint(value);
   if(localDuplicate.length){result.errors.push({entity:"expense",localId:String(localDuplicate[0].id),message:"A local expense has the same reference but no cloud mapping; manual identity review is required."});continue;}
-  await sharedApplyLocal(()=>xs("INSERT INTO expenses(number,date,category,description,supplier,supplier_id,amount_cents,ccy,status,bill_ref,reject_reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",[number,r.expense_date,r.category,r.description,null,supplier.length?Number(supplier[0].local_key):null,r.amount_cents,r.currency,expenseStatus(r.status),r.reference,r.notes,r.created_by,r.created_at]));
+  await sharedApplyLocal(()=>xs("INSERT INTO expenses(number,date,category,description,supplier,supplier_id,amount_cents,ccy,status,bill_ref,reject_reason,created_by,created_at,paid_from,paid_at,pay_ref,paid_by,cancelled_by,cancelled_at,cancel_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",[number,r.expense_date,r.category,r.description,null,supplier.length?Number(supplier[0].local_key):null,r.amount_cents,r.currency,expenseStatus(r.status),r.reference,r.notes,r.created_by,r.created_at,r.paid_from,r.paid_at,r.payment_reference,r.paid_by,r.cancelled_by,r.cancelled_at,r.cancel_reason]));
   const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");
   if(!localId)throw new Error("Downloaded expense could not be mapped locally.");
   await saveSharedDomainMap("expense",localId,String(r.id),timestampVersion(r.updated_at),hash);
