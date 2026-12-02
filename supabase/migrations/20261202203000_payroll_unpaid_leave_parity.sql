@@ -29,9 +29,7 @@ begin
   v_comp_count:=jsonb_array_length(v_comp_rows);
   if v_comp_count=0 then raise exception 'Employee % has no effective compensation record',v_emp;end if;
   v_from:=greatest(v_employee.start_date,v_start);v_to:=least(coalesce(v_employee.end_date,v_end),v_end);
-  if coalesce(v_params->>'prorationBasis','calendar')='working' then
-   select count(*) into v_employed_workdays from generate_series(v_from::timestamp,v_to::timestamp,interval '1 day') d where extract(isodow from d)<=5;
-  else v_employed_workdays:=v_to-v_from+1; end if;
+  select count(*) into v_employed_workdays from generate_series(v_from::timestamp,v_to::timestamp,interval '1 day') d where extract(isodow from d)<=5;
   v_unpaid_days:=0;
   if coalesce((v_params->>'deductUnpaidLeave')::boolean,true) then
    select count(*) into v_unpaid_days from generate_series(v_from::timestamp,v_to::timestamp,interval '1 day') d
