@@ -51,7 +51,7 @@ export async function checkLeave(f:{employee_id:any;type:string;from_date:string
   if(used+pend+days>t.days_per_year+0.0001)throw new Error(`${f.type} leave is limited to ${t.days_per_year} day(s) a year; ${used+pend} already taken or requested, and you asked for ${days}.`)}
  return days}
 export async function requestLeaveCore(f:any,by?:string){const days=await checkLeave(f);
- const r=await x("INSERT INTO leave_requests(employee_id,type,from_date,to_date,days,reason) VALUES(?,?,?,?,?,?)",[+f.employee_id,f.type,f.from_date,f.to_date,days,f.reason||null]);await audit("request","leave",r.lastInsertId,`${days} days ${f.type}${by?` (by ${by})`:""}`);return r.lastInsertId as number}
+ const r=await x("INSERT INTO leave_requests(employee_id,type,from_date,to_date,days,reason,requested_by) VALUES(?,?,?,?,?,?,?)",[+f.employee_id,f.type,f.from_date,f.to_date,days,f.reason||null,me().username]);await audit("request","leave",r.lastInsertId,`${days} days ${f.type}${by?` (by ${by})`:""}`);return r.lastInsertId as number}
 /** Leave balances for everyone (report). */
 export async function balancesReport(year:number,asOf=today()){const rows:any[]=[];for(const e of await q("SELECT id,emp_no,full_name FROM employees WHERE archived=0 AND status IN ('Active','On leave','Suspended') ORDER BY full_name")){const b=await leaveYear(e.id,year,asOf);
  rows.push({"Emp no":e.emp_no,Employee:e.full_name,"Entitled (days)":b.entitled,"Carried in (days)":b.carryIn,"Lapsed (days)":b.lapsed,"Taken (days)":b.used,"Pending (days)":b.pending,"Balance (days)":b.balance})}return rows}
