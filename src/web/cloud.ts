@@ -506,3 +506,75 @@ export async function webMatchBankStatementLine(session:WebSession,reconciliatio
 export async function webCompleteBankReconciliation(session:WebSession,reconciliationId:string){
  return request("/rest/v1/rpc/elitext_complete_bank_reconciliation",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_reconciliation_id:reconciliationId})},await webToken(session));
 }
+
+
+// V14.0 shared production domain. These rows are canonical cloud records;
+// desktop SQLite adapters use the same UUIDs through their local ID maps.
+export async function webProductionRows(session:WebSession){
+ const token=await webToken(session),org="&organization_id=eq."+encodeURIComponent(session.organizationId);
+ const [writers,rates,earnings,tasks,comments,orders,workflows,services,members]=await Promise.all([
+  allRows("/rest/v1/elitext_writers?select=id,user_id,full_name,email,phone,classification,status,notes,version,updated_at&deleted_at=is.null"+org+"&order=full_name.asc",token),
+  allRows("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version,updated_at"+org+"&order=effective_from.desc",token),
+  allRows("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at"+org+"&order=created_at.desc",token),
+  allRows("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,link_type,link_ref,done_at,version,updated_at,created_at&deleted_at=is.null"+org+"&order=updated_at.desc",token),
+  allRows("/rest/v1/elitext_task_comments?select=id,task_id,by_user,text,created_at"+org+"&order=created_at.asc",token),
+  webRows(session,"elitext_orders"),
+  webOrderWorkflows(session),
+  webRows(session,"elitext_services"),
+  webTeamMembers(session)
+ ]);
+ return {writers,rates,earnings,tasks,comments,orders,workflows,services,members};
+}
+export async function webCreateWriter(session:WebSession,input:{user_id:string|null;full_name:string;email:string|null;phone:string|null;classification:string;status:string;notes:string|null}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_writers",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer profile was not saved.");
+ return rows[0];
+}
+export async function webUpdateWriter(session:WebSession,id:string,version:number,input:Record<string,unknown>){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_writers?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer changed on another device or you do not have permission. Refresh and try again.");
+ return rows[0];
+}
+export async function webSaveWriterRate(session:WebSession,input:{writer_id:string;service_id:string|null;rate_cents:number;currency:"KES"|"USD";effective_from:string;effective_to:string|null}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_writer_rates",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer rate was not saved.");
+ return rows[0];
+}
+export async function webCreateTask(session:WebSession,input:{title:string;description:string|null;assignee_id:string;priority:string;due_date:string|null;link_type:string|null;link_ref:string|null}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_tasks",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Task was not saved.");
+ return rows[0];
+}
+export async function webUpdateTask(session:WebSession,id:string,version:number,patch:Record<string,unknown>){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_tasks?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...patch,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Task changed on another device or you do not have permission. Refresh and try again.");
+ return rows[0];
+}
+export async function webAddTaskComment(session:WebSession,taskId:string,textValue:string){
+ const token=await webToken(session),body=textValue.trim();
+ if(!body)throw new Error("Enter a comment.");
+ const rows=await request("/rest/v1/elitext_task_comments",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:session.organizationId,task_id:taskId,by_user:session.user.id,text:body})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Comment was not saved.");
+ return rows[0];
+}
+export async function webCreateWriterEarning(session:WebSession,input:{writer_id:string;order_id:string;pages:number;rate_cents:number;gross_cents:number;bonus_cents:number;currency:"KES"|"USD";required_levels:number}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_writer_earnings",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer earning was not created. It may already exist for this order.");
+ return rows[0];
+}
+export async function webDecideWriterEarning(session:WebSession,earningId:string,decision:"Approved"|"Rejected",note:string,expectedVersion:number){
+ const token=await webToken(session);
+ return request("/rest/v1/rpc/elitext_decide_writer_earning",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_earning_id:earningId,p_decision:decision,p_note:note,p_expected_version:expectedVersion})},token);
+}
+export async function webMarkWriterEarningPaid(session:WebSession,earningId:string,expectedVersion:number,payRef:string){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_writer_earnings?id=eq."+encodeURIComponent(earningId)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+expectedVersion+"&status=eq.Approved",{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Paid",paid_at:new Date().toISOString(),pay_ref:payRef.trim(),updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Earning changed, is not approved, or you do not have payment permission.");
+ return rows[0];
+}
