@@ -55,6 +55,7 @@ export default function AdminWorkspace({session,area}:{session:WebSession;area:A
     const qty=Number(form.quantity),unit=Math.round(Number(form.unit_price)*100),tax=Math.round(Number(form.tax)*100);
     if(!form.invoice_number.trim()||!form.client_id||!form.description.trim()||!Number.isFinite(qty)||qty<=0||!Number.isSafeInteger(unit)||unit<0||!Number.isSafeInteger(tax)||tax<0)throw new Error("Complete the invoice details with valid positive quantity and non-negative amounts.");
     const subtotal=Math.round(qty*unit);
+    if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(subtotal+tax))throw new Error("Invoice totals exceed the supported amount range.");
     await webAdminCreate(session,"elitext_finance_invoices",{invoice_number:form.invoice_number.trim(),client_id:form.client_id,issue_date:form.issue_date,due_date:form.due_date,currency:form.currency,description:form.description.trim(),quantity:qty,unit_price_cents:unit,subtotal_cents:subtotal,tax_cents:tax,total_cents:subtotal+tax,status:"Draft",notes:form.notes.trim()||null});
    }else if(tab==="payments"){
     const amount=Math.round(Number(form.amount)*100);
