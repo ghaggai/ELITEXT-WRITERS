@@ -1,0 +1,85 @@
+import {describe,it,expect} from "vitest";
+import fs from "node:fs";
+const read=(p:string)=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const cloudMigration=read("supabase/migrations/20261202233000_shared_production_writers_tasks.sql");
+const paymentPolicy=read("supabase/migrations/20261202234500_writer_earning_payment_rls.sql");
+const taskGuard=read("supabase/migrations/20261202235000_production_least_privilege_hardening.sql");
+const localMigrations=read("src/v311-migrations.ts");
+const desktopSync=read("src/cloud.ts");
+const browserCloud=read("src/web/cloud.ts");
+const browserUi=read("src/web/ProductionWorkspace.tsx");
+const nav=read("src/web/navigation.ts");
+
+describe("V14 shared production schema",()=>{
+ it("creates all shared production, writer, earnings and task entities with tenant-scoped foreign keys",()=>{
+  for(const table of ["elitext_writers","elitext_writer_rates","elitext_writer_earnings","elitext_tasks","elitext_task_comments","elitext_writer_earning_approvals"])
+   expect(cloudMigration).toContain("create table if not exists public."+table);
+  expect(cloudMigration.match(/enable row level security/g)?.length).toBe(6);
+  expect(cloudMigration).toContain("foreign key (organization_id,writer_id)");
+  expect(cloudMigration).toContain("foreign key (organization_id,order_id)");
+  expect(cloudMigration).toContain("foreign key (organization_id,task_id)");
+ });
+ it("keeps mutable rows versioned and prevents invalid writer earning transitions",()=>{
+  expect(cloudMigration).toContain("new.version:=old.version+1");
+  expect(cloudMigration).toContain("All required approval levels must be completed");
+  expect(cloudMigration).toContain("Paid or rejected writer earnings are immutable");
+  expect(cloudMigration).toContain("elitext_decide_writer_earning");
+  expect(cloudMigration).toContain("p_expected_version");
+  expect(cloudMigration).toContain("security invoker");
+ });
+ it("uses least-privilege policies for writer compensation and tasks",()=>{
+  expect(paymentPolicy).toContain("writer_earnings.pay");
+  expect(taskGuard).toContain("tasks.manage is required to reassign tasks");
+  expect(cloudMigration).toContain("writer_earnings.approve");
+  expect(cloudMigration).toContain("tasks.manage");
+  expect(cloudMigration).not.toMatch(/grant[^;]*delete/i);
+ });
+});
+
+describe("V14 desktop local capture and bidirectional adapters",()=>{
+ it("captures writer, rate, earning, task and comment changes and backfills existing records",()=>{
+  for(const entity of ["writer","writer_rate","writer_earning","task","task_comment"])
+   expect(localMigrations).toContain("'"+entity+"'");
+  expect(localMigrations).toContain("FROM writer_rates r");
+  expect(localMigrations).toContain("FROM writer_earnings e");
+  expect(localMigrations).toContain("FROM task_comments c");
+ });
+ it("runs production and writer sync in the shared desktop sync cycle",()=>{
+  expect(desktopSync).toContain('runAdapter("production_tasks",()=>syncProductionTaskRecords(token,limit,result))');
+  expect(desktopSync).toContain('runAdapter("writer_rates_earnings",()=>syncWriterRatesAndEarnings(token,limit,result))');
+  expect(desktopSync).toContain("elitext_assign_order");
+  expect(desktopSync).toContain("elitext_update_order_stage");
+  expect(desktopSync).toContain("elitext_decide_writer_earning");
+ });
+ it("preserves conflicts and validates linked user and parent records",()=>{
+  expect(desktopSync).toContain("sharedDomainConflict(\"task\"");
+  expect(desktopSync).toContain("Synchronise the writer profile before its rates");
+  expect(desktopSync).toContain("Synchronise the task and link its comment author");
+  expect(desktopSync).toContain("could not be matched uniquely to a cloud team member");
+ });
+});
+
+describe("V14 browser production workspaces",()=>{
+ it("loads shared cloud writers, rates, earnings, tasks, comments and production workflows",()=>{
+  for(const table of ["elitext_writers","elitext_writer_rates","elitext_writer_earnings","elitext_tasks","elitext_task_comments"])
+   expect(browserCloud).toContain(table);
+  expect(browserCloud).toContain("webOrderWorkflows(session)");
+ });
+ it("supports version-checked updates, approvals, payments and task collaboration",()=>{
+  for(const fn of ["webUpdateWriter","webUpdateTask","webAddTaskComment","webDecideWriterEarning","webMarkWriterEarningPaid"])
+   expect(browserCloud).toContain("function "+fn);
+  expect(browserCloud).toContain("p_expected_version");
+ });
+ it("provides production, writer, earning and task workspace screens",()=>{
+  for(const label of ["Production board","Writer directory","Writer rates","Writer earnings","Task board"])
+   expect(browserUi).toContain(label);
+  expect(browserUi).toContain("Create earning");
+  expect(browserUi).toContain("Add a comment");
+ });
+ it("gates navigation for writer and earnings modules while retaining task self-service",()=>{
+  expect(nav).toContain('id:"writers"');
+  expect(nav).toContain('id:"writer-earnings"');
+  expect(nav).toContain('id:"tasks"');
+  expect(nav).toContain("writer_earnings.");
+ });
+});
