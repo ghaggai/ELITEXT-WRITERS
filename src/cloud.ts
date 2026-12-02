@@ -2933,6 +2933,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
  const localNameForCloud=async(id:string|null)=>{if(!id)return null;const p=profiles.find((x:any)=>x.user_id===id);if(!p?.display_name)return null;const u=await q("SELECT username FROM users WHERE active=1 AND lower(trim(full_name))=lower(trim(?))",[p.display_name]);return u.length===1?String(u[0].username):String(p.display_name)};
  const importApprovals=async(earningId:string,localId:number)=>{const rows=await api("/rest/v1/elitext_writer_earning_approvals?select=level,decision,by_user,note,created_at&organization_id=eq."+encodeURIComponent(org)+"&earning_id=eq."+encodeURIComponent(earningId)+"&order=level.asc",{method:"GET"},token) as any[];for(const approval of rows||[]){const exists=await q("SELECT id FROM approval_steps WHERE kind='earning' AND ref_id=? AND level=?",[localId,approval.level]);if(exists.length)continue;const byUser=await localNameForCloud(approval.by_user);await sharedApplyLocal(()=>xs("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user,note,at) VALUES('earning',?,?,?,?,?,?)",[localId,approval.level,approval.decision,byUser||"Cloud approver",approval.note,approval.created_at]));}};
  const canRates=await cloudPermission("writers.rates",token)||await cloudPermission("writers.manage",token);
+ const canRateView=await cloudPermission("writers.view",token)||canRates;
  const canEarningManage=(await cloudPermission("writer_earnings.manage",token)||await cloudPermission("writer_earnings.approve",token))&&allowed("earnings.approve");
  const canEarningApprove=await cloudPermission("writer_earnings.approve",token)&&allowed("earnings.approve");
  const canEarningPay=await cloudPermission("writer_earnings.pay",token)&&allowed("earnings.pay");
@@ -2981,7 +2982,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
    }catch(error){fail("writer_rate",key,error);await sharedDomainFailure("writer_rate",key,error)}
   }
  }
- if(canRates){
+ if(canRateView){
   const remoteRates=await apiPaged("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version&organization_id=eq."+encodeURIComponent(org)+"&effective_from=lte."+new Date().toISOString().slice(0,10)+"&order=effective_from.desc",limit,token) as any[];
   for(const remote of remoteRates){
    try{
