@@ -62,6 +62,8 @@ The expanded read-only schema diagnostic was executed against the connected Supa
 
 This validates deployed schema presence and policy definitions. It does not substitute for signed-in tests using separate accounts with different permissions.
 
+The focused live RLS diagnostic also passes 10/10 policy checks, including payroll approval, expense payment/cancellation and draft invoice line guards. The three financial/workflow RPCs used by desktop sync are `SECURITY INVOKER`. The consent audit trigger function is no longer directly executable by API roles. Supabase's remaining security advisor warnings are four authenticated security-definer helpers used by existing permission/assignment workflows, plus the project-level leaked-password protection setting; these are documented for the hosting security review.
+
 ## Validation boundary
 
 The branch has automated migration, security, adapter and build tests. Those checks do not replace live multi-account, multi-device acceptance testing. Step 1 is not ready to be signed off until the remaining items above are completed and validated.
