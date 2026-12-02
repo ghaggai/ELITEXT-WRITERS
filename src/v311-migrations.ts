@@ -309,4 +309,17 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  ]
 }
 
+,
+{
+ version:3028,
+ name:"V14 shared owner distributions local outbox",
+ sql:[
+  sharedSyncTriggerScoped('owner_profiles','owner_profile',['user_id','employee_id','writer_id','created_at','updated_at'],'user_id'),
+  sharedSyncUpdateTriggerScoped('owner_profiles','owner_profile',['user_id','employee_id','writer_id','updated_at'],'user_id'),
+  sharedSyncTriggerScoped('owner_distributions','owner_distribution',['id','owner_user_id','date','gross_cents','wht_cents','net_cents','ccy','paid_from','reference','note','recorded_by'],'id','owner_user_id'),
+  "INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json) SELECT (SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'owner_profile',CAST(p.user_id AS TEXT),NULL,'upsert',json_object('user_id',p.user_id,'employee_id',p.employee_id,'writer_id',p.writer_id) FROM owner_profiles p WHERE NOT EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.entity_type='owner_profile' AND o.local_key=CAST(p.user_id AS TEXT) AND o.status IN('pending','synced','conflict'))",
+  "INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json) SELECT (SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'owner_distribution',CAST(d.id AS TEXT),CAST(d.owner_user_id AS TEXT),'upsert',json_object('id',d.id,'owner_user_id',d.owner_user_id,'date',d.date,'gross_cents',d.gross_cents,'wht_cents',d.wht_cents,'net_cents',d.net_cents,'ccy',d.ccy,'paid_from',d.paid_from,'reference',d.reference,'note',d.note,'recorded_by',d.recorded_by) FROM owner_distributions d WHERE NOT EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.entity_type='owner_distribution' AND o.local_key=CAST(d.id AS TEXT) AND o.status IN('pending','synced','conflict'))"
+ ]
+}
+
 ];
