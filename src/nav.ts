@@ -26,6 +26,8 @@ export const NAV_GROUPS:NavGroup[]=[
  {key:"finance",label:"Finance",items:[
   {key:"invoices",label:"Invoices",icon:"file",perm:"invoices.view"},
   {key:"payments",label:"Payments",icon:"card",perm:"payments.view"},
+  {key:"credit-notes",label:"Credit notes",icon:"file",perm:"invoices.view"},
+  {key:"refunds",label:"Refunds",icon:"card",perm:"payments.view"},
   {key:"expenses",label:"Expenses",icon:"receipt",perm:EXPENSES},
   /* Suppliers used to be a tab inside both Accounting and Expenses. Whoever could reach either tab can open it. */
   {key:"suppliers",label:"Suppliers",icon:"truck",see:can=>can("accounting.view")||(EXPENSES.some(can)&&(can("suppliers.view")||can("expenses.configure")))},
