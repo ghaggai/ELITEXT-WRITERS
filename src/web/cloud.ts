@@ -422,3 +422,48 @@ export async function webPostAccountingJournal(session:WebSession,input:{journal
   p_memo:input.memo,p_currency:input.currency,p_kes_per_usd:input.kes_per_usd,p_source:"manual",p_source_id:null,p_lines:input.lines
  })},token);
 }
+
+
+export type PayrollTable="elitext_hr_employees"|"elitext_payroll_tax_profiles"|"elitext_payroll_compensation"|"elitext_payroll_parameters"|"elitext_payroll_runs"|"elitext_payroll_slips"|"elitext_payroll_approvals"|"elitext_payroll_remittances";
+const payrollFields:Record<PayrollTable,string>={
+ elitext_hr_employees:"id,employee_number,full_name,job_title,department,start_date,end_date,status,employment_type",
+ elitext_payroll_tax_profiles:"id,employee_id,resident,insurance_premiums_cents,other_deductions_cents,paye_exemption,nssf_exemption,shif_exemption,ahl_exemption,id_number,kra_pin,nssf_number,shif_number,bank_name,bank_account,version",
+ elitext_payroll_compensation:"id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note",
+ elitext_payroll_parameters:"id,effective_from,parameters,source_note,version",
+ elitext_payroll_runs:"id,period,parameters_id,status,required_approvals,gross_total_cents,net_total_cents,employer_cost_total_cents,prepared_by,prepared_at,reviewed_by,reviewed_at,approved_by,approved_at,paid_at,version",
+ elitext_payroll_slips:"id,run_id,employee_id,basic_cents,allowances_cents,piece_cents,bonus_cents,overtime_cents,gross_cents,nssf_cents,nssf_employer_cents,shif_cents,ahl_cents,ahl_employer_cents,nita_cents,taxable_cents,tax_cents,relief_cents,paye_cents,other_deductions_cents,net_cents,employer_cost_cents,flags,payment_status,paid_at,payment_reference",
+ elitext_payroll_approvals:"id,run_id,level,decision,note,decided_by,decided_at",
+ elitext_payroll_remittances:"id,run_id,contribution_type,amount_cents,paid_at,reference,recorded_by,created_at"
+};
+export async function webPayrollRows(session:WebSession,table:PayrollTable){
+ const token=await webToken(session);
+ return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(payrollFields[table])+"&organization_id=eq."+encodeURIComponent(session.organizationId)+(table==="elitext_hr_employees"?"&order=full_name.asc":table==="elitext_payroll_compensation"?"&order=effective_from.asc":table==="elitext_payroll_parameters"?"&order=effective_from.desc":table==="elitext_payroll_runs"?"&order=period.desc":""),token);
+}
+export async function webSeedPayrollParameters(session:WebSession){
+ return request("/rest/v1/rpc/elitext_seed_payroll_parameters",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId})},await webToken(session));
+}
+export async function webSavePayrollProfile(session:WebSession,input:Record<string,any>){
+ const body={...input,organization_id:session.organizationId,created_by:session.user.id,updated_by:session.user.id};
+ return request("/rest/v1/elitext_payroll_tax_profiles?on_conflict=organization_id,employee_id",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=representation"},body:JSON.stringify(body)},await webToken(session));
+}
+export async function webSavePayrollCompensation(session:WebSession,input:{employee_id:string;effective_from:string;basic_salary_cents:number;regular_allowances_cents:number;note?:string|null}){
+ return request("/rest/v1/elitext_payroll_compensation",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id})},await webToken(session));
+}
+export async function webSavePayrollParameters(session:WebSession,input:{effective_from:string;parameters:unknown;source_note:string}){
+ return request("/rest/v1/elitext_payroll_parameters?on_conflict=organization_id,effective_from",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id,updated_by:session.user.id})},await webToken(session));
+}
+export async function webCreatePayrollRun(session:WebSession,input:{period:string;parameters_id:string;required_approvals:number;slips:any[]}){
+ return request("/rest/v1/rpc/elitext_create_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_period:input.period,p_parameters_id:input.parameters_id,p_required_approvals:input.required_approvals,p_slips:input.slips})},await webToken(session));
+}
+export async function webReviewPayrollRun(session:WebSession,runId:string,version:number){
+ return request("/rest/v1/rpc/elitext_review_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_run_id:runId,p_expected_version:version})},await webToken(session));
+}
+export async function webApprovePayrollRun(session:WebSession,runId:string,version:number,decision:"Approved"|"Rejected",note:string){
+ return request("/rest/v1/rpc/elitext_approve_payroll_run",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_run_id:runId,p_expected_version:version,p_decision:decision,p_note:note})},await webToken(session));
+}
+export async function webMarkPayrollSlipPaid(session:WebSession,slipId:string,reference:string){
+ return request("/rest/v1/rpc/elitext_mark_payroll_slip_paid",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_slip_id:slipId,p_reference:reference})},await webToken(session));
+}
+export async function webRecordPayrollRemittance(session:WebSession,input:{run_id:string;contribution_type:string;amount_cents:number;paid_at:string;reference:string}){
+ return request("/rest/v1/rpc/elitext_record_payroll_remittance",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_run_id:input.run_id,p_type:input.contribution_type,p_amount_cents:input.amount_cents,p_paid_at:input.paid_at,p_reference:input.reference})},await webToken(session));
+}
