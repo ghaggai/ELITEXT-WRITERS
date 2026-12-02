@@ -63,6 +63,10 @@ describe("V3.11 core cloud data migration",()=>{
   });
 });
 
+const payrollLeaveReadMigration=fs.readFileSync(
+  new URL("../supabase/migrations/20261202121500_payroll_preparer_leave_read.sql", import.meta.url),
+  "utf8"
+);
 const payrollApprovalMigration=fs.readFileSync(
   new URL("../supabase/migrations/20261202121000_payroll_first_approver_update_access.sql", import.meta.url),
   "utf8"
@@ -86,5 +90,13 @@ describe("V14 expense cancellation RLS alignment",()=>{
   expect(expenseCancelMigration).toContain("finance.manage");
   expect(expenseCancelMigration).toContain("cancelled_by=auth.uid()");
   expect(expenseCancelMigration).toContain("updated_by=auth.uid()");
+ });
+});
+
+describe("V14 payroll preparer leave read policy",()=>{
+ it("grants SELECT for payroll proration without adding a leave write policy",()=>{
+  expect(payrollLeaveReadMigration).toContain("FOR SELECT TO authenticated");
+  expect(payrollLeaveReadMigration).toContain("payroll.prepare");
+  expect(payrollLeaveReadMigration).not.toMatch(/FOR (INSERT|UPDATE|DELETE)/i);
  });
 });
