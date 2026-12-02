@@ -126,6 +126,6 @@ describe("V14 shared desktop instruction synchronisation",()=>{
  it("suppresses local outbox triggers while applying cloud-originated instructions",()=>{
   expect(cloud).toContain("cloud_sync_apply");
   expect(cloud).toContain("orderInstructionsDownloaded");
-  expect(cloud).toContain("pendingUnsupported");
+  expect(cloud).toContain("pendingQueued");
  });
 });
