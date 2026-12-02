@@ -9,3 +9,5 @@
 .campaign-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}.campaign-stats>div{background:#f7f8fa;border:1px solid #e8ecf2;border-radius:9px;padding:12px}.campaign-stats small{display:block;color:#8590a0;font-size:10px}.campaign-stats b{display:block;font-size:19px;margin-top:5px;color:#1d2a40}@media(max-width:720px){.campaign-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .login-card .recovery-action{height:auto;padding:4px 0;background:transparent;color:#7b8494;font-size:12px;font-weight:650;text-decoration:underline;text-underline-offset:3px}.login-card .recovery-action:hover{color:#17243d}
+
+.workspace-search{width:min(220px,100%);min-width:150px;height:36px;border:1px solid #dce2eb;border-radius:8px;padding:0 10px;font:inherit;font-size:11px;color:#253047;background:#fff;outline:none}.workspace-search:focus{border-color:#b89b60;box-shadow:0 0 0 3px #b89b601c}@media(max-width:760px){.workspace-search{width:100%;min-width:0}.workspace-heading{align-items:flex-start;flex-wrap:wrap}.workspace-heading>.campaign-actions{flex-wrap:wrap}}
