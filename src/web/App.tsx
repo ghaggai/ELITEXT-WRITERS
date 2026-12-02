@@ -24,12 +24,14 @@ export default function WebApp(){
  const [organizationName,setOrganizationName]=useState("Elitext Workspace");
  const [deviceStatus,setDeviceStatus]=useState("Checking paired devices…");
  const [email,setEmail]=useState("");const [password,setPassword]=useState("");
- const [active,setActive]=useState<Section>("dashboard");\n const [collapsedGroups,setCollapsedGroups]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem("elitext.web.nav.collapsed.v1")||"[]")}catch{return []}});
+ const [active,setActive]=useState<Section>("dashboard");
+ const [collapsedGroups,setCollapsedGroups]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem("elitext.web.nav.collapsed.v1")||"[]")}catch{return []}});
  const [records,setRecords]=useState<Record<Section,any[]>>({dashboard:[],clients:[],services:[],leads:[],orders:[],campaigns:[],consent:[],onboarding:[],team:[],users:[],journey:[],production:[],finance:[],invoices:[],payments:[],credit-notes:[],refunds:[],expenses:[],suppliers:[],people:[],attendance:[],accounting:[],payroll:[],billing-reports:[]});
  const [loading,setLoading]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const [permissions,setPermissions]=useState<string[]>([]);
  useEffect(()=>{let active=true;restoreWebSession().then(s=>{if(active)setSession(s)}).finally(()=>{if(active)setRestoring(false)});return()=>{active=false}},[]);
- useEffect(()=>{if(!session)return;const timer=window.setInterval(()=>saveWebSession(session),10000);return()=>window.clearInterval(timer)},[session]);\n useEffect(()=>{try{localStorage.setItem("elitext.web.nav.collapsed.v1",JSON.stringify(collapsedGroups))}catch{}},[collapsedGroups]);
+ useEffect(()=>{if(!session)return;const timer=window.setInterval(()=>saveWebSession(session),10000);return()=>window.clearInterval(timer)},[session]);
+ useEffect(()=>{try{localStorage.setItem("elitext.web.nav.collapsed.v1",JSON.stringify(collapsedGroups))}catch{}},[collapsedGroups]);
  useEffect(()=>{if(!session){setPermissions([]);return;}let live=true;webMyPermissions(session).then(p=>{if(live)setPermissions(p)}).catch(()=>{if(live)setPermissions([])});return()=>{live=false}},[session]);
  
  useEffect(()=>{
