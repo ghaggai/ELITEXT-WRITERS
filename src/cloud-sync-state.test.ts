@@ -314,7 +314,7 @@ describe("V14 domain sync issue visibility",()=>{
 describe("V14 paginated cloud downloads",()=>{
  it("uses stable ID-tiebroken offset pagination for large domain and child collections",()=>{
   expect(cloud).toContain("async function apiPaged");
-  expect(cloud).toContain("offset="+offset);
+  expect(cloud).toContain('offset="+offset');
   expect(cloud).toContain("10,000-record sync page cap");
  });
 });
