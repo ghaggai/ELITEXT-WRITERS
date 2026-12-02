@@ -92,8 +92,6 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  name:"V3.11 individual Supabase identity for local users",
  sql:["ALTER TABLE users ADD COLUMN email TEXT"]
 }
-];
-
 ,{
  version:3020,
  name:"V14 durable offline queue and local mappings for finance HR payroll and instructions",
@@ -137,3 +135,4 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   ]
  ]
 }
+];
