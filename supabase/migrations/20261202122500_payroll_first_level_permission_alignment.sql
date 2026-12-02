@@ -1,6 +1,12 @@
 -- Match the cloud approval RPC to the desktop rule: payroll.approve may
 -- perform level one, while payroll.approve_l1 is the restricted first-level
 -- permission. The final level still requires payroll.approve.
+-- Guarded: shared payroll tables are created later (20261202133000), so a fresh
+-- replay skips this step; the final state is restored by a later migration.
+DO $guard$
+BEGIN
+IF to_regclass('public.elitext_payroll_runs') IS NOT NULL THEN
+EXECUTE $body$
 CREATE OR REPLACE FUNCTION public.elitext_approve_payroll_run(
   p_organization_id uuid,p_run_id uuid,p_expected_version bigint,p_decision text,p_note text
 )
@@ -59,3 +65,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.elitext_approve_payroll_run(uuid,uuid,bigint,text,text) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.elitext_approve_payroll_run(uuid,uuid,bigint,text,text) TO authenticated;
+$body$;
+END IF;
+END
+$guard$;

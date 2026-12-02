@@ -27,9 +27,16 @@ Deno.serve(async(request)=>{
  if(listError)return respond({error:"Could not check existing Supabase accounts."},500);
  let target=(users.users||[]).find((u:any)=>String(u.email||"").toLowerCase()===email);
  if(target){
-  const {data:targetMemberships,error:targetError}=await admin.from("elitext_memberships").select("organization_id").eq("user_id",target.id).eq("active",true);
+  const {data:targetMemberships,error:targetError}=await admin.from("elitext_memberships").select("organization_id,role,active").eq("user_id",target.id);
   if(targetError)return respond({error:"Could not check the target account's organisation access."},500);
-  if((targetMemberships||[]).some((m:any)=>m.organization_id!==orgId))return respond({error:"This email is already active in another organisation. Use a dedicated Elitext account."},409);
+  if((targetMemberships||[]).some((m:any)=>m.active&&m.organization_id!==orgId))return respond({error:"This email is already active in another organisation. Use a dedicated Elitext account."},409);
+  // Resetting a password is account takeover: never let it reach a more privileged member.
+  const current=(targetMemberships||[]).find((m:any)=>m.organization_id===orgId);
+  if(current?.role==="owner")return respond({error:"An organisation owner's account cannot be changed through member management."},403);
+  if(current?.role==="admin"&&chosenMembership.role!=="owner")return respond({error:"Only an organisation owner can change an administrator's account."},403);
+  const {data:portalLinks,error:portalError}=await admin.from("elitext_client_portal_memberships").select("id").eq("user_id",target.id).limit(1);
+  if(portalError)return respond({error:"Could not check the target account's portal access."},500);
+  if(portalLinks?.length)return respond({error:"This email belongs to a client portal account. Use a dedicated staff email."},409);
   const {data:updated,error:updateError}=await admin.auth.admin.updateUserById(target.id,{password,email_confirm:true,user_metadata:{...(target.user_metadata||{}),full_name:fullName}});
   if(updateError||!updated.user)return respond({error:updateError?.message||"Could not update the Supabase account."},400);
   target=updated.user;

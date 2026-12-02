@@ -24,8 +24,9 @@ const draft=async(id:number)=>{const r=await get(id);if(r.status!=="Draft")throw
 export async function importStatement(id:number,text:string,fileName:string){must();const r=await draft(id);const p=parseStatement(text);
  const bad=p.lines.find(l=>l.ccy&&l.ccy!==r.ccy);if(bad)throw new Error(`This file is in ${bad.ccy} but ${r.code} ${r.name} is a ${r.ccy} account.`);
  if(!p.lines.length)throw new Error("No transactions were found in the file."+(p.errors.length?" "+p.errors[0]:""));
- const have=new Set((await q("SELECT date||'|'||amount_cents||'|'||COALESCE(ref,'')||'|'||COALESCE(description,'') k FROM statement_lines WHERE recon_id=?",[id])).map((z:any)=>z.k));let added=0,skipped=0;
- for(const l of p.lines){const k=`${l.date}|${l.amount}|${l.ref}|${l.desc}`;if(have.has(k)){skipped++;continue}have.add(k);await x("INSERT INTO statement_lines(recon_id,date,description,ref,amount_cents,balance_cents) VALUES(?,?,?,?,?,?)",[id,l.date,l.desc||null,l.ref||null,l.amount,l.balance]);added++}
+ // Count, don't just remember, each key: a file can legitimately hold identical transactions (two equal charges on one day).
+ const have=new Map<string,number>();for(const z of await q("SELECT date||'|'||amount_cents||'|'||COALESCE(ref,'')||'|'||COALESCE(description,'') k FROM statement_lines WHERE recon_id=?",[id]))have.set(z.k,(have.get(z.k)||0)+1);let added=0,skipped=0;
+ for(const l of p.lines){const k=`${l.date}|${l.amount}|${l.ref}|${l.desc}`,n=have.get(k)||0;if(n){have.set(k,n-1);skipped++;continue}await x("INSERT INTO statement_lines(recon_id,date,description,ref,amount_cents,balance_cents) VALUES(?,?,?,?,?,?)",[id,l.date,l.desc||null,l.ref||null,l.amount,l.balance]);added++}
  await x("UPDATE reconciliations SET source_file=? WHERE id=?",[fileName,id]);await audit("import statement","reconciliation",id,`${fileName}: ${added} lines`);
  const m=await autoMatchRecon(id),last=[...p.lines].reverse().find(l=>l.balance!=null);return {added,skipped,errors:p.errors,matched:m.matched,closing:last?.balance??null}}
 export async function autoMatchRecon(id:number,days=5){must();const r=await draft(id);
