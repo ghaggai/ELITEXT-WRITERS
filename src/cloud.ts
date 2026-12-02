@@ -2595,7 +2595,11 @@ export async function retrySharedDomainSyncIssue(entityType:string,localId:strin
  const org=membership!.organization_id,device=await cloudDeviceId();
  const rows=await q("SELECT status FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? ORDER BY id DESC LIMIT 1",[org,device,entityType,localId]);
  if(!rows.length)throw new Error("The queued sync issue no longer exists.");
- if(rows[0].status==="conflict")throw new Error("This is a data conflict, not a retryable network failure. Resolve it through the relevant record workflow.");
+ if(rows[0].status==="conflict"){
+  await xs("UPDATE sync_shared_record_map SET sync_state='synced',last_error=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND sync_state='conflict'",[org,device,entityType,localId]);
+  await xs("UPDATE sync_shared_outbox SET status='pending',attempt_count=0,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='conflict'",[org,device,entityType,localId]);
+  return;
+ }
  await xs("UPDATE sync_shared_outbox SET status='pending',attempt_count=0,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status IN('pending','failed')",[org,device,entityType,localId]);
 }
 
