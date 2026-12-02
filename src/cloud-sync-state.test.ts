@@ -356,3 +356,20 @@ describe("V14 supplier metadata and expense payment/cancellation sync",()=>{
   expect(cloud).toContain("cancelled_by:session!.user.id");
  });
 });
+
+describe("V14 final queue acknowledgement and partial payroll payment sync",()=>{
+ it("acknowledges effective-dated payroll parameters for payroll preparers and configuration admins",()=>{
+  expect(cloud).toContain("canPayrollConfig=await cloudPermission(\"payroll.config\"");
+  expect(cloud).toContain('ack(["payroll_parameter"],true)');
+ });
+ it("pushes individual paid payslips even while the payroll run remains partially paid",()=>{
+  expect(cloud).toContain('(run.status==="Paid"||hasPendingSlipEvent)&&canPay');
+  expect(cloud).toContain('WHERE run_id=? AND status=\'Paid\'');
+  expect(cloud).toContain("/rpc/elitext_mark_payroll_slip_paid");
+ });
+ it("does not upload payment, cancellation or approval decisions under another local user's cloud identity",()=>{
+  expect(cloud).toContain("SELECT email FROM users WHERE username=?");
+  expect(cloud).toContain("expense_approvals WHERE expense_id=?");
+  expect(cloud).toContain("original expense approval or rejection was performed by a different user");
+ });
+});
