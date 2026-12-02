@@ -1069,7 +1069,7 @@ async function cloudPermission(permission:string,token:string):Promise<boolean>{
   "finance.manage":["invoices.edit","payments.edit","suppliers.edit","expenses.submit","expenses.approve","accounting.manage"],
   "finance.view":["invoices.view","payments.view","expenses.view","suppliers.view","accounting.view"],
   "writers.view":["writers.view"],"writers.manage":["writers.edit"],"tasks.view_all":["tasks.manage"],"tasks.manage":["tasks.manage"],
-  "writer_earnings.view":["earnings.view"],"writer_earnings.manage":["earnings.approve"],"writer_earnings.approve":["earnings.approve"],"writer_earnings.pay":["earnings.pay"]
+  "writer_earnings.view":["earnings.view"],"writer_earnings.manage":["earnings.approve"],"writer_earnings.approve":["earnings.approve"],"writer_earnings.pay":["earnings.pay"],"orders.assign":["orders.assign"],"orders.update_stage":["orders.status"]
  };
  const required=localGate[permission];
  if(required&&!required.some(p=>allowed(p)))return false;
@@ -2702,6 +2702,50 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
  const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
  const fingerprint=(v:any)=>sharedDomainFingerprint(v);
+ const canAssignOrders=await cloudPermission("orders.assign",token),canUpdateStages=await cloudPermission("orders.update_stage",token);
+ if(canAssignOrders||canUpdateStages||allowed("orders.view")){
+  const workflows=await apiPaged("/rest/v1/elitext_order_workflows?select=order_id,assigned_to,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc",limit,token) as any[];
+  if(canAssignOrders||canUpdateStages){
+   const localOrders=await q("SELECT id,writer_id,status FROM orders ORDER BY id LIMIT ?",[limit]);
+   for(const order of localOrders){
+    try{
+     const orderMap=await localCloudRecordMap("order",Number(order.id));if(!orderMap||orderMap.sync_state!=="synced")continue;
+     const wf=workflows.find((w:any)=>w.order_id===orderMap.cloud_id);if(!wf)continue;
+     let version=Number(wf.version);
+     if(canAssignOrders){
+      let assignedTo:string|null=null;
+      if(order.writer_id){
+       const writer=await q("SELECT user_id FROM writers WHERE id=?",[order.writer_id]);
+       if(writer[0]?.user_id){const user=await q("SELECT username FROM users WHERE id=?",[writer[0].user_id]);assignedTo=await cloudUserForLocal(String(user[0]?.username||""));}
+       if(!assignedTo)throw new Error("The assigned writer is not linked to a cloud team member.");
+      }
+      if((wf.assigned_to||null)!==assignedTo){
+       const updated=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:assignedTo,p_expected_version:version})},token) as any;
+       if(updated?.version)version=Number(updated.version);
+      }
+     }
+     if(canUpdateStages){
+      const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Submitted:"Quality Review",Revision:"Revision",Approved:"Ready for Delivery",Completed:"Delivered",Paused:"Paused"};
+      const desired=stageByStatus[String(order.status)]||null;
+      const current=workflows.find((w:any)=>w.order_id===orderMap.cloud_id)?.production_stage;
+      if(desired&&desired!==current){
+       await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:desired,p_expected_version:version})},token);
+      }
+     }
+    }catch(error){fail("production_order",String(order.id),error)}
+   }
+  }
+  for(const wf of workflows){
+   try{
+    const mapped=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,wf.order_id]);if(!mapped.length)continue;
+    const orderId=Number(mapped[0].local_id),writerUser=await localUserForCloud(wf.assigned_to);
+    const writer=writerUser?await q("SELECT id FROM writers WHERE user_id=?",[writerUser.id]):[];
+    const stageStatus:Record<string,string>={"Not Started":"New",Drafting:"Assigned",Editing:"In Progress","Quality Review":"Submitted",Revision:"Revision","Ready for Delivery":"Approved",Delivered:"Completed",Paused:"Paused"};
+    const status=stageStatus[wf.production_stage]||"New";
+    await sharedApplyLocal(()=>xs("UPDATE orders SET writer_id=?,status=? WHERE id=?",[writer[0]?.id??null,status,orderId]));
+   }catch(error){fail("production_order",String(wf.order_id),error)}
+  }
+ }
  if(canWriterView||canWriterManage){
   const remoteRows=await apiPaged("/rest/v1/elitext_writers?select=id,user_id,full_name,email,phone,classification,status,notes,version,updated_at,deleted_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc,id.asc",limit,token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("Cloud writer list is invalid.");
