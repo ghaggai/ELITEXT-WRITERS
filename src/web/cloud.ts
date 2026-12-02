@@ -272,7 +272,7 @@ export async function webOrderEvents(session:WebSession,orderId:string){
 }
 
 
-export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage"|"finance.view"|"finance.manage"|"hr.view"|"hr.manage";
+export type TeamPermission="orders.view_all"|"orders.assign"|"orders.update_stage"|"finance.view"|"finance.manage"|"hr.view"|"hr.manage"|"accounting.view"|"accounting.post"|"accounting.manage"|"payroll.view"|"payroll.prepare"|"payroll.approve"|"payroll.pay"|"payroll.config";
 export async function webTeamMembers(session:WebSession){
  const token=await webToken(session);
  const [members,profiles]=await Promise.all([
@@ -307,7 +307,7 @@ export async function webSetMemberPermission(session:WebSession,userId:string,pe
  return rows[0];
 }
 export async function webMyPermissions(session:WebSession):Promise<TeamPermission[]>{
- if(["owner","admin"].includes(session.role))return ["orders.view_all","orders.assign","orders.update_stage","finance.view","finance.manage","hr.view","hr.manage"];
+ if(["owner","admin"].includes(session.role))return ["orders.view_all","orders.assign","orders.update_stage","finance.view","finance.manage","hr.view","hr.manage","accounting.view","accounting.post","accounting.manage","payroll.view","payroll.prepare","payroll.approve","payroll.pay","payroll.config"];
  const rows=await webMemberPermissions(session,session.user.id);
  return rows.filter((row:any)=>row.allowed).map((row:any)=>row.permission);
 }
