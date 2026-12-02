@@ -2,14 +2,14 @@ WITH required(table_name,policy_name,qual_pattern,check_pattern) AS (
  VALUES
  ('elitext_hr_leave_requests','hr_leave_read','payroll.prepare',NULL),
  ('elitext_payroll_runs','payroll_runs_update','payroll.approve_l1','payroll.approve_l1'),
- ('elitext_payroll_approvals','payroll_approvals_insert','payroll.approve_l1','payroll.approve_l1'),
+ ('elitext_payroll_approvals','payroll_approvals_insert',NULL,'payroll.approve_l1'),
  ('elitext_finance_expenses','finance_expenses_cancel_update','Approved','cancelled_by'),
  ('elitext_finance_expenses','finance_expenses_payment_update','finance.manage','paid_by'),
  ('elitext_finance_invoices','finance_invoices_update','finance.manage','updated_by'),
- ('elitext_finance_invoice_lines','finance_invoice_lines_insert','finance.manage','created_by'),
- ('elitext_finance_invoice_lines','finance_invoice_lines_delete','finance.manage','Draft'),
+ ('elitext_finance_invoice_lines','invoice_lines_insert','finance.manage','created_by'),
+ ('elitext_finance_invoice_lines','invoice_lines_delete','finance.manage','Draft'),
  ('elitext_accounting_journals','accounting_journals_read','accounting.view',NULL),
- ('elitext_accounting_bank_reconciliations','accounting_bank_reconciliations_read','accounting.view',NULL)
+ ('elitext_accounting_bank_reconciliations','bank_recon_read','accounting.view',NULL)
 )
 SELECT r.table_name,r.policy_name,
        p.cmd,
