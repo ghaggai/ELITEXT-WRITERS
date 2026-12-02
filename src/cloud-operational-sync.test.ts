@@ -10,7 +10,8 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain('type OperationalEntity="client"|"service"');
   expect(cloud).toContain('entityType==="client"?"elitext_clients":"elitext_services"');
   expect(cloud).not.toContain('rest/v1/elitext_payments');
-  expect(cloud).not.toContain('rest/v1/elitext_payroll');
+  const operationalSync=cloud.slice(cloud.indexOf('export async function syncOperationalRecords'),cloud.indexOf('export type SharedDesktopSyncResult'));
+  expect(operationalSync).not.toContain('rest/v1/elitext_payroll');
  });
  it("persists a pending cloud UUID before attempting the network create",()=>{
   const prepare=cloud.indexOf("async function prepareOperationalMap");
@@ -86,11 +87,45 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain('choice==="cloud"');
   expect(cloud).toContain('choice==="local"');
  });
+ it("provides a read-only live schema check for the deployed shared Supabase tables",()=>{
+  expect(cloud).toContain("export async function cloudLiveSchemaCheck()");
+  for(const table of ["elitext_organizations","elitext_memberships","elitext_clients","elitext_services","elitext_leads","elitext_orders","elitext_local_id_map","elitext_devices","elitext_order_events","elitext_member_permissions","elitext_order_workflows","elitext_order_workflow_events","elitext_finance_suppliers","elitext_finance_expenses","elitext_hr_employees","elitext_hr_leave_requests","elitext_payroll_compensation","elitext_payroll_tax_profiles","elitext_payroll_parameters","elitext_payroll_runs","elitext_payroll_slips","elitext_payroll_approvals","elitext_payroll_remittances","elitext_accounting_accounts","elitext_accounting_exchange_rates","elitext_accounting_journals","elitext_accounting_journal_lines","elitext_finance_invoices","elitext_finance_invoice_lines","elitext_finance_payments","elitext_finance_credit_notes","elitext_finance_credit_note_lines","elitext_finance_refunds","elitext_accounting_bank_reconciliations","elitext_accounting_bank_statement_lines"])expect(cloud).toContain(table);
+  expect(cloud).toContain("&limit=0");
+  expect(cloud).toContain('status:missing?"missing" as const');
+  expect(cloud).toContain('response.status===401||response.status===403');
+  expect(cloud).not.toContain("method:\"DELETE\"");
+ });
+ it("exposes live schema verification and an explicit desktop sync action in cloud settings",()=>{
+  expect(app).toContain("Cloud.cloudLiveSchemaCheck()");
+  expect(app).toContain("Check live schema");
+  expect(app).toContain("Run desktop sync now");
+  expect(app).toContain("no business records are changed");
+ });
  it("starts operational sync after cloud pairing and after local changes",()=>{
   expect(app).toContain("Cloud.syncOperationalRecords(250)");
   expect(app).toContain("function CloudSyncConflicts");
   expect(app).toContain("Keep local");
   expect(app).toContain("Use cloud");
   expect(app).toContain("syncCloudRecords()},700)");
+ });
+});
+
+describe("V14 shared desktop instruction synchronisation",()=>{
+ it("uses the existing synced order UUID mapping and RLS-protected instructions table",()=>{
+  expect(cloud).toContain("export async function syncSharedDesktopRecords");
+  expect(cloud).toContain('localCloudRecordMap("order",localOrderId)');
+  expect(cloud).toContain("elitext_order_instructions");
+  expect(cloud).toContain("updated_by:session.user.id");
+ });
+ it("uses optimistic instruction versions and preserves concurrent edits as conflicts",()=>{
+  expect(cloud).toContain('&version=eq."+base');
+  expect(cloud).toContain("Local and cloud instruction copies changed independently");
+  expect(cloud).toContain("The local version was preserved");
+  expect(cloud).toContain("sync_shared_record_map");
+ });
+ it("suppresses local outbox triggers while applying cloud-originated instructions",()=>{
+  expect(cloud).toContain("cloud_sync_apply");
+  expect(cloud).toContain("orderInstructionsDownloaded");
+  expect(cloud).toContain("pendingQueued");
  });
 });

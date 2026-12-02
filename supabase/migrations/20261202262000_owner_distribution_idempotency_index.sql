@@ -1,0 +1,3 @@
+drop index if exists public.ux_elitext_owner_distributions_local_source;
+create unique index ux_elitext_owner_distributions_local_source
+ on public.elitext_owner_distributions(organization_id,source_device_id,source_local_id);

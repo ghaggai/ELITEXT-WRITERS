@@ -1,7 +1,7 @@
 /* Pure Kenyan payroll engine. All money in KES cents. Rates are DATA (see DEFAULT_PARAMS / payroll_params table), never hard-coded in calculations. */
-export type Params={bands:[number|null,number][];relief:number;nssfRate:number;nssfLel:number;nssfUel:number;nssfBase:"gross"|"basic";shifRate:number;shifMin:number;ahlEmp:number;ahlEr:number;nita:number;insRate:number;insCap:number;on:{paye:boolean;nssf:boolean;shif:boolean;ahl:boolean;nita:boolean}};
-/** Rates in force from 1 Feb 2026 (researched Nov 2026 from secondary sources citing KRA, NSSF Year 4 notice and SHA). VERIFY with official notices before relying on them. */
-export const DEFAULT_PARAMS:Params={bands:[[2400000,10],[3233300,25],[50000000,30],[80000000,32.5],[null,35]],relief:240000,nssfRate:6,nssfLel:900000,nssfUel:10800000,nssfBase:"gross",shifRate:2.75,shifMin:30000,ahlEmp:1.5,ahlEr:1.5,nita:5000,insRate:15,insCap:500000,on:{paye:true,nssf:true,shif:true,ahl:true,nita:true}};
+export type Params={bands:[number|null,number][];relief:number;nssfRate:number;nssfLel:number;nssfUel:number;nssfBase:"gross"|"basic";shifRate:number;shifMin:number;ahlEmp:number;ahlEr:number;nita:number;insRate:number;insCap:number;prorationBasis:"calendar"|"working";deductUnpaidLeave:boolean;on:{paye:boolean;nssf:boolean;shif:boolean;ahl:boolean;nita:boolean}};
+/** Default statutory rates effective 1 Feb 2026: KRA PAYE bands and relief, NSSF Year 4 (LEL KES 9,000; UEL KES 108,000), SHIF 2.75% with KES 300 minimum, AHL 1.5% employee and employer, NITA KES 50. All parameters remain effective-dated and configurable; verify official notices before each payroll. */
+export const DEFAULT_PARAMS:Params={bands:[[2400000,10],[3233300,25],[50000000,30],[80000000,32.5],[null,35]],relief:240000,nssfRate:6,nssfLel:900000,nssfUel:10800000,nssfBase:"gross",shifRate:2.75,shifMin:30000,ahlEmp:1.5,ahlEr:1.5,nita:5000,insRate:15,insCap:500000,prorationBasis:"calendar",deductUnpaidLeave:true,on:{paye:true,nssf:true,shif:true,ahl:true,nita:true}};
 export const paramsToRows=(p:Params)=>Object.entries(p).map(([k,v])=>[k,JSON.stringify(v)] as [string,string]);
 export const rowsToParams=(rows:{key:string;value:string}[]):Params=>{const o:any={...DEFAULT_PARAMS};for(const r of rows)o[r.key]=JSON.parse(r.value);return o};
 export function validateParams(p:Params){
@@ -9,6 +9,8 @@ export function validateParams(p:Params){
  let prev=0;for(const [u,r] of p.bands){if(r<0||r>100)return "PAYE rates must be between 0 and 100.";if(u!==null){if(u<=prev)return "PAYE band limits must increase.";prev=u}}
  for(const k of ["nssfRate","shifRate","ahlEmp","ahlEr","insRate"] as const)if(!(p[k]>=0&&p[k]<=100))return `${k} must be between 0 and 100.`;
  if(!(p.nssfUel>p.nssfLel&&p.nssfLel>=0))return "NSSF upper earnings limit must be above the lower limit.";
+ if(!["calendar","working"].includes(p.prorationBasis))return "Proration basis must be calendar or working days.";
+ if(typeof p.deductUnpaidLeave!=="boolean")return "Unpaid leave deduction must be enabled or disabled.";
  for(const k of ["relief","shifMin","nita","insCap"] as const)if(!(p[k]>=0))return `${k} cannot be negative.`;
  return ""}
 export type Inp={basic:number;allowances:number;piece?:number;bonus:number;overtime:number;otherDed:number;insurance:number;resident:boolean;exempt:{paye?:string|null;nssf?:string|null;shif?:string|null;ahl?:string|null}};
@@ -37,7 +39,7 @@ const calDays=(a:string,b:string)=>a>b?0:Math.round((Date.parse(b)-Date.parse(a)
 const wd=(a:string,b:string,h?:Set<string>)=>{let n=0;for(let d=a;d<=b;d=dayAdd(d,1)){const w=new Date(d+"T00:00:00Z").getUTCDay();if(w!==0&&w!==6&&!(h&&h.has(d)))n++}return n};
 /** Pays a month in proportion to the days actually employed, splitting the month wherever salary changed.
  *  Calendar basis: days employed / days in the month. Working basis: Mon-Fri employed / Mon-Fri in the month (public holidays are paid days).
- *  Unpaid leave (working days, holidays excluded) then removes that share of the employed working days. */
+ *  Unpaid leave removes the same share of employed weekdays on desktop and web; V14 uses a shared Monday-Friday calendar. */
 export function prorate(i:ProrateIn):ProrateOut{
  const ps=`${i.period}-01`,pe=lastDay(i.period),from=i.start>ps?i.start:ps,to=i.end&&i.end<pe?i.end:pe;
  if(from>to)return {basic:0,allow:0,paid:0,den:0,partial:false,employedWorking:0,unpaidDays:0,note:"Not employed in this period.",none:true};
@@ -54,3 +56,19 @@ export function prorate(i:ProrateIn):ProrateOut{
  if(ud>0)notes.push(`${ud} unpaid leave day(s) deducted.`);
  if(!full)notes.push("Personal relief is applied in full for a part month; confirm this treatment with your accountant.");
  return {basic:Math.round(basic),allow:Math.round(allow),paid,den,partial,employedWorking:ew,unpaidDays:ud,note:notes.join(" "),none:false}}
+
+/** Counts weekdays in an inclusive range. The cloud payroll contract uses the same weekend-only calendar on every platform. */
+export function workingDaysBetween(from:string,to:string):number {
+ if(!from||!to||from>to)return 0;let count=0;
+ for(let d=new Date(from+"T00:00:00Z");d<=new Date(to+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+1)){const day=d.getUTCDay();if(day!==0&&day!==6)count++}
+ return count;
+}
+/** Counts distinct approved unpaid-leave weekdays overlapping the employed part of a payroll month. */
+export function approvedUnpaidLeaveDays(from:string,to:string,requests:{from_date:string;to_date:string;status?:string;leave_type?:string;is_paid?:boolean|number}[]):number {
+ if(from>to)return 0;const days=new Set<string>();
+ for(const request of requests){if(request.status&&request.status!=="Approved")continue;const unpaid=request.is_paid===false||request.is_paid===0||(request.is_paid===undefined&&request.leave_type==="Unpaid");if(!unpaid)continue;
+  const a=request.from_date>from?request.from_date:from,b=request.to_date<to?request.to_date:to;if(a>b)continue;
+  for(let d=new Date(a+"T00:00:00Z");d<=new Date(b+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+1)){const day=d.getUTCDay();if(day!==0&&day!==6)days.add(d.toISOString().slice(0,10))}
+ }
+ return days.size;
+}

@@ -11,7 +11,7 @@ const conflictUi=read("./App.tsx");
 describe("V3.11 browser sales workspace",()=>{
  it("loads the full safe lead and order fields from the organisation-scoped cloud tables",()=>{
   expect(cloud).toContain("estimated_value_cents,stage,owner_label,next_follow_up,notes,lost_reason,converted_client_id,version");
-  expect(cloud).toContain("client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,version");
+  expect(cloud).toContain("client_id,title,service_id,service_name_snapshot,pages,deadline,priority,status,pages_submitted,pages_approved,writer_notes,submitted_at,reviewed_at,reviewed_by,version");
   expect(schema).toContain("foreign key (organization_id, client_id)");
   expect(schema).toContain("foreign key (organization_id, service_id)");
  });
@@ -32,12 +32,13 @@ describe("V3.11 browser sales workspace",()=>{
   expect(workspace).not.toContain("writer_id");
   expect(workspace).not.toContain("rate_cents");
   expect(workspace).not.toContain("invoice_id");
-  expect(workspace).toContain("exclude writer assignment, internal instructions, writer rates, payroll and invoice values");
+  expect(workspace).toContain("Production assignments identify an organisation member and track workflow stages only");
+  expect(workspace).toContain("Internal instructions, writer compensation, payroll and invoice values remain excluded");
   expect(schema).not.toContain("writer_id");
   expect(schema).not.toContain("writer_rate");
  });
  it("connects the browser editor and desktop cloud conflict resolution",()=>{
-  expect(app).toContain("<SalesWorkspace session={session} section={active}/>");
+  expect(app).toContain('<SalesWorkspace key={active} session={session} section={active==="leads"?"leads":"orders"}/>');
   expect(desktop).toContain("syncSalesEntity");
   expect(desktop).toContain("resolveCloudSyncConflict");
   expect(conflictUi).toContain("CloudSyncConflicts");

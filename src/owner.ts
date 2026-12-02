@@ -3,7 +3,7 @@
 import {q,x,audit,me,allowed} from "./lib";
 import * as HR from "./hr";
 import * as OPS from "./ops";
-import {balanceOf,toMinor,closedThrough,rateFor} from "./acct";
+import {balanceOf,toMinor,closedThrough,rateFor,post} from "./acct";
 import {today} from "./calc";
 const must=(p:string)=>{if(!allowed(p))throw new Error(`Permission denied (${p}).`)};
 const validDate=(d:any)=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d));
@@ -44,6 +44,13 @@ export async function recordDistribution(f:any){
  const available=await balanceOf(account.code,ccy);if(available<net)throw new Error(`The ledger balance in ${account.name} is insufficient. Available: ${(available/100).toFixed(2)} ${ccy}.`);
  const ref=String(f.reference||"").trim();if(!ref)throw new Error("Enter the bank, M-Pesa or transfer reference.");
  const id=(await x("INSERT INTO owner_distributions(owner_user_id,date,gross_cents,wht_cents,net_cents,ccy,paid_from,reference,note,recorded_by) VALUES(?,?,?,?,?,?,?,?,?,?)",[u.id,f.date,gross,wht,net,ccy,account.code,ref,String(f.note||"").trim()||null,u.username])).lastInsertId;
+ try{
+  await post({date:f.date,memo:"Owner dividend · "+ref,ccy,source:"owner_distribution",source_id:String(id),lines:[
+   {a:"3210",dr:gross,ccy,memo:"Dividends distributed"},
+   {a:account.code,cr:net,ccy,memo:"Owner dividend paid from "+account.code},
+   ...(wht>0?[{a:"2280",cr:wht,ccy,memo:"Dividend withholding tax payable"}]:[])
+  ]});
+ }catch(error){await x("DELETE FROM owner_distributions WHERE id=?",[id]);throw error}
  await audit("record","owner dividend",id,`Gross ${(gross/100).toFixed(2)} ${ccy}; withholding ${(wht/100).toFixed(2)}; net paid ${(net/100).toFixed(2)} from ${account.code} · ${ref}`);
  return id as number;
 }

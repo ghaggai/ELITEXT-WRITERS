@@ -17,9 +17,9 @@ describe.skipIf(!DatabaseSync)("database upgrade safety",()=>{
  it("REPRODUCES THE REPORTED BUG: upgrade applied but not recorded (accounts 33 -> 34) now completes",async()=>{const {db,a}=mk();v21(db);
   db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");applyAll(db,3004);for(const v of [3001,3002,3003,3004])db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${v},'x')`);
   applyAll(db,3005);const accountsBefore=cnt(db,"accounts");expect(accountsBefore).toBe(34);
-  expect(await runMigrations(a,save)).toEqual([3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019]);expect(cnt(db,"accounts")).toBe(39);expect(cnt(db,"clients")).toBe(2);for(const t of ["editorial_reviews","editorial_workflows","editorial_stage_events","client_revision_requests","talent_profiles","talent_performance_plans","editorial_staff_profiles","client_interactions","client_acquisition_costs","client_followups","client_followup_sequences","client_followup_steps","client_followup_enrollments","assignment_direct_costs","proposal_items"])expect(cnt(db,t)).toBe(0)});
+  expect(await runMigrations(a,save)).toEqual([3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019,3020,3021,3022,3023,3024,3025,3026,3027,3028]);expect(cnt(db,"accounts")).toBe(39);expect(cnt(db,"clients")).toBe(2);for(const t of ["editorial_reviews","editorial_workflows","editorial_stage_events","client_revision_requests","talent_profiles","talent_performance_plans","editorial_staff_profiles","client_interactions","client_acquisition_costs","client_followups","client_followup_sequences","client_followup_steps","client_followup_enrollments","assignment_direct_costs","proposal_items"])expect(cnt(db,t)).toBe(0)});
  it("also completes when nothing past 3003 was recorded (the V3.3 retry state)",async()=>{const {db,a}=mk();v21(db);db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");applyAll(db,3004);for(const v of [3001,3002,3003])db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${v},'x')`);
-  expect(await runMigrations(a,save)).toEqual([3004,3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019])});
+  expect(await runMigrations(a,save)).toEqual([3004,3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019,3020,3021,3022,3023,3024,3025,3026,3027,3028])});
  it("a crash half-way through a migration is repaired on the next start",async()=>{const {db,a}=mk();v21(db);let n=0;const flaky:Db={...a,exec:async s=>{if(/CREATE TABLE IF NOT EXISTS employee_comp/.test(s)&&n++===0)throw new Error("disk full");return a.exec(s)}};
   await expect(runMigrations(flaky,save)).rejects.toThrow(/disk full/);expect(cnt(db,"clients")).toBe(2);expect((await runMigrations(a,save)).includes(3004)).toBe(true);expect(cnt(db,"schema_migrations")).toBe(MIGRATIONS.length)});
  it("the safety check still catches REAL data loss",async()=>{const {db,a}=mk();v21(db);const bad:Db={...a,exec:async s=>{await a.exec(s);if(/CREATE TABLE IF NOT EXISTS roles/.test(s))db.exec("DELETE FROM write_offs")}};
@@ -35,7 +35,7 @@ describe.skipIf(!DatabaseSync)("backup and restore",()=>{
   for(const t of TABLES.filter(t=>!["clients","client_billing_details","services","client_custom_rates","invoices","invoice_items","payments","receipts","write_offs","business_settings","invoice_sequences","audit_logs","application_preferences"].includes(t)))delete old[t];
   await restoreAll(a,old);expect(cnt(db,"accounts")).toBe(accounts);expect(cnt(db,"approval_rules")).toBeGreaterThan(0);expect(cnt(db,"payroll_params")).toBeGreaterThan(0);expect(cnt(db,"journal_entries")).toBe(0);expect(cnt(db,"clients")).toBe(2);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5)});
  it("a failing restore puts the existing data back",async()=>{const {db,a}=mk();v21(db);await runMigrations(a,save);const bad=await dumpAll(a);bad.payments=[{id:99,client_id:1,invoice_id:12345,amount:5,date:"2026-01-01"}];
-  await expect(restoreAll(a,bad)).rejects.toThrow(/existing data was put back/);expect(cnt(db,"clients")).toBe(2);expect(cnt(db,"invoices")).toBe(2);expect(cnt(db,"payments")).toBe(1);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5)});
+  await expect(restoreAll(a,bad)).rejects.toThrow(/existing data was left unchanged/);expect(cnt(db,"clients")).toBe(2);expect(cnt(db,"invoices")).toBe(2);expect(cnt(db,"payments")).toBe(1);expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_j%'").get().n).toBe(5)});
  it("rejects files that are not Elitext backups",async()=>{const {a}=mk();await expect(restoreAll(a,{app:"other"})).rejects.toThrow(/not an Elitext/);await expect(restoreAll(a,{app:"elitext",clients:[]})).rejects.toThrow(/incomplete/)});
 
  it("backs up and restores the owner identity and dividend history",async()=>{
@@ -60,4 +60,37 @@ describe.skipIf(!DatabaseSync)("backup and restore",()=>{
   expect(db.prepare("SELECT net_cents FROM owner_distributions WHERE reference='DIV-1'").get().net_cents).toBe(9000);
  });
 
+});
+describe.skipIf(!DatabaseSync)("V14 shared offline sync queue",()=>{
+ it("captures initial and subsequent order-instruction changes in the durable local outbox",async()=>{
+  const {db,a}=mk();await runMigrations(a,save);
+  db.prepare("INSERT INTO clients(name,email) VALUES(?,?)").run("Instruction client","instructions@example.com");
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,instructions) VALUES(?,?,?,?,?,?)").run("ORD-SYNC-1",1,"Test order",1,"2026-12-10","Initial brief");
+  expect(cnt(db,"sync_shared_outbox")).toBe(1);
+  db.prepare("UPDATE orders SET instructions=? WHERE id=1").run("Updated brief");
+  const rows=db.prepare("SELECT entity_type,local_key,parent_local_key,operation,payload_json FROM sync_shared_outbox ORDER BY id").all();
+  expect(rows).toHaveLength(2);expect(rows[0].entity_type).toBe("order_instruction");expect(rows[0].local_key).toBe("1");
+  expect(JSON.parse(rows[1].payload_json).instructions).toBe("Updated brief");
+ });
+
+ it("backfills existing local order briefs into the offline sync queue exactly once",async()=>{
+  const {db,a}=mk();v21(db);applyAll(db,3019);
+  db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");
+  for(const migration of MIGRATIONS.filter(m=>m.version<=3019))db.exec(`INSERT INTO schema_migrations(version,name) VALUES(${migration.version},'legacy')`);
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,instructions) VALUES(?,?,?,?,?,?)").run("ORD-LEGACY-SYNC",1,"Existing order",1,"2026-12-10","Existing desktop brief");
+  expect(await runMigrations(a,save)).toEqual([3020,3021,3022,3023,3024,3025,3026,3027,3028]);
+  expect(cnt(db,"sync_shared_outbox")).toBe(1);
+  expect(JSON.parse(db.prepare("SELECT payload_json FROM sync_shared_outbox").get().payload_json).instructions).toBe("Existing desktop brief");
+ });
+ it("restores shared sync state without generating duplicate upload events",async()=>{
+  const {db,a}=mk();await runMigrations(a,save);
+  db.prepare("INSERT INTO clients(name,email) VALUES(?,?)").run("Instruction client","restore-instructions@example.com");
+  db.prepare("INSERT INTO orders(number,client_id,title,pages,deadline,instructions) VALUES(?,?,?,?,?,?)").run("ORD-SYNC-2",1,"Test order",1,"2026-12-10","Brief");
+  const backup=await dumpAll(a),queued=cnt(db,"sync_shared_outbox");
+  expect(queued).toBe(1);
+  await restoreAll(a,backup);
+  expect(cnt(db,"sync_shared_outbox")).toBe(queued);
+  expect(cnt(db,"sync_shared_record_map")).toBe(0);
+  expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name IN('trg_shared_sync_orders_order_instruction','trg_shared_sync_orders_order_instruction_update')").get().n).toBe(2);
+ });
 });

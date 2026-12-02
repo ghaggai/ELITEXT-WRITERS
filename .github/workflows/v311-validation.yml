@@ -1,10 +1,11 @@
 name: V3.12 validation
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main, v3.12]
+    branches: [main, v3.12, v14.0-webapp]
   pull_request:
-    branches: [main, v3.12]
+    branches: [main, v3.12, v14.0-webapp]
 
 permissions:
   contents: read

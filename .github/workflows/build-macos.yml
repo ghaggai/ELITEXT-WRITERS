@@ -2,6 +2,16 @@ name: Build macOS DMG (Intel x86_64 only)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [v14.0-webapp]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build-macos.yml'
+  pull_request:
+    branches: [v14.0-webapp]
 
 permissions:
   contents: read
