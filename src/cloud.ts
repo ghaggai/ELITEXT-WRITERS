@@ -1630,27 +1630,57 @@ async function syncBankReconciliations(token:string,limit:number,result:SharedDe
    try{
     const payload=await localPayload(Number(row.id)),hash=await sharedDomainFingerprint(payload);
     if(!map){
-     const created=await api("/rest/v1/elitext_accounting_bank_reconciliations?select=id,version,status",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,account_id:payload.account_id,statement_date:payload.statement_date,opening_balance_cents:payload.opening_balance_cents,closing_balance_cents:payload.closing_balance_cents,currency:payload.currency,created_by:session!.user.id})},token) as any[];
-     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the bank reconciliation.");
-     const remoteId=String(created[0].id);
-     await saveSharedDomainMap("bank_reconciliation",key,remoteId,Number(created[0].version),hash);
-     const localLines=await q("SELECT * FROM statement_lines WHERE recon_id=? ORDER BY date,ref,id",[Number(row.id)]);
-     for(let i=0;i<localLines.length;i++){
-      const line=localLines[i],remoteValue=payload.lines[i];
-      const createdLine=await api("/rest/v1/elitext_accounting_bank_statement_lines?select=id,status",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,reconciliation_id:remoteId,statement_date:remoteValue.date,description:remoteValue.description||"Statement transaction",reference:remoteValue.reference,amount_cents:remoteValue.amount_cents,status:remoteValue.status==="Excluded"?"Excluded":"Unmatched",created_by:session!.user.id})},token) as any[];
-      if(!Array.isArray(createdLine)||createdLine.length!==1)throw new Error("The cloud did not confirm a bank statement line.");
-      await saveSharedDomainMap("bank_statement_line",String(line.id),String(createdLine[0].id),1,await sharedDomainFingerprint(remoteValue));
-      if(remoteValue.status==="Matched"){
-       if(!remoteValue.matched_journal_line_id)throw new Error("A matched bank statement line has no mapped posted journal line.");
-       await api("/rest/v1/rpc/elitext_match_bank_statement_line",{method:"POST",body:JSON.stringify({p_organization_id:org,p_reconciliation_id:remoteId,p_statement_line_id:createdLine[0].id,p_journal_line_id:remoteValue.matched_journal_line_id})},token);
+     const existingHeaders=await api("/rest/v1/elitext_accounting_bank_reconciliations?select=id,account_id,statement_date,opening_balance_cents,closing_balance_cents,currency,status,version&organization_id=eq."+encodeURIComponent(org)+"&account_id=eq."+encodeURIComponent(payload.account_id)+"&statement_date=eq."+encodeURIComponent(payload.statement_date),{method:"GET"},token) as any[];
+     if(!Array.isArray(existingHeaders)||existingHeaders.length>1)throw new Error("The cloud has an ambiguous bank reconciliation identity for this account and statement date.");
+     let header:any;
+     if(existingHeaders.length){
+      header=existingHeaders[0];
+      if(Number(header.opening_balance_cents)!==payload.opening_balance_cents||Number(header.closing_balance_cents)!==payload.closing_balance_cents||String(header.currency)!==payload.currency){
+       await sharedDomainConflict("bank_reconciliation",key,"A cloud reconciliation already exists for this bank account and date with different statement balances. Neither copy was overwritten.");result.conflicts++;continue;
       }
+     }else{
+      const created=await api("/rest/v1/elitext_accounting_bank_reconciliations?select=id,account_id,statement_date,opening_balance_cents,closing_balance_cents,currency,status,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,account_id:payload.account_id,statement_date:payload.statement_date,opening_balance_cents:payload.opening_balance_cents,closing_balance_cents:payload.closing_balance_cents,currency:payload.currency,created_by:session!.user.id})},token) as any[];
+      if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the bank reconciliation.");
+      header=created[0];
      }
-     if(row.status==="Done"){
+     const remoteId=String(header.id),localLines=await q("SELECT * FROM statement_lines WHERE recon_id=? ORDER BY date,ref,id",[Number(row.id)]);
+     const existingLines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,statement_date,description,reference,amount_cents,matched_journal_line_id,status&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remoteId),limit,token) as any[];
+     if(!Array.isArray(existingLines))throw new Error("The existing cloud statement lines are invalid.");
+     const unused=[...existingLines];
+     for(let i=0;i<localLines.length;i++){
+      const localLine=localLines[i],remoteValue=payload.lines[i],description=remoteValue.description||"Statement transaction";
+      const matchIndex=unused.findIndex((line:any)=>String(line.statement_date)===remoteValue.date&&String(line.description)===description&&String(line.reference||"")===String(remoteValue.reference||"")&&Number(line.amount_cents)===remoteValue.amount_cents);
+      let remoteLine:any;
+      if(matchIndex>=0)remoteLine=unused.splice(matchIndex,1)[0];
+      else{
+       if(header.status!=="Draft")throw new Error("The cloud reconciliation is already completed and is missing a local statement line.");
+       const createdLine=await api("/rest/v1/elitext_accounting_bank_statement_lines?select=id,status,statement_date,description,reference,amount_cents,matched_journal_line_id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,reconciliation_id:remoteId,statement_date:remoteValue.date,description,reference:remoteValue.reference,amount_cents:remoteValue.amount_cents,status:remoteValue.status==="Excluded"?"Excluded":"Unmatched",created_by:session!.user.id})},token) as any[];
+       if(!Array.isArray(createdLine)||createdLine.length!==1)throw new Error("The cloud did not confirm a bank statement line.");
+       remoteLine=createdLine[0];
+      }
+      if(remoteLine.status==="Matched"){
+       if(remoteValue.status!=="Matched"||String(remoteLine.matched_journal_line_id)!==String(remoteValue.matched_journal_line_id)){await sharedDomainConflict("bank_reconciliation",key,"A cloud statement line is already matched differently from the desktop. The match was not changed.");result.conflicts++;continue;}
+      }else if(remoteValue.status==="Matched"){
+       if(!remoteValue.matched_journal_line_id)throw new Error("A matched bank statement line has no mapped posted journal line.");
+       await api("/rest/v1/rpc/elitext_match_bank_statement_line",{method:"POST",body:JSON.stringify({p_organization_id:org,p_reconciliation_id:remoteId,p_statement_line_id:remoteLine.id,p_journal_line_id:remoteValue.matched_journal_line_id})},token);
+      }else if(remoteValue.status==="Excluded"&&remoteLine.status==="Unmatched"){
+       const excluded=await api("/rest/v1/elitext_accounting_bank_statement_lines?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteLine.id)+"&status=eq.Unmatched",{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:"Excluded"})},token);
+       void excluded;
+      }else if(remoteValue.status==="Unmatched"&&remoteLine.status==="Excluded"){
+       await sharedDomainConflict("bank_reconciliation",key,"The cloud statement line is excluded while the desktop still marks it unmatched. Manual review is required.");result.conflicts++;continue;
+      }
+      await saveSharedDomainMap("bank_statement_line",String(localLine.id),String(remoteLine.id),1,await sharedDomainFingerprint(remoteValue));
+     }
+     if(unused.length){await sharedDomainConflict("bank_reconciliation",key,"The cloud reconciliation contains statement lines that are absent from the desktop copy. Both statement histories were preserved.");result.conflicts++;continue;}
+     if(row.status==="Done"&&header.status==="Draft"){
       if(payload.lines.some((line:any)=>line.status!=="Matched")){await sharedDomainConflict("bank_reconciliation",key,"The local reconciliation is complete but contains ignored or unmatched lines; the cloud requires every line to be matched.");result.conflicts++;continue;}
       const completed=await api("/rest/v1/rpc/elitext_complete_bank_reconciliation",{method:"POST",body:JSON.stringify({p_organization_id:org,p_reconciliation_id:remoteId})},token) as any;
       if(!completed||completed.status!=="Completed")throw new Error("The server did not confirm reconciliation completion.");
-      await saveSharedDomainMap("bank_reconciliation",key,remoteId,Number(completed.version),hash);
+      header=completed;
      }
+     const confirmedLines=await apiPaged("/rest/v1/elitext_accounting_bank_statement_lines?select=id,status,matched_journal_line_id&organization_id=eq."+encodeURIComponent(org)+"&reconciliation_id=eq."+encodeURIComponent(remoteId),limit,token) as any[];
+     if(!Array.isArray(confirmedLines)||confirmedLines.length!==localLines.length)throw new Error("The complete cloud statement line set could not be confirmed.");
+     await saveSharedDomainMap("bank_reconciliation",key,remoteId,Number(header.version||1),hash);
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
      await sharedDomainConflict("bank_reconciliation",key,"Bank reconciliation records are controlled by matching and completion workflows. A changed local reconciliation requires manual review.");result.conflicts++;
     }
