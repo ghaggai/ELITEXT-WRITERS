@@ -1051,7 +1051,7 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
  for(const r of remoteRows){
   const maps=await q("SELECT local_key,base_remote_version,last_synced_fingerprint,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=?",[org,device,r.id]);
   if(maps.length)continue;
-  const duplicate=await q("SELECT * FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?)",[r.employee_number,r.full_name,r.start_date]);
+  const duplicate=await q("SELECT * FROM employees WHERE emp_no=? OR (full_name=? AND start_date=?) OR (email IS NOT NULL AND lower(email)=lower(?))",[r.employee_number,r.full_name,r.start_date,r.work_email||""]);
   const value={employee_number:String(r.employee_number),full_name:String(r.full_name),work_email:r.work_email||null,phone:r.phone||null,job_title:r.job_title||null,department:r.department||null,start_date:String(r.start_date),employment_type:String(r.employment_type),status:String(r.status),end_date:r.end_date||null,notes:r.notes||null};
   if(duplicate.length){
    const local=duplicate[0],localValue={employee_number:String(local.emp_no),full_name:String(local.full_name),work_email:local.email||null,phone:local.phone||null,job_title:local.job_title||null,department:local.department||null,start_date:String(local.start_date),employment_type:String(local.emp_type||"Permanent"),status:String(local.status||"Active"),end_date:local.end_date||null,notes:local.notes||null};
