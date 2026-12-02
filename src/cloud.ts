@@ -2955,6 +2955,80 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
 }
 
 
+/** Owner identities and historical distributions are migrated without re-attributing records. */
+async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!session||!membership)return;
+ const org=membership.organization_id,device=await cloudDeviceId();
+ const canManage=await cloudPermission("owner.manage",token),canView=await cloudPermission("owner.view",token)||canManage;
+ if(!canView)return;
+ const fp=(value:unknown)=>operationalFingerprint(value);
+ const fail=async(entity:string,key:string,error:unknown)=>{const message=String((error as Error)?.message||error).slice(0,500);result.errors.push({entity,localId:key,message});await sharedDomainFailure(entity,key,error)};
+ const remoteProfiles=await apiPaged("/rest/v1/elitext_owner_profiles?select=organization_id,user_id,employee_id,writer_id,updated_at&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
+ if(canManage){
+  const locals=await q("SELECT p.* FROM owner_profiles p WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='owner_profile' AND m.local_key=CAST(p.user_id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='owner_profile' AND o.local_key=CAST(p.user_id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY p.user_id LIMIT ?",[org,device,org,device,limit]);
+  for(const local of locals){
+   const key=String(local.user_id);
+   try{
+    if(!(await sharedDomainDue("owner_profile",key)))continue;
+    const user=await q("SELECT username FROM users WHERE id=?",[Number(local.user_id)]);
+    if(!user.length)throw new Error("Owner profile user is missing from the local user table.");
+    const cloudUser=await cloudUserForLocal(String(user[0].username));
+    const employee=await sharedDomainMap("employee",String(local.employee_id)),writer=await sharedDomainMap("writer",String(local.writer_id));
+    if(!cloudUser||!employee||!writer)throw new Error("Synchronise the owner, employee and writer identities before the owner profile.");
+    await api("/rest/v1/elitext_owner_profiles?on_conflict=organization_id,user_id",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({organization_id:org,user_id:cloudUser,employee_id:employee.cloud_id,writer_id:writer.cloud_id})},token);
+    const confirmed=await api("/rest/v1/elitext_owner_profiles?select=user_id,employee_id,writer_id&organization_id=eq."+encodeURIComponent(org)+"&user_id=eq."+encodeURIComponent(cloudUser),{method:"GET"},token) as any[];
+    if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].employee_id!==employee.cloud_id||confirmed[0].writer_id!==writer.cloud_id)throw new Error("Owner profile upload could not be confirmed.");
+    await saveSharedDomainMap("owner_profile",key,cloudUser,1,await fp({employee_id:employee.cloud_id,writer_id:writer.cloud_id}));
+    await ack("owner_profile",key);
+   }catch(error){await fail("owner_profile",key,error)}
+  }
+ }
+ for(const remote of remoteProfiles){
+  try{
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='owner_profile' AND cloud_id=?",[org,device,remote.user_id]);if(found.length)continue;
+   const user=await localUserForCloud(remote.user_id);
+   const employee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=? AND sync_state='synced'",[org,device,remote.employee_id]);
+   const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);
+   if(!user||!employee.length||!writer.length)continue;
+   await sharedApplyLocal(()=>xs("INSERT OR REPLACE INTO owner_profiles(user_id,employee_id,writer_id) VALUES(?,?,?)",[user.id,Number(employee[0].local_key),Number(writer[0].local_key)]));
+   await saveSharedDomainMap("owner_profile",String(user.id),String(remote.user_id),1,await fp({employee_id:remote.employee_id,writer_id:remote.writer_id}));
+  }catch(error){await fail("owner_profile",String(remote.user_id),error)}
+ }
+ if(canManage){
+  const locals=await q("SELECT d.* FROM owner_distributions d WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='owner_distribution' AND m.local_key=CAST(d.id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='owner_distribution' AND o.local_key=CAST(d.id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY d.id LIMIT ?",[org,device,org,device,limit]);
+  for(const local of locals){
+   const key=String(local.id);
+   try{
+    if(!(await sharedDomainDue("owner_distribution",key)))continue;
+    const owner=await q("SELECT username FROM users WHERE id=?",[Number(local.owner_user_id)]);
+    const ownerUser=owner.length?await cloudUserForLocal(String(owner[0].username)):null;
+    const recorder=await cloudUserForLocal(String(local.recorded_by||""));
+    if(!ownerUser||!recorder)throw new Error("Owner or original recorder has no matching active cloud account. Attribution was preserved.");
+    const id=await api("/rest/v1/rpc/elitext_import_owner_distribution",{method:"POST",body:JSON.stringify({p_organization_id:org,p_source_device_id:device,p_source_local_id:Number(local.id),p_owner_user_id:ownerUser,p_date:local.date,p_gross_cents:Number(local.gross_cents),p_wht_cents:Number(local.wht_cents),p_net_cents:Number(local.net_cents),p_currency:local.ccy,p_paid_from:local.paid_from,p_reference:local.reference,p_note:local.note,p_recorded_by:recorder})},token) as string;
+    if(!id)throw new Error("Owner distribution import could not be confirmed.");
+    await saveSharedDomainMap("owner_distribution",key,String(id),1,await fp({owner_user_id:ownerUser,date:local.date,gross_cents:Number(local.gross_cents),wht_cents:Number(local.wht_cents),net_cents:Number(local.net_cents),currency:local.ccy,paid_from:local.paid_from,reference:local.reference,note:local.note,recorded_by:recorder}));
+    await ack("owner_distribution",key);
+   }catch(error){await fail("owner_distribution",key,error)}
+  }
+ }
+ const remoteDistributions=await apiPaged("/rest/v1/elitext_owner_distributions?select=id,owner_user_id,distribution_date,gross_cents,wht_cents,net_cents,currency,paid_from,reference,note,recorded_by,journal_id,source_device_id,source_local_id,version&organization_id=eq."+encodeURIComponent(org)+"&order=distribution_date.asc,id.asc",limit,token) as any[];
+ for(const remote of remoteDistributions){
+  try{
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='owner_distribution' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+   if(remote.source_device_id===device&&remote.source_local_id){
+    const local=await q("SELECT id FROM owner_distributions WHERE id=?",[Number(remote.source_local_id)]);
+    if(local.length){await saveSharedDomainMap("owner_distribution",String(remote.source_local_id),String(remote.id),Number(remote.version),await fp({owner_user_id:remote.owner_user_id,date:remote.distribution_date,gross_cents:Number(remote.gross_cents),wht_cents:Number(remote.wht_cents),net_cents:Number(remote.net_cents),currency:remote.currency,paid_from:remote.paid_from,reference:remote.reference,note:remote.note,recorded_by:remote.recorded_by}));continue;}
+   }
+   const owner=await localUserForCloud(remote.owner_user_id),recorder=await localUserForCloud(remote.recorded_by);
+   const account=await q("SELECT code FROM accounts WHERE code=?",[remote.paid_from]);
+   if(!owner||!recorder||!account.length)continue;
+   const created=await sharedApplyLocal(()=>xs("INSERT INTO owner_distributions(owner_user_id,date,gross_cents,wht_cents,net_cents,ccy,paid_from,reference,note,recorded_by) VALUES(?,?,?,?,?,?,?,?,?,?)",[owner.id,remote.distribution_date,remote.gross_cents,remote.wht_cents,remote.net_cents,remote.currency,remote.paid_from,remote.reference,remote.note,recorder.username]));
+   const localId=String((created as any).lastInsertId);
+   await saveSharedDomainMap("owner_distribution",localId,String(remote.id),Number(remote.version),await fp({owner_user_id:remote.owner_user_id,date:remote.distribution_date,gross_cents:Number(remote.gross_cents),wht_cents:Number(remote.wht_cents),net_cents:Number(remote.net_cents),currency:remote.currency,paid_from:remote.paid_from,reference:remote.reference,note:remote.note,recorded_by:remote.recorded_by}));
+  }catch(error){await fail("owner_distribution",String(remote.id),error)}
+ }
+}
+
 /** Writer rates and earnings share the desktop's integer-cent KES model.
  * The adapter deliberately rejects unsupported currency or orphaned references. */
 async function syncWriterRatesAndEarnings(token:string,limit:number,result:SharedDesktopSyncResult){
