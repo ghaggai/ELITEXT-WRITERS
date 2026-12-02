@@ -86,6 +86,20 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain('choice==="cloud"');
   expect(cloud).toContain('choice==="local"');
  });
+ it("provides a read-only live schema check for the deployed shared Supabase tables",()=>{
+  expect(cloud).toContain("export async function cloudLiveSchemaCheck()");
+  for(const table of ["elitext_organizations","elitext_memberships","elitext_clients","elitext_services","elitext_leads","elitext_orders","elitext_local_id_map","elitext_devices","elitext_order_events","elitext_member_permissions","elitext_order_workflows","elitext_order_workflow_events"])expect(cloud).toContain(table);
+  expect(cloud).toContain("&limit=0");
+  expect(cloud).toContain('status:"missing"');
+  expect(cloud).toContain('status:"denied"');
+  expect(cloud).not.toContain("method:\"DELETE\"");
+ });
+ it("exposes live schema verification and an explicit desktop sync action in cloud settings",()=>{
+  expect(app).toContain("Cloud.cloudLiveSchemaCheck()");
+  expect(app).toContain("Check live schema");
+  expect(app).toContain("Run desktop sync now");
+  expect(app).toContain("No business records are changed");
+ });
  it("starts operational sync after cloud pairing and after local changes",()=>{
   expect(app).toContain("Cloud.syncOperationalRecords(250)");
   expect(app).toContain("function CloudSyncConflicts");
