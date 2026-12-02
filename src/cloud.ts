@@ -931,7 +931,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncBankReconciliations(token,limit,result);
  await syncPayrollParameters(token,limit,result);
  await syncPayrollRuns(token,limit,result);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry','payroll_run','payslip') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry','payroll_run','payslip','invoice','invoice_line','payment','credit_note','credit_note_line','refund') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device]);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
@@ -1133,7 +1133,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   if(!["USD","KES","GBP","EUR"].includes(currency))throw new Error("Unsupported invoice currency "+currency+".");
   let lines=await q("SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
   if(!lines.length)lines=[{service_name:row.instructions||"Invoice item",description:row.notes||"",qty:1,unit:"unit",rate:Number(row.subtotal),discount_pct:0}];
-  const remoteLines=lines.map((line:any)=>({description:(String(line.service_name||"Item")+(line.description?" — "+line.description:"")+" ["+String(line.unit||"unit")+"]").slice(0,500),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(row.tax_rate||0)}));
+  const remoteLines=lines.map((line:any)=>({description:(String(line.service_name||"Item")+(line.description?" — "+line.description:"")).slice(0,500),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(row.tax_rate||0)}));
   const subtotal=remoteLines.reduce((sum:number,line:any)=>sum+Math.round(line.quantity*line.unit_price_cents)-line.discount_cents,0);
   const tax=remoteLines.reduce((sum:number,line:any)=>sum+Math.round((Math.round(line.quantity*line.unit_price_cents)-line.discount_cents)*line.tax_rate/100),0);
   if(Math.abs(subtotal-Math.round(Number(row.subtotal)*100))>1||Math.abs(subtotal+tax-Math.round(Number(row.total)*100))>1)throw new Error("The local invoice totals do not reconcile to its line items. It was not uploaded.");
@@ -1222,9 +1222,18 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     const inv=await api("/rest/v1/elitext_finance_invoices?select=currency&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(invoice.cloud_id),{method:"GET"},token) as any[];
     if(!Array.isArray(inv)||inv.length!==1)throw new Error("The cloud invoice currency could not be verified.");
     const method=String(payment.method||"").toLowerCase().includes("wise")?"Wise":String(payment.method||"").toLowerCase().includes("mpesa")?"M-Pesa":String(payment.method||"").toLowerCase().includes("cash")?"Cash":String(payment.method||"").toLowerCase().includes("card")?"Card":String(payment.method||"").toLowerCase().includes("bank")?"Bank transfer":"Other";
-    const created=await api("/rest/v1/elitext_finance_payments?select=id&on_conflict=organization_id,reference",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,invoice_id:invoice.cloud_id,amount_cents:Math.round(Number(payment.amount)*100),currency:inv[0].currency,paid_at:payment.date,method,reference:String(payment.reference),notes:payment.notes||null,recorded_by:session!.user.id})},token) as any[];
-    if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the payment.");
-    await saveSharedDomainMap("payment",key,String(created[0].id),1,await sharedDomainFingerprint({invoice:invoice.cloud_id,amount_cents:Math.round(Number(payment.amount)*100),paid_at:payment.date,method,reference:String(payment.reference)}));
+    const value={invoice:invoice.cloud_id,amount_cents:Math.round(Number(payment.amount)*100),paid_at:payment.date,method,reference:String(payment.reference)};
+    const existing=await api("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,paid_at,method,reference&organization_id=eq."+encodeURIComponent(org)+"&reference=eq."+encodeURIComponent(String(payment.reference)),{method:"GET"},token) as any[];
+    if(!Array.isArray(existing))throw new Error("The cloud payment lookup is invalid.");
+    if(existing.length){
+     const r=existing[0],remoteValue={invoice:String(r.invoice_id),amount_cents:Number(r.amount_cents),paid_at:String(r.paid_at),method:String(r.method),reference:String(r.reference)};
+     await saveSharedDomainMap("payment",key,String(r.id),1,await sharedDomainFingerprint(remoteValue));
+     if(await sharedDomainFingerprint(remoteValue)!==await sharedDomainFingerprint(value)){await sharedDomainConflict("payment",key,"A payment with this reference already exists in the cloud with different details. The payment was not duplicated.");result.conflicts++;}
+    }else{
+     const created=await api("/rest/v1/elitext_finance_payments?select=id",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,invoice_id:invoice.cloud_id,amount_cents:value.amount_cents,currency:inv[0].currency,paid_at:payment.date,method,reference:String(payment.reference),notes:payment.notes||null,recorded_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the payment.");
+     await saveSharedDomainMap("payment",key,String(created[0].id),1,await sharedDomainFingerprint(value));
+    }
     const remoteInvoice=await api("/rest/v1/elitext_finance_invoices?select=version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(invoice.cloud_id),{method:"GET"},token) as any[];
     const invMap=await sharedDomainMap("invoice",String(payment.invoice_id));if(remoteInvoice?.[0]&&invMap)await saveSharedDomainMap("invoice",String(payment.invoice_id),invoice.cloud_id,Number(remoteInvoice[0].version),invMap.last_synced_fingerprint);
    }
