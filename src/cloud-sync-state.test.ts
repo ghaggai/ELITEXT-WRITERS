@@ -113,8 +113,8 @@ describe("V14 supplier and expense desktop adapters",()=>{
   expect(cloud.indexOf("syncFinanceSuppliersAndExpenses")).toBeGreaterThan(0);
  });
  it("preserves unsupported expense lifecycle states instead of downgrading them",()=>{
-  expect(cloud).toContain('["Paid","Cancelled"].includes(String(row.status))');
-  expect(cloud).toContain("This local expense state is not represented by the current cloud schema");
+  expect(cloud).toContain('const terminal=["Paid","Cancelled"].includes(String(row.status))');
+  expect(cloud).toContain("original payment or cancellation actor is not the currently authenticated cloud user");
   expect(cloud).toContain("sharedDomainConflict");
  });
  it("uses updated_at compare-and-swap for finance tables without a numeric version",()=>{
@@ -351,7 +351,7 @@ describe("V14 supplier metadata and expense payment/cancellation sync",()=>{
   expect(cloud).toContain("payment_reference:r.pay_ref");
   expect(cloud).toContain("cancelled_at:r.cancelled_at");
   expect(cloud).toContain("original payment or cancellation actor is not the currently authenticated cloud user");
-  expect(cloud).toContain("original expense approval or rejection was performed by a different user");
+  expect(cloud).toContain("final expense approval or rejection was performed by a different user");
   expect(cloud).toContain("paid_by:session!.user.id");
   expect(cloud).toContain("cancelled_by:session!.user.id");
  });
