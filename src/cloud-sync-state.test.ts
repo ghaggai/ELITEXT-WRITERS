@@ -360,7 +360,7 @@ describe("V14 supplier metadata and expense payment/cancellation sync",()=>{
 describe("V14 final queue acknowledgement and partial payroll payment sync",()=>{
  it("acknowledges effective-dated payroll parameters for payroll preparers and configuration admins",()=>{
   expect(cloud).toContain("canPayrollConfig=await cloudPermission(\"payroll.config\"");
-  expect(cloud).toContain('ack(["payroll_parameter"],true)');
+  expect(cloud).toContain("sync_shared_outbox.local_key LIKE m.local_key || ':%'");
  });
  it("pushes individual paid payslips even while the payroll run remains partially paid",()=>{
   expect(cloud).toContain('(run.status==="Paid"||hasPendingSlipEvent)&&canPay');
@@ -417,5 +417,15 @@ describe("V14 legacy invoice fallback line safety",()=>{
   expect(cloud).toContain("if(localLineIds.length===0&&remoteLines.length===1)");
   expect(cloud).toContain("The cloud invoice line count does not match the desktop invoice");
   expect(cloud).toContain("saveInvoiceLineMaps(Number(row.id)");
+ });
+});
+
+describe("V14 bank and effective-dated payroll queue acknowledgement",()=>{
+ it("acknowledges bank statement and reconciliation events only after accounting mappings are synced",()=>{
+  expect(cloud).toContain('ack(["account","exchange_rate","bank_reconciliation","bank_statement_line"],canAccounting)');
+ });
+ it("matches per-key payroll parameter events to their effective-date mapping",()=>{
+  expect(cloud).toContain("sync_shared_outbox.local_key LIKE m.local_key || ':%'");
+  expect(cloud).toContain("entity_type='payroll_parameter'");
  });
 });
