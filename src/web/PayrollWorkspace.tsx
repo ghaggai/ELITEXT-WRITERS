@@ -3,7 +3,7 @@ import {compute,lastDay,prorate,validateParams,approvedUnpaidLeaveDays,DEFAULT_P
 import {webPayrollRows,webSeedPayrollParameters,webSavePayrollProfile,webSavePayrollCompensation,webSavePayrollParameters,webCreatePayrollRun,webReviewPayrollRun,webApprovePayrollRun,webMarkPayrollSlipPaid,webRecordPayrollRemittance,webPostPayrollLedger,webMyPermissions,webAdminRows,type WebSession} from "./cloud";
 
 type Tab="runs"|"employees"|"settings";
-const today=()=>{const d=new Date();return d.toISOString().slice(0,10)};
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const periodNow=()=>today().slice(0,7);
 const kes=(n:any)=>new Intl.NumberFormat("en-KE",{style:"currency",currency:"KES"}).format((Number(n)||0)/100);
 const cents=(v:string)=>{const n=Number(v);if(!Number.isFinite(n)||n<0)throw new Error("Enter a valid non-negative amount.");const c=Math.round(n*100);if(!Number.isSafeInteger(c))throw new Error("Amount is too large.");return c};
