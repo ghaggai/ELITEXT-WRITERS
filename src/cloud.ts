@@ -2055,6 +2055,10 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
    const key=String(r.effective_from),localRows=await q("SELECT key,value FROM payroll_params WHERE effective_from=?",[key]),remoteValue={effective_from:key,parameters:r.parameters},remoteHash=await sharedDomainFingerprint(remoteValue);
    if(found.length){
     const map=await sharedDomainMap("payroll_parameter",key);if(!map||map.sync_state==="conflict")continue;
+    if(!localRows.length){
+     await sharedApplyLocal(async()=>{for(const [k,v] of Object.entries(r.parameters||{}))await xs("INSERT INTO payroll_params(effective_from,key,value) VALUES(?,?,?)",[key,k,JSON.stringify(v)]);});
+     await saveSharedDomainMap("payroll_parameter",key,String(r.id),Number(r.version),remoteHash);continue;
+    }
     const local=await toParameters(key),localHash=await sharedDomainFingerprint({effective_from:key,parameters:local});
     if(remoteHash===map.last_synced_fingerprint&&localHash===map.last_synced_fingerprint)continue;
     if(remoteHash===localHash){await saveSharedDomainMap("payroll_parameter",key,String(r.id),Number(r.version),remoteHash);continue;}
