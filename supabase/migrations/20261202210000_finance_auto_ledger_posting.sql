@@ -59,7 +59,7 @@ begin
  select closed_through into v_closed from public.elitext_accounting_periods where organization_id=p_organization_id;
  if v_closed is not null and p_journal_date<=v_closed then raise exception 'Books are closed through %',v_closed;end if;
  for v_line in select value from jsonb_array_elements(p_lines) loop
-  select * into v_account from public.elitext_accounting_accounts where organization_id=p_organization_id and code=v_line->>'account_code' and active for share;
+  select * into v_account from public.elitext_accounting_accounts where organization_id=p_organization_id and code=v_line->>'account_code' and active;
   if not found then raise exception 'Unknown or inactive account %',v_line->>'account_code';end if;
   v_ccy:=coalesce(v_line->>'currency',v_account.currency,p_currency);
   if v_ccy not in ('KES','USD') then raise exception 'Only KES and USD journal lines are currently supported';end if;
