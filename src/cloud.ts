@@ -985,10 +985,10 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   await ack(["leave_request"],canHr||canSelfLeave);
   await ack(["employee_compensation"],canPayroll);
   await ack(["supplier","expense","invoice","invoice_line","payment","credit_note","credit_note_line","refund"],canFinance);
-  await ack(["account","exchange_rate"],canAccounting);
+  await ack(["account","exchange_rate","bank_reconciliation","bank_statement_line"],canAccounting);
   await ack(["journal_entry"],canPost);
   if(canPost)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device,org,device]);
-  if(canPayroll||canPayrollConfig)await ack(["payroll_parameter"],true);
+  if(canPayroll||canPayrollConfig)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND last_error IS NULL AND next_attempt_at IS NULL AND entity_type='payroll_parameter' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='payroll_parameter' AND sync_shared_outbox.local_key LIKE m.local_key || ':%' AND m.sync_state='synced')",[org,device,org,device]);
   if(canPayroll)await ack(["payroll_run","payslip","employee_payroll_profile"],true);
  }
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type<>'order_instruction'",[org,device]))[0]?.n||0);
