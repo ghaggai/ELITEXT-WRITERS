@@ -152,7 +152,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   const cloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
   const app=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
   expect(team).toContain("webSetMemberPermission");
-  expect(team).toContain('"orders.assign"');
+  expect(team).toContain("const options=PERMS.map");
   expect(team).toContain("webSetMemberPermission");
   expect(app).toContain("<TeamAccess session={session}/>");
   expect(sales).toContain("webAssignOrder");
