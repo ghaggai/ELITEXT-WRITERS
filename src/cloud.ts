@@ -2380,7 +2380,7 @@ async function syncFinanceSuppliersAndExpenses(token:string,limit:number,result:
  }
  }
  if(canViewSuppliers){
-const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
+const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=id,supplier_code,name,contact_name,email,phone,kra_pin,currency,payment_terms_days,notes,active,version,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,limit,token) as any[];
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
  for(const r of remoteSuppliers){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.id]);
