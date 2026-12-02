@@ -38,7 +38,7 @@ The desktop runs this adapter during its normal cloud sync cycle, when the user 
 
 The new mapping and queue tables are included in JSON backups. Restore suspends shared sync triggers while replacing domain rows, then restores the saved queue and mappings. This prevents a restore from manufacturing duplicate upload events.
 
-## Remaining adapter work
+## Delivered HR sync tranche\n\nThe current V14 branch now includes bidirectional employee master-data sync, leave-request sync, append-only compensation-history sync, and a separate restricted employee payroll-profile adapter. Employee identifiers, bank details, statutory exemptions and payroll deductions are excluded from the general employee payload. Payroll profiles and compensation use the `payroll.prepare` permission; employee and leave records use `hr.manage`. Updates compare local fingerprints and remote versions, and conflicting edits are retained for review.\n\nThis tranche is implemented in the desktop sync cycle, but still requires live two-device role testing. The current conflict UI is still limited to order instructions, so non-instruction conflicts are surfaced as sync errors and must not be considered fully resolved.\n\n## Remaining adapter work
 
 The SQLite triggers intentionally capture changes for the other listed domains, but those event types are not yet uploaded or downloaded by the shared-record network adapter. The manual sync screen reports them as **Other queued** rather than pretending they have synchronised.
 
