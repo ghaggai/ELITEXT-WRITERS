@@ -68,6 +68,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(desktopApp).toContain("workflow||{notCreated:true}");
   expect(desktopApp).toContain("data.notCreated?0:data.version");
   expect(desktopApp).toContain("permissions.includes(\"orders.view_all\")");
+  expect(desktopApp).toContain("data.assigned_to===ownCloudUser");
   expect(desktopApp).toContain("!data.notCreated");
  });
  it("integrates desktop order detail with the shared cloud staff workflow without replacing local writer assignment",()=>{
