@@ -10,6 +10,7 @@ const orderActivity=read("supabase/migrations/20261202244000_order_activity_from
 const ownerMigration=read("supabase/migrations/20261202260000_owner_distributions_shared.sql");
 const ownerImport=read("supabase/migrations/20261202263000_import_existing_owner_distributions.sql");
 const ownerHardening=read("supabase/migrations/20261202278000_owner_rpc_search_path_hardening.sql");
+const ownerAccountFix=read("supabase/migrations/20261202279000_restore_writer_withholding_account_name.sql");
 const ownerWorkspace=read("src/web/OwnerPayWorkspace.tsx");
 const myHrWorkspace=read("src/web/MyHRWorkspace.tsx");
 const localMigrations=read("src/v311-migrations.ts");
@@ -47,6 +48,7 @@ describe("V14 shared production schema",()=>{
   expect(ownerMigration).toContain("Owner drawings");
   expect(ownerImport).toContain("source_local_id");
   expect(ownerHardening).toContain("pg_catalog, public, pg_temp");
+  expect(ownerAccountFix).toContain("name='Withholding tax payable'");
   expect(ownerWorkspace).toContain("Record owner distribution");
   expect(ownerWorkspace).toContain("automatic ledger posting");
   expect(ownerWorkspace).toContain("webRecordOwnerDistribution");
