@@ -148,7 +148,7 @@ describe("V14 immutable accounting journal sync",()=>{
   expect(cloud).toContain("syncAccountingJournals");
   expect(cloud).toContain("/rpc/elitext_post_accounting_journal");
   expect(cloud).toContain("p_lines:payload.lines");
-  expect(cloud).toContain("status==='posted'");
+  expect(cloud).toContain('status!=="posted"');
  });
  it("does not patch posted journals and retains local/cloud differences as conflicts",()=>{
   const start=cloud.indexOf("async function syncAccountingJournals");
