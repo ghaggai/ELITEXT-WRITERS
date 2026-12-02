@@ -2702,6 +2702,8 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
  };
  const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
+ const linkJournal=async(localId:number,cloudDistributionId:string)=>{const journals=await q("SELECT id FROM journal_entries WHERE source='owner_distribution' AND source_id=? AND status='posted' ORDER BY id DESC LIMIT 1",[String(localId)]);if(!journals.length)return;const journalMap=await sharedDomainMap("journal_entry",String(journals[0].id));if(journalMap?.cloud_id)await api("/rest/v1/rpc/elitext_link_owner_distribution_journal",{method:"POST",body:JSON.stringify({p_organization_id:org,p_distribution_id:cloudDistributionId,p_journal_id:journalMap.cloud_id})},token);};
+
  const fingerprint=(v:any)=>sharedDomainFingerprint(v);
  const canAssignOrders=await cloudPermission("orders.assign",token),canUpdateStages=await cloudPermission("orders.update_stage",token),canReviewOrders=await cloudPermission("orders.review",token)||canUpdateStages;
  if(canAssignOrders||canUpdateStages||canReviewOrders||allowed("orders.view")||allowed("portal.writer")){
@@ -3013,13 +3015,15 @@ async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSy
     if(!id)throw new Error("Owner distribution import could not be confirmed.");
     await saveSharedDomainMap("owner_distribution",key,String(id),1,await fp({owner_user_id:ownerUser,date:local.date,gross_cents:Number(local.gross_cents),wht_cents:Number(local.wht_cents),net_cents:Number(local.net_cents),currency:local.ccy,paid_from:local.paid_from,reference:local.reference,note:local.note,recorded_by:recorder}));
     await ack("owner_distribution",key);
+    await linkJournal(Number(local.id),String(id));
    }catch(error){await fail("owner_distribution",key,error)}
   }
  }
  const remoteDistributions=await apiPaged("/rest/v1/elitext_owner_distributions?select=id,owner_user_id,distribution_date,gross_cents,wht_cents,net_cents,currency,paid_from,reference,note,recorded_by,journal_id,source_device_id,source_local_id,version&organization_id=eq."+encodeURIComponent(org)+"&order=distribution_date.asc,id.asc",limit,token) as any[];
  for(const remote of remoteDistributions){
   try{
-   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='owner_distribution' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='owner_distribution' AND cloud_id=?",[org,device,remote.id]);
+  if(found.length){if(remote.source_device_id===device&&remote.source_local_id&&!remote.journal_id)await linkJournal(Number(remote.source_local_id),String(remote.id));continue;}
    if(remote.source_device_id===device&&remote.source_local_id){
     const local=await q("SELECT id FROM owner_distributions WHERE id=?",[Number(remote.source_local_id)]);
     if(local.length){await saveSharedDomainMap("owner_distribution",String(remote.source_local_id),String(remote.id),Number(remote.version),await fp({owner_user_id:remote.owner_user_id,date:remote.distribution_date,gross_cents:Number(remote.gross_cents),wht_cents:Number(remote.wht_cents),net_cents:Number(remote.net_cents),currency:remote.currency,paid_from:remote.paid_from,reference:remote.reference,note:remote.note,recorded_by:remote.recorded_by}));continue;}
