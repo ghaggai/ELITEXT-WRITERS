@@ -17,7 +17,8 @@ describe("V14 browser finance and people operations",()=>{
  it("routes finance and HR through permission-aware browser sections",()=>{
   expect(app).toContain('area="finance"');
   expect(app).toContain('area="people"');
-  expect(navigation).toContain('"finance.view"');
+  expect(navigation).toContain('"invoices.view"');
+  expect(navigation).toContain('"payments.view"');
   expect(navigation).toContain('"hr.view"');
  });
  it("uses allow-listed organisation-scoped cloud tables and server-side row policies",()=>{
@@ -45,7 +46,7 @@ describe("V14 browser finance and people operations",()=>{
   expect(workspace).toContain('decideLeave(row,"Approved")');
  });
  it("exposes finance and HR capabilities only through explicit staff permission grants",()=>{
-  for(const permission of ['"finance.view"','"finance.manage"','"hr.view"','"hr.manage"'])expect(team).toContain(permission);
+  for(const permission of ['"invoices.view"','"payments.view"','"expenses.view"','"hr.view"','"hr.edit"'])expect(team).toContain(permission);
   expect(cloud).toContain("elitext_member_profiles");
   expect(sales).toContain("m.display_name");
  });
