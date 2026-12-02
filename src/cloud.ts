@@ -1692,16 +1692,16 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
  if(canPrepare||canApprove||canApproveL1||canPay){
   const localRuns=await q("SELECT * FROM payroll_runs ORDER BY period LIMIT ?",[limit]);
   for(const run of localRuns){
-   const key=String(run.id);if(!await sharedDomainDue("payroll_run",key))continue;
+   const key=String(run.id),runDue=await sharedDomainDue("payroll_run",key);
    const map=await sharedDomainMap("payroll_run",key);
    if(!map&&!canPrepare)continue;
    if(map?.sync_state==="conflict")continue;
    let cloudRunId=map?.cloud_id||"";
-   const pendingRunEvents=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND local_key=? AND status='pending' LIMIT 1",[org,device,key]);
+   const pendingRunEvents=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,key]);
    const localSlipIds=await q("SELECT id FROM payslips WHERE run_id=?",[Number(run.id)]);let hasPendingSlipEvent=false;
-   for(const slip of localSlipIds){if(await sharedDomainDue("payslip",String(slip.id))){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlipEvent=true;break;}}}
-   if(map&&!pendingRunEvents.length&&!hasPendingSlipEvent)continue;
-   const canPushRunStatus=!map||pendingRunEvents.length>0;
+   for(const slip of localSlipIds){if(await sharedDomainDue("payslip",String(slip.id))){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlipEvent=true;break;}}}
+   if(!runDue&&!hasPendingSlipEvent)continue;
+   const canPushRunStatus=runDue&&(!map||pendingRunEvents.length>0);
    try{
     let params=await sharedDomainMap("payroll_parameter",String(run.params_from)),parameterCloudId=params?.cloud_id||"";
     if(!parameterCloudId&&map){
