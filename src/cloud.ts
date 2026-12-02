@@ -2867,7 +2867,7 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
     if(!writer||!order||writer.sync_state!=="synced"||order.sync_state!=="synced")throw new Error("Synchronise the writer and order before synchronising this earning.");
     const value={writer_id:writer.cloud_id,order_id:order.cloud_id,pages:Number(local.pages),rate_cents:Number(local.rate_cents),gross_cents:Number(local.gross_cents),bonus_cents:Number(local.bonus_cents||0),currency:"KES",required_levels:Number(local.required_levels||1)};
     if(!Number.isFinite(value.pages)||value.pages<=0||!Number.isSafeInteger(value.rate_cents)||value.rate_cents<0)throw new Error("Local earning values are invalid.");
-    let map=await sharedDomainMap("writer_earning",key),remote=map?remoteRows.find((r:any)=>r.id===map!.cloud_id):null;
+    let map=await sharedDomainMap("writer_earning",key),remote=map?remoteRows.find((r:any)=>r.id===map!.cloud_id):null,localTransitionApplied=false;
     if(!map){
      if(!canEarningManage)continue;
      if(local.status!=="Pending approval")throw new Error("A pre-approved local earning needs its approval history migrated before first upload.");
@@ -2888,15 +2888,17 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
       current=await api("/rest/v1/rpc/elitext_decide_writer_earning",{method:"POST",body:JSON.stringify({p_organization_id:org,p_earning_id:remote.id,p_decision:step.decision==="Rejected"?"Rejected":"Approved",p_note:step.note||"",p_expected_version:Number(current.version)})},token) as any;
      }
      remote=current;
+     localTransitionApplied=remote.status===local.status&&Number(remote.current_level)>=Number(local.current_level||0);
     }
     if(local.status==="Paid"&&canEarningPay&&remote.status==="Approved"){
      const rows=await api("/rest/v1/elitext_writer_earnings?id=eq."+encodeURIComponent(remote.id)+"&organization_id=eq."+encodeURIComponent(org)+"&version=eq."+remote.version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Paid",paid_at:local.paid_at||new Date().toISOString(),pay_ref:local.pay_ref||null,updated_by:session.user.id})},token) as any[];
      if(!Array.isArray(rows)||rows.length!==1)throw new Error("Writer payment update could not be confirmed.");
-     remote=rows[0];
+     remote=rows[0];localTransitionApplied=true;
     }
     const localValue={...value,status:local.status,current_level:Number(local.current_level||0),pay_ref:local.pay_ref||null};
     const localHash=await fp(localValue);
     const remoteValue={writer_id:remote.writer_id,order_id:remote.order_id,pages:Number(remote.pages),rate_cents:Number(remote.rate_cents),gross_cents:Number(remote.gross_cents),bonus_cents:Number(remote.bonus_cents||0),currency:remote.currency,required_levels:Number(remote.required_levels),status:remote.status,current_level:Number(remote.current_level),pay_ref:remote.pay_ref||null};
+    if(localTransitionApplied){await saveSharedDomainMap("writer_earning",key,String(remote.id),Number(remote.version),await fp(remoteValue));await ack("writer_earning",key);continue;}
     if(Number(remote.version)!==Number(map.base_remote_version)&&localHash!==map.last_synced_fingerprint){
      await sharedDomainConflict("writer_earning",key,"Writer earning changed on desktop and cloud. Neither copy was overwritten.");continue;
     }
