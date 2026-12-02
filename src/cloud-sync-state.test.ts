@@ -530,3 +530,14 @@ describe("V14 local permission boundaries for shared desktop sync",()=>{
   expect(cloud).toContain('canPayExpenses=canManage&&allowed("expenses.pay")');
  });
 });
+
+describe("V14 finance read isolation during desktop sync",()=>{
+ it("does not download invoices to a user with only payment access or vice versa",()=>{
+  expect(cloud).toContain('canViewInvoices=(canManage&&(allowed("invoices.view")||allowed("invoices.edit")))');
+  expect(cloud).toContain('canViewPayments=(canManage&&(allowed("payments.view")||allowed("payments.edit")))');
+ });
+ it("separates supplier and expense downloads by their local module permissions",()=>{
+  expect(cloud).toContain('canViewSuppliers=(canManage&&allowed("suppliers.edit"))');
+  expect(cloud).toContain('canViewExpenses=(canManage&&(allowed("expenses.view")');
+ });
+});
