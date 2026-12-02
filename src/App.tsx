@@ -257,7 +257,7 @@ function Dashboard(){const [r,setR]=useState("30");const [cf,setCf]=useState(add
  <div className="card"><h2>Outstanding client balances</h2><Rank d={Object.entries(bal).map(([label,value])=>({label,value:value as number}))}/></div><div className="card"><h2>Top clients by revenue</h2><Rank d={top}/></div></div></>}
 
 /* ---------- reports ---------- */
-const P=(f:string)=>`SELECT ${f} AS Period,ROUND(SUM(amount),2) AS "Collected (USD)",COUNT(*) AS Payments,ROUND(AVG(amount),2) AS "Average (USD)" FROM (SELECT amount,date FROM payments UNION ALL SELECT -amount,date FROM refunds) cash WHERE date BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`;
+const P=(f:string)=>`SELECT ${f} AS Period,ROUND(SUM(amount),2) AS "Collected (USD)",SUM(CASE WHEN amount>0 THEN 1 ELSE 0 END) AS Payments,ROUND(AVG(CASE WHEN amount>0 THEN amount END),2) AS "Average (USD)" FROM (SELECT amount,date FROM payments UNION ALL SELECT -amount,date FROM refunds) cash WHERE date BETWEEN ? AND ? GROUP BY 1 ORDER BY 1`;
 const ST="SELECT i.*,COALESCE((SELECT SUM(p.amount-COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id),0)) FROM payments p WHERE p.invoice_id=i.id),0) paid,COALESCE((SELECT SUM(n.total) FROM credit_notes n WHERE n.invoice_id=i.id AND n.status='issued'),0) credited,COALESCE((SELECT SUM(amount) FROM write_offs WHERE invoice_id=i.id AND reversed_at IS NULL),0) wo FROM invoices i";
 const REP:Record<string,(a:string,b:string)=>[string,any[]]>={
  "Cash collected by day":(a,b)=>[P("date"),[a,b]],"Cash collected by week":(a,b)=>[P("strftime('%Y-W%W',date)"),[a,b]],"Cash collected by month":(a,b)=>[P("strftime('%Y-%m',date)"),[a,b]],
