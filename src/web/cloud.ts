@@ -512,7 +512,7 @@ export async function webCompleteBankReconciliation(session:WebSession,reconcili
 // desktop SQLite adapters use the same UUIDs through their local ID maps.
 export async function webProductionRows(session:WebSession){
  const token=await webToken(session),org="&organization_id=eq."+encodeURIComponent(session.organizationId);
- const [writers,rates,earnings,tasks,comments,orders,workflows,services,members]=await Promise.all([
+ const [writers,rates,earnings,tasks,comments,orders,workflows,activities,services,members]=await Promise.all([
   allRows("/rest/v1/elitext_writers?select=id,user_id,full_name,email,phone,classification,status,notes,version,updated_at&deleted_at=is.null"+org+"&order=full_name.asc",token),
   allRows("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version,updated_at"+org+"&order=effective_from.desc",token),
   allRows("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at"+org+"&order=created_at.desc",token),
@@ -520,10 +520,11 @@ export async function webProductionRows(session:WebSession){
   allRows("/rest/v1/elitext_task_comments?select=id,task_id,by_user,text,created_at"+org+"&order=created_at.asc",token),
   webRows(session,"elitext_orders"),
   webOrderWorkflows(session),
+  allRows("/rest/v1/elitext_order_activity?select=id,order_id,event_type,detail,actor_id,occurred_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=occurred_at.desc",token),
   webRows(session,"elitext_services"),
   webTeamMembers(session)
  ]);
- return {writers,rates,earnings,tasks,comments,orders,workflows,services,members};
+ return {writers,rates,earnings,tasks,comments,orders,workflows,activities,services,members};
 }
 export async function webCreateWriter(session:WebSession,input:{user_id:string|null;full_name:string;email:string|null;phone:string|null;classification:string;status:string;notes:string|null}){
  const token=await webToken(session);
