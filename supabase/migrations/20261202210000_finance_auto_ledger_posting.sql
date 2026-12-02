@@ -44,7 +44,7 @@ declare v_id uuid;v_line jsonb;v_account public.elitext_accounting_accounts;
  v_source text:=coalesce(nullif(trim(p_source),''),'manual');
 begin
  if v_source in ('invoice','payment','credit_note','refund','expense','expense_payment','expense_reversal') then
-  if not public.elitext_has_permission(p_organization_id,'finance.manage') then raise exception 'Permission denied: finance.manage' using errcode='42501';end if;
+  if not (public.elitext_has_permission(p_organization_id,'finance.manage') or public.elitext_has_permission(p_organization_id,'accounting.post')) then raise exception 'Permission denied: finance.manage or accounting.post' using errcode='42501';end if;
  elsif not public.elitext_has_permission(p_organization_id,'accounting.post') then
   raise exception 'Permission denied: accounting.post' using errcode='42501';
  end if;
