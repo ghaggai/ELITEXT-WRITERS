@@ -61,6 +61,6 @@ describe("V14 browser finance and people operations",()=>{
   expect(instructionGuard).toContain("char_length(instructions)<=12000");
  });
  it("does not let assigned staff fetch the admin-only order lifecycle event feed",()=>{
-  expect(sales).toContain('canManage?webOrderEvents(session,row.id):Promise.resolve([])');
+  expect(sales).toContain('canViewHistory?webOrderEvents(session,row.id):Promise.resolve([])');
  });
 });
