@@ -166,6 +166,7 @@ export async function cloudLiveSchemaCheck():Promise<CloudSchemaCheck[]>{
   {name:"Services",path:"/rest/v1/elitext_services?select=id,version,updated_at&limit=0"},
   {name:"Leads",path:"/rest/v1/elitext_leads?select=id,version,updated_at&limit=0"},
   {name:"Orders",path:"/rest/v1/elitext_orders?select=id,version,updated_at&limit=0"},
+  {name:"Shared order instructions",path:"/rest/v1/elitext_order_instructions?select=organization_id,order_id,instructions,version&limit=0"},
   {name:"Cross-device ID mappings",path:"/rest/v1/elitext_local_id_map?select=organization_id,device_id,entity_type,local_id,cloud_id&limit=0"},
   {name:"Shared device registry (migration 008)",path:"/rest/v1/elitext_devices?select=organization_id,device_id,user_id,platform,last_seen_at&limit=0"},
   {name:"Order lifecycle audit (migration 009)",path:"/rest/v1/elitext_order_events?select=id,organization_id,order_id,event_type,occurred_at&limit=0"},
