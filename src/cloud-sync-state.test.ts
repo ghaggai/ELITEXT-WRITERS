@@ -586,6 +586,20 @@ describe("V14 two-level payroll approval permission parity",()=>{
  });
 });
 
+describe("V14 refund concurrency guard",()=>{
+ it("locks the original payment row before checking the cumulative refund amount",()=>{
+  const sql=fs.readFileSync(new URL("../supabase/migrations/20261202134337_serialize_refund_validation.sql",import.meta.url),"utf8");
+  expect(sql.toLowerCase()).toContain("for update");
+  expect(sql).toContain("v_refunded+new.amount_cents>v_payment.amount_cents");
+ });
+});
+
+describe("V14 shared desktop sync serialization",()=>{
+ it("prevents overlapping timer, reconnect and manual sync cycles",()=>{
+  expect(cloud).toContain("sharedDesktopSyncInFlight");
+  expect(cloud).toContain("if(sharedDesktopSyncInFlight)return sharedDesktopSyncInFlight");
+ });
+});
 describe("V14 shared sync conflict retry isolation",()=>{
  it("does not automatically retry records whose outbox event is already conflicted",()=>{
   const start=cloud.indexOf("async function sharedDomainDue");
