@@ -828,17 +828,18 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  if(!local||paired.cloud_local_user_id!==String(local.id)||paired.cloud_user_id!==session.user.id||paired.cloud_organization_id!==membership.organization_id)
   throw new Error("The connected cloud identity is not paired with the currently signed-in local Elitext user and organisation.");
  const device=await cloudDeviceId(),token=await accessToken(),org=membership.organization_id;
+ await xs("UPDATE sync_shared_outbox SET organization_id=?,device_id=? WHERE organization_id IS NULL AND device_id IS NULL",[org,device]);
  const fingerprint=async(value:string)=>operationalFingerprint({instructions:value});
  const markConflict=async(localKey:string,message:string)=>{
   await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=?",[message.slice(0,500),org,device,localKey]);
-  await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE entity_type='order_instruction' AND local_key=? AND status='pending'",[message.slice(0,500),localKey]);
+  await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=? AND status='pending'",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),localKey]);
   result.conflicts++;
  };
  const saveMap=async(localKey:string,cloudId:string,version:number,hash:string)=>{
   await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state,last_error) VALUES(?,?, 'order_instruction',?,?,?,?, 'synced',NULL) ON CONFLICT(organization_id,device_id,entity_type,local_key) DO UPDATE SET cloud_id=excluded.cloud_id,base_remote_version=excluded.base_remote_version,last_synced_fingerprint=excluded.last_synced_fingerprint,sync_state='synced',last_error=NULL,updated_at=CURRENT_TIMESTAMP",
    [org,device,localKey,cloudId,version,hash]);
  };
- const pending=await q("SELECT id,event_id,local_key,payload_json FROM sync_shared_outbox WHERE entity_type='order_instruction' AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) ORDER BY id LIMIT ?",[limit]);
+ const pending=await q("SELECT id,event_id,local_key,payload_json FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) ORDER BY id LIMIT ?",[org,device,limit]);
  for(const event of pending){
   const localKey=String(event.local_key);
   try{
@@ -901,7 +902,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
    if(!localRows.length)continue;
    const localValue=String(localRows[0].instructions||""),remoteValue=String(remote.instructions||"");
    const sharedMap=await q("SELECT * FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=?",[org,device,localKey]);
-   const pendingLocal=await q("SELECT id FROM sync_shared_outbox WHERE entity_type='order_instruction' AND local_key=? AND status='pending' LIMIT 1",[localKey]);
+   const pendingLocal=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=? AND status='pending' LIMIT 1",[org,device,localKey]);
    if(!sharedMap.length){
     if(localValue&&localValue!==remoteValue){await markConflict(localKey,"Local and cloud instructions both exist but have no shared baseline. Neither copy was overwritten.");continue;}
     await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state) VALUES(?,?, 'order_instruction',?,?,?,?, 'synced')",[org,device,localKey,remote.order_id,Number(remote.version),await fingerprint(remoteValue)]);
@@ -931,10 +932,10 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncBankReconciliations(token,limit,result);
  await syncPayrollParameters(token,limit,result);
  await syncPayrollRuns(token,limit,result);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry','payroll_run','payslip','invoice','invoice_line','payment','credit_note','credit_note_line','refund') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device]);
- await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
- result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry','payroll_run','payslip','invoice','invoice_line','payment','credit_note','credit_note_line','refund') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device,org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device,org,device]);
+ result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND status='pending' AND entity_type<>'order_instruction'",[org,device]))[0]?.n||0);
  return result;
 }
 
@@ -1132,7 +1133,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
     if(!localRows.length)continue;
     const localEmployee=await employeeMap(Number(localRows[0].employee_id));
     const localValue={employee_id:localEmployee?.cloud_id||"",leave_type:String(localRows[0].type),from_date:String(localRows[0].from_date),to_date:String(localRows[0].to_date),reason:String(localRows[0].reason||""),status:String(localRows[0].status),decision_note:localRows[0].decision_note||null},localHash=await sharedDomainFingerprint(localValue);
-    const pending=await q("SELECT id FROM sync_shared_outbox WHERE entity_type='leave_request' AND local_key=? AND status='pending' LIMIT 1",[String(localId)]);
+    const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='leave_request' AND local_key=? AND status='pending' LIMIT 1",[org,await cloudDeviceId(),String(localId)]);
     if(localHash!==mapped[0].last_synced_fingerprint||pending.length){await sharedDomainConflict("leave_request",String(localId),"The local and cloud leave request changed independently. Neither decision was overwritten.");result.conflicts++;continue;}
     const holidays=await holidaySet(String(remote.from_date),String(remote.to_date)),days=workingDays(String(remote.from_date),String(remote.to_date),holidays);
     await sharedApplyLocal(()=>xs("UPDATE leave_requests SET employee_id=?,type=?,from_date=?,to_date=?,days=?,status=?,reason=?,decision_note=?,decided_by=?,decided_at=? WHERE id=?",[localEmployeeId,remote.leave_type,remote.from_date,remote.to_date,days,remote.status,remote.reason,remote.decision_note,remote.decided_by||null,remote.decided_at||null,localId]));
@@ -1611,7 +1612,7 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
      await saveSharedDomainMap("payroll_parameter",key,map.cloud_id,Number(updated[0].version),hash);
     }
    }
-   if(canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[key+":%"]);
+   if(canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[org,device,key+":%"]);
   }catch(error){await sharedDomainFailure("payroll_parameter",key,error);result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  if(canPrepare){
@@ -1967,7 +1968,7 @@ async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:Sh
 
 export async function listSharedDesktopSyncConflicts():Promise<{entityType:"order_instruction";localId:number;label:string;updatedAt:string|null;message:string}[]>{
  if(!cloudConnected())return [];
- const rows=await q("SELECT local_key,MAX(created_at) AS updated_at,MAX(last_error) AS last_error FROM sync_shared_outbox WHERE entity_type='order_instruction' AND status='conflict' GROUP BY local_key ORDER BY MAX(created_at) DESC");
+ const rows=await q("SELECT local_key,MAX(created_at) AS updated_at,MAX(last_error) AS last_error FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND status='conflict' GROUP BY local_key ORDER BY MAX(created_at) DESC",[membership!.organization_id,await cloudDeviceId()]);
  const output:any[]=[];
  for(const row of rows){
   const localId=Number(row.local_key);
@@ -2002,5 +2003,5 @@ export async function resolveSharedDesktopSyncConflict(localOrderId:number,choic
  }
  await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state,last_error) VALUES(?,?, 'order_instruction',?,?,?,?, 'synced',NULL) ON CONFLICT(organization_id,device_id,entity_type,local_key) DO UPDATE SET cloud_id=excluded.cloud_id,base_remote_version=excluded.base_remote_version,last_synced_fingerprint=excluded.last_synced_fingerprint,sync_state='synced',last_error=NULL,updated_at=CURRENT_TIMESTAMP",
   [org,device,localKey,orderMap.cloud_id,Number(remote.version),await operationalFingerprint({instructions:String(remote.instructions||"")})]);
- await xs("UPDATE sync_shared_outbox SET status='synced',last_error=NULL,synced_at=CURRENT_TIMESTAMP,next_attempt_at=NULL WHERE entity_type='order_instruction' AND local_key=? AND status IN('pending','conflict','failed')",[localKey]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',last_error=NULL,synced_at=CURRENT_TIMESTAMP,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='order_instruction' AND local_key=? AND status IN('pending','conflict','failed')",[org,device,localKey]);
 }
