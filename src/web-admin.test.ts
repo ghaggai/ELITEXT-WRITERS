@@ -45,6 +45,8 @@ describe("V14 browser finance and people operations",()=>{
  });
  it("exposes finance and HR capabilities only through explicit staff permission grants",()=>{
   for(const permission of ['"finance.view"','"finance.manage"','"hr.view"','"hr.manage"'])expect(team).toContain(permission);
+  expect(cloud).toContain("elitext_member_profiles");
+  expect(sales).toContain("m.display_name");
  });
  it("provides private order instructions only to owners and the active assigned staff member",()=>{
   expect(sales).toContain("webOrderInstructions");
