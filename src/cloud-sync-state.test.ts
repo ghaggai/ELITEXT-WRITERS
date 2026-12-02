@@ -586,6 +586,13 @@ describe("V14 two-level payroll approval permission parity",()=>{
  });
 });
 
+describe("V14 paid invoice credit notes",()=>{
+ it("allows credit notes on paid invoices while serializing invoice value checks",()=>{
+  const sql=fs.readFileSync(new URL("../supabase/migrations/20261202135319_allow_paid_invoice_credit_notes.sql",import.meta.url),"utf8");
+  expect(sql.includes("Paid")&&sql.includes("for update")).toBe(true);
+  expect(sql).toContain("v_credited+v_total>v_invoice.total_cents");
+ });
+});
 describe("V14 refund concurrency guard",()=>{
  it("locks the original payment row before checking the cumulative refund amount",()=>{
   const sql=fs.readFileSync(new URL("../supabase/migrations/20261202134337_serialize_refund_validation.sql",import.meta.url),"utf8");
