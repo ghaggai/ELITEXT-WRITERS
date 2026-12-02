@@ -24,8 +24,7 @@ export default function AccountingWorkspace({session}:{session:WebSession}){
    const [a,j,l,r,br,bl]=await Promise.all([
     webAccountingRows(session,"elitext_accounting_accounts"),webAccountingRows(session,"elitext_accounting_journals"),
     webAccountingRows(session,"elitext_accounting_journal_lines"),webAccountingRows(session,"elitext_accounting_exchange_rates"),
-    webAccountingRows(session,"elitext_accounting_trial_balance"),webAccountingRows(session,"elitext_accounting_profit_loss"),
-    webAccountingRows(session,"elitext_accounting_balance_sheet")
+    webAccountingRows(session,"elitext_accounting_bank_reconciliations"),webAccountingRows(session,"elitext_accounting_bank_statement_lines")
    ]);
    setAccounts(a);setJournals(j);setLines(l);setRates(r);setBankRecons(br);setBankLines(bl);if(!selectedRecon&&br.length)setSelectedRecon(br[0].id);
   }catch(e){setError((e as Error).message)}finally{setLoading(false)}
