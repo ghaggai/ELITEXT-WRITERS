@@ -658,3 +658,14 @@ describe("V14 read-only mapped invoice refresh",()=>{
   expect(cloud).toContain("An issued or void cloud invoice has content that differs from the local copy");
  });
 });
+
+describe("V14 read-only mapped chart refresh",()=>{
+ it("refreshes cloud chart-of-accounts edits without granting accounting.manage",()=>{
+  const start=cloud.indexOf("const remoteAccounts=await apiPaged");
+  const end=cloud.indexOf("const remoteRates=await apiPaged",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(found.length)");
+  expect(adapter).toContain("localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint");
+  expect(adapter).toContain("does not have accounting.manage permission to publish them");
+ });
+});
