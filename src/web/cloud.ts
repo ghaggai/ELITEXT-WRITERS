@@ -78,6 +78,24 @@ export async function webRows(session:WebSession,table:"elitext_clients"|"elitex
  };
  return allRows("/rest/v1/"+table+"?select="+encodeURIComponent(fields[table])+"&deleted_at=is.null&order=updated_at.desc,id.desc",token);
 }
+export async function webSearchRecords(session:WebSession,query:string):Promise<{section:"clients"|"services"|"leads"|"orders";id:string;title:string;detail:string}[]>{
+ const q=query.trim().replace(/[^a-zA-Z0-9@._ -]/g," ").replace(/\s+/g," ").slice(0,80);
+ if(q.length<2)return [];
+ const token=await webToken(session),term="*"+q+"*",org="&organization_id=eq."+encodeURIComponent(session.organizationId)+"&deleted_at=is.null&limit=12";
+ const get=(table:string,select:string,or:string)=>request("/rest/v1/"+table+"?select="+select+org+"&or="+encodeURIComponent("("+or+")"),{method:"GET"},token);
+ const [clients,services,leads,orders]=await Promise.all([
+  get("elitext_clients","id,name,email,phone,city,country","name.ilike."+term+",email.ilike."+term+",phone.ilike."+term),
+  get("elitext_services","id,name,category,unit","name.ilike."+term+",category.ilike."+term+",description.ilike."+term),
+  get("elitext_leads","id,name,company,lead_number,stage","name.ilike."+term+",company.ilike."+term+",email.ilike."+term+",lead_number.ilike."+term),
+  get("elitext_orders","id,order_number,title,status,deadline","title.ilike."+term+",order_number.ilike."+term+",status.ilike."+term)
+ ]);
+ const out:any[]=[];
+ if(Array.isArray(clients))clients.forEach((r:any)=>out.push({section:"clients",id:r.id,title:r.name,detail:[r.email,r.phone,r.city,r.country].filter(Boolean).join(" · ")}));
+ if(Array.isArray(services))services.forEach((r:any)=>out.push({section:"services",id:r.id,title:r.name,detail:r.category||r.unit||"Service"}));
+ if(Array.isArray(leads))leads.forEach((r:any)=>out.push({section:"leads",id:r.id,title:r.name||r.lead_number,detail:[r.company,r.stage,r.lead_number].filter(Boolean).join(" · ")}));
+ if(Array.isArray(orders))orders.forEach((r:any)=>out.push({section:"orders",id:r.id,title:r.order_number||r.title,detail:[r.title,r.status,r.deadline].filter(Boolean).join(" · ")}));
+ return out.slice(0,40);
+}
 export async function webSignOut(session:WebSession){
  try{await signOutSupabase(session.accessToken,{url:base,publishableKey:key})}catch{/* Clear browser state even when offline. */}
  clearWebSession();
@@ -591,17 +609,23 @@ export async function webReviewOrderWork(session:WebSession,order:any,decision:"
  return request("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_order_id:order.id,p_decision:decision,p_pages_approved:pagesApproved,p_note:note,p_expected_order_version:Number(order.version),p_expected_workflow_version:Number(order.workflow_version)})},token);
 }
 
-export async function webOwnerRows(session:WebSession){
+export async function webOwnerRows(session:WebSession,includeAccounts=true){
  const token=await webToken(session);
- const [profiles,distributions,accounts,rates]=await Promise.all([
+ const [profiles,distributions]=await Promise.all([
   allRows("/rest/v1/elitext_owner_profiles?select=organization_id,user_id,employee_id,writer_id,created_at,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId),token),
-  allRows("/rest/v1/elitext_owner_distributions?select=id,owner_user_id,distribution_date,gross_cents,wht_cents,net_cents,currency,paid_from,reference,note,recorded_by,journal_id,version,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=distribution_date.desc,created_at.desc",token),
-  webAccountingRows(session,"elitext_accounting_accounts"),
-  webAccountingRows(session,"elitext_accounting_exchange_rates")
+  allRows("/rest/v1/elitext_owner_distributions?select=id,owner_user_id,distribution_date,gross_cents,wht_cents,net_cents,currency,paid_from,reference,note,recorded_by,journal_id,version,created_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=distribution_date.desc,created_at.desc",token)
  ]);
+ const [accounts,rates]=includeAccounts?await Promise.all([webAccountingRows(session,"elitext_accounting_accounts"),webAccountingRows(session,"elitext_accounting_exchange_rates")]):[[],[]];
  return {profiles,distributions,accounts,rates};
 }
 export async function webRecordOwnerDistribution(session:WebSession,input:{date:string;gross_cents:number;wht_cents:number;currency:"KES"|"USD";paid_from:string;reference:string;note:string}){
  const token=await webToken(session);
  return request("/rest/v1/rpc/elitext_record_owner_distribution",{method:"POST",body:JSON.stringify({p_organization_id:session.organizationId,p_date:input.date,p_gross_cents:input.gross_cents,p_wht_cents:input.wht_cents,p_currency:input.currency,p_paid_from:input.paid_from,p_reference:input.reference,p_note:input.note})},token);
 }
+export async function webConfigureOwnerProfile(session:WebSession,input:{employee_id:string;writer_id:string}){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_owner_profiles?on_conflict=organization_id,user_id",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=representation"},body:JSON.stringify({organization_id:session.organizationId,user_id:session.user.id,employee_id:input.employee_id,writer_id:input.writer_id,updated_at:new Date().toISOString()})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Owner identity could not be linked. Check owner.manage permission and the selected employee and writer records.");
+ return rows[0];
+}
+

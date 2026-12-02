@@ -1,25 +1,50 @@
 import type { WebSession } from "./cloud";
-export type WebSection="dashboard"|"my"|"journey"|"production"|"writers"|"writer-earnings"|"tasks"|"leads"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"owner"|"people"|"attendance"|"payroll"|"billing-reports"|"users";
-export type WebNavItem={id:WebSection;label:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
+export type WebSection="dashboard"|"tasks"|"my"|"leads"|"journey"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"production"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"owner"|"people"|"writers"|"attendance"|"writer-earnings"|"payroll"|"billing-reports"|"analytics"|"users"|"settings";
+export type WebNavItem={id:WebSection;label:string;icon:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
-const has=(p:string[],g:string[])=>p.some(x=>g.includes(x));
-const finance=(s:WebSession,p:string[])=>admin(s)||has(p,["finance.view","finance.manage"]);
-const hr=(s:WebSession,p:string[])=>admin(s)||has(p,["hr.view","hr.manage"]);
-const accounting=(s:WebSession,p:string[])=>admin(s)||has(p,["accounting.view","accounting.post","accounting.manage"]);
-const payroll=(s:WebSession,p:string[])=>admin(s)||has(p,["payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config"]);
-/** Navigation follows the desktop information architecture. Every item routes to a working browser workspace. */
+const has=(p:string[],...keys:string[])=>keys.some(x=>p.includes(x));
+const finance=(s:WebSession,p:string[])=>admin(s)||has(p,"finance.view","finance.manage","invoices.view","payments.view","expenses.view","expenses.submit","expenses.approve","expenses.pay");
+const accounting=(s:WebSession,p:string[])=>admin(s)||has(p,"accounting.view","accounting.post","accounting.manage");
+const hr=(s:WebSession,p:string[])=>admin(s)||has(p,"hr.view","hr.manage");
+const payroll=(s:WebSession,p:string[])=>admin(s)||has(p,"payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config");
 export const WEB_NAV_GROUPS:WebNavGroup[]=[
-{id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true},{id:"my",label:"My HR",visible:(s,p)=>admin(s)||p.includes("self.service")}]},
+{id:"workspace",label:"Workspace",items:[
+{id:"dashboard",label:"Dashboard",icon:"home",visible:()=>true},
+{id:"tasks",label:"Tasks",icon:"check",visible:()=>true},
+{id:"my",label:"My HR",icon:"user",visible:(s,p)=>admin(s)||p.includes("self.service")}]},
 {id:"work",label:"Sales & Delivery",items:[
-{id:"journey",label:"Client Journey",visible:(s,p)=>admin(s)||p.includes("workflow.view")||p.includes("orders.view")},{id:"leads",label:"Sales",table:"elitext_leads",visible:(s,p)=>admin(s)||p.includes("sales.view")},{id:"clients",label:"Clients",table:"elitext_clients",visible:(s,p)=>admin(s)||p.includes("clients.view")},{id:"orders",label:"Orders",table:"elitext_orders",visible:(s,p)=>admin(s)||p.includes("orders.view")||p.includes("portal.writer")},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:(s,p)=>admin(s)||p.includes("services.view")},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
-{id:"production",label:"Production & Quality",items:[{id:"production",label:"Production Board",visible:(s,p)=>admin(s)||p.includes("production.view")||p.includes("orders.view")||p.includes("orders.assign")},{id:"writers",label:"Writers & Rates",visible:(s,p)=>admin(s)||p.includes("writers.view")||p.includes("writers.manage")||p.includes("writers.rates")||p.includes("portal.writer")},{id:"writer-earnings",label:"Writer Earnings",visible:(s,p)=>admin(s)||p.some(x=>x.startsWith("writer_earnings."))||p.includes("portal.writer")},{id:"tasks",label:"Tasks",visible:()=>true}]},
+{id:"leads",label:"Sales",icon:"funnel",visible:(s,p)=>admin(s)||p.includes("sales.view")},
+{id:"journey",label:"Client Journey",icon:"check",visible:(s,p)=>admin(s)||p.includes("workflow.view")||p.includes("orders.view")},
+{id:"clients",label:"Clients",icon:"building",visible:(s,p)=>admin(s)||p.includes("clients.view")},
+{id:"orders",label:"Orders",icon:"clipboard",visible:(s,p)=>admin(s)||p.includes("orders.view")||p.includes("portal.writer")},
+{id:"services",label:"Services & Pricing",icon:"tag",visible:(s,p)=>admin(s)||p.includes("services.view")},
+{id:"campaigns",label:"Campaigns",icon:"chart",visible:s=>admin(s)},
+{id:"consent",label:"Contact Consent",icon:"shield",visible:s=>admin(s)},
+{id:"onboarding",label:"Client Onboarding",icon:"clipboard",visible:s=>admin(s)}]},
+{id:"production",label:"Production & Quality",items:[
+{id:"production",label:"Production & Intelligence",icon:"chart",visible:(s,p)=>admin(s)||has(p,"production.view","orders.view","orders.assign","analytics.profitability")}]},
 {id:"finance",label:"Finance",items:[
-{id:"invoices",label:"Invoices",visible:finance},{id:"payments",label:"Payments",visible:finance},{id:"credit-notes",label:"Credit notes",visible:finance},{id:"refunds",label:"Refunds",visible:finance},{id:"expenses",label:"Expenses",visible:finance},{id:"suppliers",label:"Suppliers",visible:finance},{id:"accounting",label:"Accounting",visible:accounting},{id:"owner",label:"Owner's Pay",visible:(s,p)=>admin(s)||p.includes("owner.view")||p.includes("owner.manage")}]},
+{id:"invoices",label:"Invoices",icon:"file",visible:finance},
+{id:"payments",label:"Payments",icon:"card",visible:finance},
+{id:"credit-notes",label:"Credit notes",icon:"file",visible:finance},
+{id:"refunds",label:"Refunds",icon:"card",visible:finance},
+{id:"expenses",label:"Expenses",icon:"receipt",visible:finance},
+{id:"suppliers",label:"Suppliers",icon:"truck",visible:finance},
+{id:"accounting",label:"Accounting",icon:"book",visible:accounting},
+{id:"owner",label:"Owner's Pay",icon:"coins",visible:(s,p)=>admin(s)||p.includes("owner.view")}]},
 {id:"people",label:"HR & Payroll",items:[
-{id:"people",label:"Employees",visible:hr},{id:"attendance",label:"Attendance & Leave",visible:hr},{id:"payroll",label:"Payroll",visible:payroll}]},
-{id:"reports",label:"Reports",items:[{id:"billing-reports",label:"Billing Reports",visible:(s,p)=>admin(s)||p.includes("reports.view")}]},
-{id:"admin",label:"Administration",items:[{id:"users",label:"Users & Roles",visible:s=>admin(s)}]}
+{id:"people",label:"Employees",icon:"users",visible:hr},
+{id:"writers",label:"Writers",icon:"pen",visible:(s,p)=>admin(s)||has(p,"writers.view","writers.manage","writers.rates","portal.writer")},
+{id:"attendance",label:"Attendance & Leave",icon:"calendar",visible:hr},
+{id:"writer-earnings",label:"Writer Earnings",icon:"coins",visible:(s,p)=>admin(s)||p.some(x=>x.startsWith("writer_earnings."))||p.includes("portal.writer")},
+{id:"payroll",label:"Payroll",icon:"banknote",visible:payroll}]},
+{id:"reports",label:"Reports",items:[
+{id:"billing-reports",label:"Billing Reports",icon:"chart",visible:(s,p)=>admin(s)||p.includes("reports.view")||finance(s,p)},
+{id:"analytics",label:"Analytics",icon:"trend",visible:(s,p)=>admin(s)||has(p,"analytics.writers","analytics.staff","analytics.profitability")}]},
+{id:"admin",label:"Administration",items:[
+{id:"users",label:"Users & Roles",icon:"shield",visible:s=>admin(s)},
+{id:"settings",label:"Settings",icon:"gear",visible:s=>admin(s)}]}
 ];
 export const WEB_SECTIONS:WebNavItem[]=WEB_NAV_GROUPS.flatMap(g=>g.items);
-export function visibleWebGroups(session:WebSession,permissions:string[]){return WEB_NAV_GROUPS.map(g=>({...g,items:g.items.filter(i=>i.visible(session,permissions))})).filter(g=>g.items.length>0)}
+export function visibleWebGroups(session:WebSession,permissions:string[]){return WEB_NAV_GROUPS.map(g=>({...g,items:g.items.filter(i=>i.visible(session,permissions))})).filter(g=>g.items.length>0);}
