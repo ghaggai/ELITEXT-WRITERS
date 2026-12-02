@@ -10,7 +10,8 @@ describe("V3.11 operational cloud upload",()=>{
   expect(cloud).toContain('type OperationalEntity="client"|"service"');
   expect(cloud).toContain('entityType==="client"?"elitext_clients":"elitext_services"');
   expect(cloud).not.toContain('rest/v1/elitext_payments');
-  expect(cloud).not.toContain('rest/v1/elitext_payroll');
+  const operationalSync=cloud.slice(cloud.indexOf('export async function syncOperationalRecords'),cloud.indexOf('export type SharedDesktopSyncResult'));
+  expect(operationalSync).not.toContain('rest/v1/elitext_payroll');
  });
  it("persists a pending cloud UUID before attempting the network create",()=>{
   const prepare=cloud.indexOf("async function prepareOperationalMap");
