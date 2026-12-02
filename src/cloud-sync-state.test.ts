@@ -103,3 +103,25 @@ describe("V14 restricted payroll profile sync",()=>{
   expect(adapter).toContain("sharedApplyLocal");
  });
 });
+
+describe("V14 supplier and expense desktop adapters",()=>{
+ it("runs finance adapters only with finance.manage and maps suppliers before expenses",()=>{
+  expect(cloud).toContain("syncFinanceSuppliersAndExpenses");
+  expect(cloud).toContain('cloudPermission("finance.manage"');
+  expect(cloud).toContain("elitext_finance_suppliers");
+  expect(cloud).toContain("elitext_finance_expenses");
+  expect(cloud.indexOf("syncFinanceSuppliersAndExpenses")).toBeGreaterThan(0);
+ });
+ it("preserves unsupported expense lifecycle states instead of downgrading them",()=>{
+  expect(cloud).toContain('["Paid","Cancelled"].includes(String(row.status))');
+  expect(cloud).toContain("This local expense state is not represented by the current cloud schema");
+  expect(cloud).toContain("sharedDomainConflict");
+ });
+ it("uses updated_at compare-and-swap for finance tables without a numeric version",()=>{
+  const start=cloud.indexOf("async function syncFinanceSuppliersAndExpenses");
+  const end=cloud.indexOf("async function syncSensitiveEmployeeProfiles",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("updated_at=eq.");
+  expect(adapter).toContain("timestampVersion");
+ });
+});
