@@ -1148,10 +1148,20 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
      const requesterUser=requester?await q("SELECT email FROM users WHERE username=?",[requester]):[];
      if(!requester||requester!==me().username||String(requesterUser[0]?.email||"").toLowerCase()!==String(session!.user.email||"").toLowerCase())throw new Error("The original leave requester is not the currently authenticated cloud user. Sign in as the requester before uploading this leave request.");
      const remoteValue={...value,status:"Pending"};
-     const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...remoteValue,requested_by:session!.user.id,decided_by:null})},token) as any[];
-     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud did not confirm the leave request.");
+     const existing=await api("/rest/v1/elitext_hr_leave_requests?select=id,version,employee_id,leave_type,from_date,to_date,reason,status,decision_note&organization_id=eq."+encodeURIComponent(org)+"&employee_id=eq."+encodeURIComponent(employee.cloud_id)+"&requested_by=eq."+encodeURIComponent(session!.user.id)+"&from_date=eq."+encodeURIComponent(value.from_date)+"&to_date=eq."+encodeURIComponent(value.to_date),{method:"GET"},token) as any[];
+     if(!Array.isArray(existing)||existing.length>1)throw new Error("The cloud has an ambiguous leave-request identity for this employee and date range.");
+     let remoteId:string,remoteVersion:number;
+     if(existing.length){
+      const remoteHash=await sharedDomainFingerprint({employee_id:String(existing[0].employee_id),leave_type:String(existing[0].leave_type),from_date:String(existing[0].from_date),to_date:String(existing[0].to_date),reason:String(existing[0].reason),status:String(existing[0].status),decision_note:existing[0].decision_note||null});
+      if(remoteHash!==await sharedDomainFingerprint(remoteValue)){await sharedDomainConflict("leave_request",key,"A cloud leave request already exists for this employee and date range with different details or a decision. Manual review is required.");result.conflicts++;continue;}
+      remoteId=String(existing[0].id);remoteVersion=Number(existing[0].version);
+     }else{
+      const created=await api("/rest/v1/elitext_hr_leave_requests?select=id,version",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...remoteValue,requested_by:session!.user.id,decided_by:null})},token) as any[];
+      if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the leave request.");
+      remoteId=String(created[0].id);remoteVersion=Number(created[0].version);
+     }
      const remoteHash=await sharedDomainFingerprint(remoteValue);
-     await saveSharedDomainMap("leave_request",key,String(remote[0].id),Number(remote[0].version),remoteHash);
+     await saveSharedDomainMap("leave_request",key,remoteId,remoteVersion,remoteHash);
      if(value.status!=="Pending"){await sharedDomainConflict("leave_request",key,"The desktop request already has a local decision. It was uploaded as Pending so an authorised cloud approver can record the decision without impersonation.");result.conflicts++;}
     }else if(map.sync_state!=="conflict"){
      const remote=await api("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
