@@ -448,3 +448,17 @@ describe("V14 role-aware payroll approval synchronisation",()=>{
   expect(cloud).toContain('ack(["employee_payroll_profile"],true)');
  });
 });
+
+describe("V14 payroll approver read-only prerequisites",()=>{
+ it("downloads employee identities for payroll approvers without granting employee writes",()=>{
+  expect(cloud).toContain('canPayrollApprove=await cloudPermission("payroll.approve"');
+  expect(cloud).toContain('canPayrollApproveL1=await cloudPermission("payroll.approve_l1"');
+  expect(cloud).toContain("if(!canManage&&!canPayroll&&!canPayrollApprove&&!canPayrollApproveL1&&!canView&&!canSelf)return;");
+  expect(cloud).toContain("if(canManage){");
+ });
+ it("uses the already-mapped cloud payroll parameter ID for approval-only devices",()=>{
+  expect(cloud).toContain("if(!parameterCloudId&&map)");
+  expect(cloud).toContain("existingRun[0].parameters_id");
+  expect(cloud).toContain("Synchronise the effective-dated statutory parameters before preparing a new payroll run");
+ });
+});
