@@ -36,3 +36,4 @@ grant execute on function public.elitext_assign_order(uuid,uuid,uuid,bigint) to 
 grant execute on function public.elitext_update_order_stage(uuid,uuid,text,bigint) to authenticated;
 grant execute on function public.elitext_submit_order_work(uuid,uuid,numeric,text,bigint,bigint) to authenticated;
 grant execute on function public.elitext_review_order_work(uuid,uuid,text,numeric,text,bigint,bigint) to authenticated;
+notify pgrst, 'reload schema';
