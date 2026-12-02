@@ -2964,6 +2964,7 @@ async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSy
  if(!canView)return;
  const fp=(value:unknown)=>operationalFingerprint(value);
  const fail=async(entity:string,key:string,error:unknown)=>{const message=String((error as Error)?.message||error).slice(0,500);result.errors.push({entity,localId:key,message});await sharedDomainFailure(entity,key,error)};
+ const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
  const remoteProfiles=await apiPaged("/rest/v1/elitext_owner_profiles?select=organization_id,user_id,employee_id,writer_id,updated_at&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
  if(canManage){
   const locals=await q("SELECT p.* FROM owner_profiles p WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='owner_profile' AND m.local_key=CAST(p.user_id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='owner_profile' AND o.local_key=CAST(p.user_id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY p.user_id LIMIT ?",[org,device,org,device,limit]);
