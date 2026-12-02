@@ -3,6 +3,7 @@ import fs from "node:fs";
 
 const migrations=fs.readFileSync(new URL("./v311-migrations.ts",import.meta.url),"utf8");
 const backup=fs.readFileSync(new URL("./migrate.ts",import.meta.url),"utf8");
+const cloud=fs.readFileSync(new URL("./cloud.ts",import.meta.url),"utf8");
 
 describe("V3.11 durable cloud mapping migration",()=>{
  it("adds a stable installation identity after sync metadata exists",()=>{
@@ -58,4 +59,29 @@ describe("V14 desktop shared-record offline sync foundation",()=>{
    expect(restrictedTrigger).toContain("'"+field+"'");
  });
 
+});
+
+describe("V14 permission-aware HR desktop adapters",()=>{
+ it("uses separate cloud entities and permissions for HR and payroll data",()=>{
+  expect(cloud).toContain("syncHrEmployees");
+  expect(cloud).toContain("syncHrLeaveAndCompensation");
+  expect(cloud).toContain('cloudPermission("hr.manage"');
+  expect(cloud).toContain('cloudPermission("payroll.prepare"');
+  expect(cloud).toContain("elitext_hr_employees");
+  expect(cloud).toContain("elitext_hr_leave_requests");
+  expect(cloud).toContain("elitext_payroll_compensation");
+ });
+ it("uses remote versions and local fingerprints before applying employee or leave updates",()=>{
+  expect(cloud).toContain("sharedDomainFingerprint");
+  expect(cloud).toContain("version=eq.");
+  expect(cloud).toContain("sharedDomainConflict");
+  expect(cloud).toContain("sharedApplyLocal");
+ });
+ it("does not synchronise payroll identifiers through the ordinary employee table",()=>{
+  const start=cloud.indexOf("async function syncHrEmployees");
+  const end=cloud.indexOf("async function syncHrLeaveAndCompensation");
+  const employeeAdapter=cloud.slice(start,end);
+  for(const field of ["id_number","kra_pin","nssf_no","shif_no","bank_info","insurance_cents","other_ded_cents"])
+   expect(employeeAdapter).not.toContain(field);
+ });
 });
