@@ -140,9 +140,8 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   ]
  ]
 }
-];
-
-,{
+,
+{
  version:3021,
  name:"V14 isolate sensitive employee payroll snapshots from ordinary HR sync",
  sql:[
@@ -152,3 +151,4 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at'])
  ]
 }
+];
