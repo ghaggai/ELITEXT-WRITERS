@@ -2865,7 +2865,23 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
    for(const remote of remoteTasks){
     try{
      const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='task' AND cloud_id=?",[org,device,remote.id]);
-     if(existing.length)continue;
+     if(existing.length){
+      const localId=Number(existing[0].local_key),localRows=await q("SELECT * FROM tasks WHERE id=?",[localId]),map=await sharedDomainMap("task",String(localId));
+      if(!localRows.length||!map)continue;
+      if(Number(remote.version)>Number(map.base_remote_version)){
+       const local=localRows[0],localAssignee=await cloudUserForLocal(String(local.assignee||"")),localCreator=await cloudUserForLocal(String(local.created_by||""));
+       const localHash=await fingerprint({title:local.title,description:local.description||null,assignee_id:localAssignee,priority:local.priority,status:local.status,due_date:local.due_date||null,link_type:local.link_type||null,link_ref:local.link_ref||null,done_at:local.done_at||null});
+       const remoteHash=await fingerprint({title:remote.title,description:remote.description,assignee_id:remote.assignee_id,priority:remote.priority,status:remote.status,due_date:remote.due_date,link_type:remote.link_type,link_ref:remote.link_ref,done_at:remote.done_at});
+       const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='task' AND local_key=? AND status='pending' LIMIT ?",[org,device,String(localId),1]);
+       if(!pending.length&&localHash===map.last_synced_fingerprint){
+        const assignee=await localUserForCloud(remote.assignee_id),creator=await localUserForCloud(remote.created_by);
+        if(!assignee||!creator)throw new Error("Cloud task users do not have matching local accounts.");
+        await sharedApplyLocal(()=>xs("UPDATE tasks SET title=?,description=?,assignee=?,created_by=?,priority=?,status=?,due_date=?,link_type=?,link_ref=?,done_at=? WHERE id=?",[remote.title,remote.description,assignee.username,creator.username,remote.priority,remote.status,remote.due_date,remote.link_type,remote.link_ref,remote.done_at,localId]));
+        await saveSharedDomainMap("task",String(localId),String(remote.id),Number(remote.version),remoteHash);
+       }else if(remoteHash!==map.last_synced_fingerprint)await sharedDomainConflict("task",String(localId),"Task changed on desktop and cloud. Neither version was overwritten.");
+      }
+      continue;
+     }
      const assignee=await localUserForCloud(remote.assignee_id),creator=await localUserForCloud(remote.created_by);
      if(!assignee||!creator)continue;
      const created=await sharedApplyLocal(()=>xs("INSERT INTO tasks(title,description,assignee,created_by,priority,status,due_date,link_type,link_ref,done_at) VALUES(?,?,?,?,?,?,?,?,?,?)",[remote.title,remote.description,assignee.username,creator.username,remote.priority,remote.status,remote.due_date,remote.link_type,remote.link_ref,remote.done_at]));
