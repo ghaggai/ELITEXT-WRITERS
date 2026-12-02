@@ -91,7 +91,7 @@ describe("V3.11 operational cloud upload",()=>{
   for(const table of ["elitext_organizations","elitext_memberships","elitext_clients","elitext_services","elitext_leads","elitext_orders","elitext_local_id_map","elitext_devices","elitext_order_events","elitext_member_permissions","elitext_order_workflows","elitext_order_workflow_events"])expect(cloud).toContain(table);
   expect(cloud).toContain("&limit=0");
   expect(cloud).toContain('status:missing?"missing" as const');
-  expect(cloud).toContain('status:"denied"');
+  expect(cloud).toContain('response.status===401||response.status===403');
   expect(cloud).not.toContain("method:\"DELETE\"");
  });
  it("exposes live schema verification and an explicit desktop sync action in cloud settings",()=>{
