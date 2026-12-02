@@ -35,7 +35,8 @@ create unique index if not exists ux_elitext_owner_distribution_reference on pub
 create index if not exists ix_elitext_owner_distributions_date on public.elitext_owner_distributions(organization_id,distribution_date desc);
 
 insert into public.elitext_accounting_accounts(organization_id,code,name,account_type,currency,is_cash,is_system,active,created_by)
-select o.id,'2270','Owner distribution withholding payable','Liability',null,false,true,true,null
+select o.id,'2270','Owner distribution withholding payable','Liability',null,false,true,true,
+ (select m.user_id from public.elitext_memberships m where m.organization_id=o.id and m.active and m.role='owner' order by m.created_at limit 1)
 from public.elitext_organizations o
 where not exists(select 1 from public.elitext_accounting_accounts a where a.organization_id=o.id and a.code='2270');
 
