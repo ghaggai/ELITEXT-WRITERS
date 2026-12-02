@@ -79,7 +79,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(desktopApp).toContain("function SharedCloudWorkflow({orderId}:{orderId:number})");
   expect(desktopApp).toContain("<SharedCloudWorkflow orderId={id}/>");
   expect(desktopApp).toContain("Local writer assignment remains separate");
-  expect(desktopApp).toContain("Synchronise this order and its client first");
+  expect(desktop).toContain("Synchronise the order and its client first");
  });
  it("surfaces the same connected-device list in desktop cloud settings",()=>{
   expect(desktop).toContain("export async function listCloudDevices()");
