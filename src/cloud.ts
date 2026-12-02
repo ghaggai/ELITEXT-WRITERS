@@ -1571,8 +1571,20 @@ if(canEditInvoices){
      if(!Array.isArray(issued)||issued.length!==1)throw new Error("The cloud did not confirm credit note issuance.");
      await saveSharedDomainMap("credit_note",key,remoteId,Number(issued[0].version),hash);
     }else if(["void","voided"].includes(String(credit.status).toLowerCase())&&remoteStatus!=="Void")await sharedDomainConflict("credit_note",key,"Credit note voiding must use the controlled cloud workflow."); 
-   }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
-    await sharedDomainConflict("credit_note",key,"Credit note line edits after initial sync require controlled draft reconciliation.");result.conflicts++;
+   }else if(map.sync_state!=="conflict"){
+    const remote=await api("/rest/v1/elitext_finance_credit_notes?select=id,version,status,invoice_id,credit_number,issue_date,reason,currency&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(remote)||remote.length!==1)throw new Error("The mapped cloud credit note is missing.");
+    const remoteLines=await apiPaged("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
+    const remoteHash=await sharedDomainFingerprint({invoice_id:String(remote[0].invoice_id),credit_number:String(remote[0].credit_number),issue_date:String(remote[0].issue_date),reason:String(remote[0].reason),currency:String(remote[0].currency),lines:remoteLines.map((l:any)=>({line_no:Number(l.line_no),description:String(l.description),quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
+    if(hash!==remoteHash){await sharedDomainConflict("credit_note",key,"Credit note content differs between the desktop and cloud. The immutable document was preserved for manual review.");result.conflicts++;continue;}
+    await saveSharedDomainMap("credit_note",key,map.cloud_id,Number(remote[0].version),hash);
+    if(["issued","approved"].includes(String(credit.status).toLowerCase())&&String(remote[0].status)==="Draft"){
+     const issued=await api("/rest/v1/elitext_finance_credit_notes?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+Number(remote[0].version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
+     if(!Array.isArray(issued)||issued.length!==1)throw new Error("The cloud did not confirm credit note issuance.");
+     await saveSharedDomainMap("credit_note",key,map.cloud_id,Number(issued[0].version),hash);
+    }else if(["void","voided"].includes(String(credit.status).toLowerCase())&&String(remote[0].status)!=="Void"){
+     await sharedDomainConflict("credit_note",key,"Credit note voiding must use the controlled cloud workflow.");result.conflicts++;
+    }
    }
   }catch(error){await sharedDomainFailure("credit_note",key,error);result.errors.push({entity:"credit_note",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
