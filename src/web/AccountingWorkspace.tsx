@@ -7,9 +7,9 @@ const fmt=(n:any,ccy="KES")=>new Intl.NumberFormat("en-KE",{style:"currency",cur
 const amount=(v:string)=>{const n=Number(v);if(!Number.isFinite(n)||n<0)throw new Error("Enter a valid non-negative amount.");const cents=Math.round(n*100);if(!Number.isSafeInteger(cents))throw new Error("Amount is too large.");return cents};
 const signedAmount=(v:string)=>{const n=Number(v);if(!Number.isFinite(n))throw new Error("Enter a valid signed balance.");const cents=Math.round(n*100);if(!Number.isSafeInteger(cents))throw new Error("Amount is too large.");return cents};
 const types=["Asset","Liability","Equity","Revenue","Cost of Sales","Expense"];
-export default function AccountingWorkspace({session}:{session:WebSession}){
+export default function AccountingWorkspace({session,initialTab}:{session:WebSession;initialTab?:Tab}){
  const [permissions,setPermissions]=useState<string[]>([]);
- const [tab,setTab]=useState<Tab>("journals"),[accounts,setAccounts]=useState<any[]>([]),[journals,setJournals]=useState<any[]>([]),[lines,setLines]=useState<any[]>([]),[rates,setRates]=useState<any[]>([]);
+ const [tab,setTab]=useState<Tab>(initialTab||"journals"),[accounts,setAccounts]=useState<any[]>([]),[journals,setJournals]=useState<any[]>([]),[lines,setLines]=useState<any[]>([]),[rates,setRates]=useState<any[]>([]);
  const [bankRecons,setBankRecons]=useState<any[]>([]),[bankLines,setBankLines]=useState<any[]>([]),[reportFrom,setReportFrom]=useState(today().slice(0,4)+"-01-01"),[reportTo,setReportTo]=useState(today());
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [showForm,setShowForm]=useState(false),[form,setForm]=useState<any>({});
