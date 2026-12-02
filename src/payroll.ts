@@ -39,7 +39,7 @@ const calDays=(a:string,b:string)=>a>b?0:Math.round((Date.parse(b)-Date.parse(a)
 const wd=(a:string,b:string,h?:Set<string>)=>{let n=0;for(let d=a;d<=b;d=dayAdd(d,1)){const w=new Date(d+"T00:00:00Z").getUTCDay();if(w!==0&&w!==6&&!(h&&h.has(d)))n++}return n};
 /** Pays a month in proportion to the days actually employed, splitting the month wherever salary changed.
  *  Calendar basis: days employed / days in the month. Working basis: Mon-Fri employed / Mon-Fri in the month (public holidays are paid days).
- *  Unpaid leave (working days, holidays excluded) then removes that share of the employed working days. */
+ *  Unpaid leave removes the same share of employed weekdays on desktop and web; V14 uses a shared Monday-Friday calendar. */
 export function prorate(i:ProrateIn):ProrateOut{
  const ps=`${i.period}-01`,pe=lastDay(i.period),from=i.start>ps?i.start:ps,to=i.end&&i.end<pe?i.end:pe;
  if(from>to)return {basic:0,allow:0,paid:0,den:0,partial:false,employedWorking:0,unpaidDays:0,note:"Not employed in this period.",none:true};
