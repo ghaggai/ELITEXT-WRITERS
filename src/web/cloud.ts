@@ -68,6 +68,11 @@ export async function webDeviceRows(session:WebSession):Promise<{device_id:strin
  return rows;
 }
 
+export async function webAuditRows(session:WebSession){
+ const token=await webToken(session);
+ return allRows("/rest/v1/elitext_admin_audit_events?select=id,entity_type,entity_id,action,actor_user_id,details,occurred_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=occurred_at.desc&limit=100",token);
+}
+
 export async function webRows(session:WebSession,table:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders"){
  const token=await webToken(session);
  const fields:Record<typeof table,string>={

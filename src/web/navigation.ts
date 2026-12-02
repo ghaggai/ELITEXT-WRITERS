@@ -44,7 +44,7 @@ export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"analytics",label:"Analytics",icon:"trend",visible:(s,p)=>admin(s)||has(p,"analytics.writers","analytics.staff","analytics.profitability")}]},
 {id:"admin",label:"Administration",items:[
 {id:"users",label:"Users & Roles",icon:"shield",visible:s=>admin(s)},
-{id:"settings",label:"Settings",icon:"gear",visible:s=>admin(s)}]}
+{id:"settings",label:"Settings",icon:"gear",visible:(s,p)=>admin(s)||has(p,"settings.view","settings.edit")}]}
 ];
 export const WEB_SECTIONS:WebNavItem[]=WEB_NAV_GROUPS.flatMap(g=>g.items);
 export function visibleWebGroups(session:WebSession,permissions:string[]){return WEB_NAV_GROUPS.map(g=>({...g,items:g.items.filter(i=>i.visible(session,permissions))})).filter(g=>g.items.length>0);}
