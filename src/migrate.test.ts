@@ -91,6 +91,6 @@ describe.skipIf(!DatabaseSync)("V14 shared offline sync queue",()=>{
   await restoreAll(a,backup);
   expect(cnt(db,"sync_shared_outbox")).toBe(queued);
   expect(cnt(db,"sync_shared_record_map")).toBe(0);
-  expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name='trg_shared_sync_order_instructions'").get().n).toBe(1);
+  expect(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name IN('trg_shared_sync_orders_order_instruction','trg_shared_sync_orders_order_instruction_update')").get().n).toBe(2);
  });
 });
