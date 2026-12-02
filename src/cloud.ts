@@ -1250,7 +1250,13 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   await xs("DELETE FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND local_key IN (SELECT DISTINCT local_key FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND parent_local_key=?)",[org,device,org,device,String(localInvoiceId)]);
  };
  const saveInvoiceLineMaps=async(localInvoiceId:number,localLineIds:number[],remoteLines:any[],payloadLines:any[])=>{
-  if(localLineIds.length!==remoteLines.length||localLineIds.length!==payloadLines.length)throw new Error("Invoice line mapping count does not match the confirmed cloud line set.");
+  if(remoteLines.length!==payloadLines.length)throw new Error("Invoice line mapping count does not match the confirmed cloud line set.");
+  if(localLineIds.length===0&&remoteLines.length===1){
+   await clearInvoiceLineMaps(localInvoiceId,localLineIds);
+   await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND parent_local_key=? AND status IN('pending','failed')",[org,device,String(localInvoiceId)]);
+   return;
+  }
+  if(localLineIds.length!==remoteLines.length)throw new Error("Invoice line mapping count does not match the confirmed cloud line set.");
   await clearInvoiceLineMaps(localInvoiceId,localLineIds);
   for(let i=0;i<localLineIds.length;i++)await saveSharedDomainMap("invoice_line",String(localLineIds[i]),String(remoteLines[i].id),1,await sharedDomainFingerprint(payloadLines[i]));
   await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND parent_local_key=? AND status IN('pending','failed')",[org,device,String(localInvoiceId)]);
@@ -1322,8 +1328,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
       await saveSharedDomainMap("invoice",key,String(r.id),Number(r.version),remoteHash);
       if(remoteHash!==hash){await sharedDomainConflict("invoice",key,"An invoice with this number exists in the cloud with different content. Both copies were preserved.");result.conflicts++;continue;}
       const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
-      if(localLines.length!==existingLines.length)throw new Error("The existing cloud invoice has a different line count.");
-      for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("invoice_line",String(localLines[i].id),String(existingLines[i].id),1,await sharedDomainFingerprint(payload.lines[i]));
+      if(existingLines.length!==payload.lines.length)throw new Error("The existing cloud invoice has a different line count.");
+      await saveInvoiceLineMaps(Number(row.id),localLines.map((line:any)=>Number(line.id)),existingLines,payload.lines);
       if(row.status==="sent"&&r.status==="Draft"){
        const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(r.id)+"&version=eq."+Number(r.version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
        if(!Array.isArray(issued)||issued.length!==1)throw new Error("The server did not confirm invoice issuance.");
@@ -1338,8 +1344,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      await saveSharedDomainMap("invoice",key,created,Number(remote[0].version),hash);
      const remoteLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(created)+"&order=line_no.asc",limit,token) as any[];
      const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
-     if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The cloud invoice line count does not match the desktop invoice.");
-     for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("invoice_line",String(localLines[i].id),String(remoteLines[i].id),1,await sharedDomainFingerprint(payload.lines[i]));
+     if(!Array.isArray(remoteLines)||remoteLines.length!==payload.lines.length)throw new Error("The cloud invoice line count does not match the desktop invoice.");
+     await saveInvoiceLineMaps(Number(row.id),localLines.map((line:any)=>Number(line.id)),remoteLines,payload.lines);
      if(row.status==="sent"){
       const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created)+"&version=eq."+Number(remote[0].version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
       if(!Array.isArray(issued)||issued.length!==1)throw new Error("The server did not confirm invoice issuance.");
