@@ -2315,9 +2315,22 @@ const remoteSuppliers=await apiPaged("/rest/v1/elitext_finance_suppliers?select=
  if(!Array.isArray(remoteSuppliers))throw new Error("The cloud supplier list is invalid.");
  for(const r of remoteSuppliers){
   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='supplier' AND cloud_id=?",[org,device,r.id]);
-  if(found.length)continue;
-  const duplicate=await q("SELECT id FROM suppliers WHERE (code IS NOT NULL AND code=?) OR name=?",[r.supplier_code,r.name]);
   const value=supplierValue(r),hash=await sharedDomainFingerprint(value);
+  if(found.length){
+   const localId=String(found[0].local_key),map=await sharedDomainMap("supplier",localId);if(!map||map.sync_state==="conflict")continue;
+   const localRows=await q("SELECT * FROM suppliers WHERE id=?",[Number(localId)]);if(!localRows.length)continue;
+   const localValue=supplierValue(localRows[0]),localHash=await sharedDomainFingerprint(localValue);
+   if(localHash===hash){await saveSharedDomainMap("supplier",localId,String(r.id),timestampVersion(r.updated_at),hash);continue;}
+   if(localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
+    await sharedApplyLocal(()=>xs("UPDATE suppliers SET code=?,name=?,contact=?,email=?,phone=?,kra_pin=?,ccy=?,terms_days=?,notes=?,active=? WHERE id=?",[r.supplier_code,r.name,r.contact_name,r.email,r.phone,r.kra_pin,r.currency,r.payment_terms_days,r.notes,Number(r.active),Number(localId)]));
+    await saveSharedDomainMap("supplier",localId,String(r.id),timestampVersion(r.updated_at),hash);continue;
+   }
+   if(localHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
+    await sharedDomainConflict("supplier",localId,"Local and cloud supplier details changed independently. Both copies were preserved.");result.conflicts++;continue;
+   }
+   result.errors.push({entity:"supplier",localId,message:"Local supplier details changed but this account does not have suppliers.edit permission to publish them."});continue;
+  }
+  const duplicate=await q("SELECT id FROM suppliers WHERE (code IS NOT NULL AND code=?) OR name=?",[r.supplier_code,r.name]);
   if(duplicate.length){
    const local=await q("SELECT * FROM suppliers WHERE id=?",[Number(duplicate[0].id)]);
    if(await sharedDomainFingerprint(supplierValue(local[0]))!==hash){result.errors.push({entity:"supplier",localId:String(duplicate[0].id),message:"A local supplier with this name differs from the cloud copy; manual identity review is required."});continue;}
