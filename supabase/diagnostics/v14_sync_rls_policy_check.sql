@@ -29,5 +29,5 @@ SELECT p.proname,
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public'
-  AND p.proname IN ('elitext_replace_draft_invoice_lines','elitext_approve_payroll_run','elitext_post_accounting_journal')
+  AND p.proname IN ('elitext_replace_draft_invoice_lines','elitext_approve_payroll_run','elitext_post_accounting_journal','elitext_log_consent_event')
 ORDER BY p.proname;
