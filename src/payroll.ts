@@ -9,7 +9,9 @@ export function validateParams(p:Params){
  let prev=0;for(const [u,r] of p.bands){if(r<0||r>100)return "PAYE rates must be between 0 and 100.";if(u!==null){if(u<=prev)return "PAYE band limits must increase.";prev=u}}
  for(const k of ["nssfRate","shifRate","ahlEmp","ahlEr","insRate"] as const)if(!(p[k]>=0&&p[k]<=100))return `${k} must be between 0 and 100.`;
  if(!(p.nssfUel>p.nssfLel&&p.nssfLel>=0))return "NSSF upper earnings limit must be above the lower limit.";
- if(!["calendar","working"].includes(p.prorationBasis))return "Proration basis must be calendar or working days.";\n if(typeof p.deductUnpaidLeave!=="boolean")return "Unpaid leave deduction must be enabled or disabled.";\n for(const k of ["relief","shifMin","nita","insCap"] as const)if(!(p[k]>=0))return `${k} cannot be negative.`;
+ if(!["calendar","working"].includes(p.prorationBasis))return "Proration basis must be calendar or working days.";
+ if(typeof p.deductUnpaidLeave!=="boolean")return "Unpaid leave deduction must be enabled or disabled.";
+ for(const k of ["relief","shifMin","nita","insCap"] as const)if(!(p[k]>=0))return `${k} cannot be negative.`;
  return ""}
 export type Inp={basic:number;allowances:number;piece?:number;bonus:number;overtime:number;otherDed:number;insurance:number;resident:boolean;exempt:{paye?:string|null;nssf?:string|null;shif?:string|null;ahl?:string|null}};
 export function compute(i:Inp,p:Params){
