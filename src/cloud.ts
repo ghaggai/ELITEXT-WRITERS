@@ -1266,6 +1266,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   const hash=await invoiceHash(payload);
   if(verified!==hash)throw new Error("The server-confirmed invoice lines differ from the desktop draft.");
   const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[localInvoiceId]);
+  for(const oldLine of remoteLines)await xs("DELETE FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND cloud_id=?",[org,device,String(oldLine.id)]);
   await saveInvoiceLineMaps(localInvoiceId,localLines.map((line:any)=>Number(line.id)),lines,payload.lines);
   await saveSharedDomainMap("invoice",String(localInvoiceId),String(map.cloud_id),Number(r.version),verified);
  };
