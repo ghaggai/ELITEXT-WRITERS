@@ -791,3 +791,14 @@ describe("V14 mapped credit note issue transition",()=>{
   expect(adapter).toContain('status:"Issued"');
  });
 });
+
+describe("V14 posted journal conflict recheck",()=>{
+ it("clears a posted journal conflict only when the complete immutable cloud and local payloads match",()=>{
+  const start=cloud.indexOf("async function syncAccountingJournals");
+  const end=cloud.indexOf("async function syncBankReconciliations",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("const remoteHash=await sharedDomainFingerprint(await remotePayload(remote[0]))");
+  expect(adapter).toContain("if(remoteHash===hash)await saveSharedDomainMap");
+  expect(adapter).toContain("post a correcting journal rather than overwriting either ledger");
+ });
+});
