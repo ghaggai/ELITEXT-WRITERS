@@ -2702,9 +2702,10 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
  const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
  const fingerprint=(v:any)=>sharedDomainFingerprint(v);
- const canAssignOrders=await cloudPermission("orders.assign",token),canUpdateStages=await cloudPermission("orders.update_stage",token);
+ const canAssignOrders=await cloudPermission("orders.assign",token),canUpdateStages=await cloudPermission("orders.update_stage",token),canReviewOrders=await cloudPermission("orders.review",token)||canUpdateStages;
  if(canAssignOrders||canUpdateStages||allowed("orders.view")){
   const workflows=await apiPaged("/rest/v1/elitext_order_workflows?select=order_id,assigned_to,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc",limit,token) as any[];
+  const cloudOrders=await apiPaged("/rest/v1/elitext_orders?select=id,version,pages_submitted,pages_approved,status&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
   if(canAssignOrders||canUpdateStages){
    const localOrders=await q("SELECT id,writer_id,status FROM orders ORDER BY id LIMIT ?",[limit]);
    for(const order of localOrders){
@@ -2724,13 +2725,18 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
        if(updated?.version)version=Number(updated.version);
       }
      }
-     if(canUpdateStages){
-      const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Submitted:"Quality Review",Revision:"Revision",Approved:"Ready for Delivery",Completed:"Delivered",Paused:"Paused"};
+     const remoteOrder=cloudOrders.find((r:any)=>r.id===orderMap.cloud_id);
+     const current=workflows.find((w:any)=>w.order_id===orderMap.cloud_id)?.production_stage;
+     if(order.status==="Submitted"&&["Drafting","Editing","Revision"].includes(String(current))&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
+      const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
+      if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
+     }else if(["Approved","Revision"].includes(String(order.status))&&current==="Quality Review"&&canReviewOrders){
+      const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:String(order.status),p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
+      if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
+     }else if(canUpdateStages){
+      const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Revision:"Revision",Completed:"Delivered",Paused:"Paused"};
       const desired=stageByStatus[String(order.status)]||null;
-      const current=workflows.find((w:any)=>w.order_id===orderMap.cloud_id)?.production_stage;
-      if(desired&&desired!==current){
-       await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:desired,p_expected_version:version})},token);
-      }
+      if(desired&&desired!==current)await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:desired,p_expected_version:version})},token);
      }
     }catch(error){fail("production_order",String(order.id),error)}
    }
@@ -2741,8 +2747,9 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
     const orderId=Number(mapped[0].local_id),writerUser=await localUserForCloud(wf.assigned_to);
     const writer=writerUser?await q("SELECT id FROM writers WHERE user_id=?",[writerUser.id]):[];
     const stageStatus:Record<string,string>={"Not Started":"New",Drafting:"Assigned",Editing:"In Progress","Quality Review":"Submitted",Revision:"Revision","Ready for Delivery":"Approved",Delivered:"Completed",Paused:"Paused"};
-    const status=stageStatus[wf.production_stage]||"New";
-    await sharedApplyLocal(()=>xs("UPDATE orders SET writer_id=?,status=? WHERE id=?",[writer[0]?.id??null,status,orderId]));
+    const remoteOrder=cloudOrders.find((r:any)=>r.id===wf.order_id);
+    const status=remoteOrder?.status||stageStatus[wf.production_stage]||"New";
+    await sharedApplyLocal(()=>xs("UPDATE orders SET writer_id=?,status=?,pages_submitted=?,pages_approved=? WHERE id=?",[writer[0]?.id??null,status,remoteOrder?.pages_submitted??null,remoteOrder?.pages_approved??null,orderId]));
    }catch(error){fail("production_order",String(wf.order_id),error)}
   }
  }
