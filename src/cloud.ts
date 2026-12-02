@@ -3025,7 +3025,6 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
      if(!map||!local.length)continue;
      if(remote.currency!=="KES"){await sharedDomainConflict("writer_rate",localKey,"Cloud writer rate currency is not supported by the desktop KES rate model.");continue;}
      if(Number(remote.version)>Number(map.base_remote_version)){
-      const localHash=await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:Number(local[0].rate_cents),currency:"KES",effective_from:remote.effective_from,effective_to:remote.effective_to});
       const remoteHash=await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:remote.rate_cents,currency:remote.currency,effective_from:remote.effective_from,effective_to:remote.effective_to});
       const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='writer_rate' AND local_key=? AND status='pending' LIMIT ?",[org,device,localKey,1]);
       if(!pending.length){await sharedApplyLocal(()=>xs("UPDATE writer_rates SET rate_cents=? WHERE writer_id=? AND service_id=?",[remote.rate_cents,writerId,serviceId]));await saveSharedDomainMap("writer_rate",localKey,String(remote.id),Number(remote.version),remoteHash);}
