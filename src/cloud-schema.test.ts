@@ -62,3 +62,16 @@ describe("V3.11 core cloud data migration",()=>{
     expect(migration).not.toMatch(/grant[^;]*delete/i);
   });
 });
+
+const payrollApprovalMigration=fs.readFileSync(
+  new URL("../supabase/migrations/20261202121000_payroll_first_approver_update_access.sql", import.meta.url),
+  "utf8"
+);
+describe("V14 first-level payroll approver RLS correction",()=>{
+ it("allows payroll.approve_l1 to update the run version while preserving permission gates",()=>{
+  expect(payrollApprovalMigration).toContain("payroll.approve_l1");
+  expect(payrollApprovalMigration).toContain("USING");
+  expect(payrollApprovalMigration).toContain("WITH CHECK");
+  expect(payrollApprovalMigration).toContain("DROP POLICY IF EXISTS payroll_runs_update");
+ });
+});
