@@ -59,7 +59,7 @@ export default function PayrollWorkspace({session}:{session:WebSession}){
    const p=selectedParams.parameters as Params;const invalid=validateParams(p);if(invalid)throw new Error(invalid);
    const monthEnd=lastDay(period);
    const slipsOut:any[]=[];
-   for(const employee of employees.filter(e=>["Active","On leave"].includes(e.status)&&e.start_date<=monthEnd&&(!e.end_date||e.end_date>=period+"-01"))){
+   for(const employee of employees.filter(e=>(["Active","On leave"].includes(e.status)||(e.status==="Terminated"&&!!e.end_date))&&e.start_date<=monthEnd&&(!e.end_date||e.end_date>=period+"-01"))){
     const history=comp.filter(c=>c.employee_id===employee.id&&c.effective_from<=monthEnd).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
     if(!history.length)continue;
     const employedFrom=employee.start_date>period+"-01"?employee.start_date:period+"-01",employedTo=employee.end_date&&employee.end_date<monthEnd?employee.end_date:monthEnd;\n    const unpaidDays=p.deductUnpaidLeave===false?0:approvedUnpaidLeaveDays(employedFrom,employedTo,leaveRows.filter(l=>l.employee_id===employee.id).map(l=>({from_date:l.from_date,to_date:l.to_date,status:l.status,leave_type:l.leave_type})));\n    const pr=prorate({period,start:employee.start_date,end:employee.end_date,comps:history.map(c=>({from:c.effective_from,basic:Number(c.basic_salary_cents),allow:Number(c.regular_allowances_cents)})),basis:p.prorationBasis||"calendar",unpaidDays});
