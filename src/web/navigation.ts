@@ -1,16 +1,24 @@
 import type { WebSession } from "./cloud";
-export type WebSection="dashboard"|"clients"|"services"|"leads"|"orders"|"campaigns"|"consent"|"onboarding"|"team"|"finance"|"people"|"accounting"|"payroll";
+export type WebSection="dashboard"|"leads"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"people"|"attendance"|"payroll"|"billing-reports"|"users";
 export type WebNavItem={id:WebSection;label:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
 const has=(p:string[],g:string[])=>p.some(x=>g.includes(x));
-/** Only real browser workspaces are registered here; no cosmetic links to missing pages. */
+const finance=(s:WebSession,p:string[])=>admin(s)||has(p,["finance.view","finance.manage"]);
+const hr=(s:WebSession,p:string[])=>admin(s)||has(p,["hr.view","hr.manage"]);
+const accounting=(s:WebSession,p:string[])=>admin(s)||has(p,["accounting.view","accounting.post","accounting.manage"]);
+const payroll=(s:WebSession,p:string[])=>admin(s)||has(p,["payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config"]);
+/** Navigation follows the desktop information architecture. Every item routes to a working browser workspace. */
 export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true}]},
 {id:"work",label:"Sales & Delivery",items:[
-{id:"leads",label:"Leads",table:"elitext_leads",visible:()=>true},{id:"clients",label:"Clients",table:"elitext_clients",visible:()=>true},{id:"orders",label:"Orders",table:"elitext_orders",visible:()=>true},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:()=>true},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
-{id:"finance",label:"Finance",items:[{id:"finance",label:"Finance",visible:(s,p)=>admin(s)||has(["finance.view","finance.manage"],p)},{id:"accounting",label:"Accounting",visible:(s,p)=>admin(s)||has(["accounting.view","accounting.post","accounting.manage"],p)}]},
-{id:"people",label:"HR & Payroll",items:[{id:"people",label:"People & HR",visible:(s,p)=>admin(s)||has(["hr.view","hr.manage"],p)},{id:"payroll",label:"Payroll",visible:(s,p)=>admin(s)||has(["payroll.view","payroll.prepare","payroll.approve","payroll.approve_l1","payroll.pay","payroll.config"],p)}]},
-{id:"admin",label:"Administration",items:[{id:"team",label:"Team Access",visible:s=>admin(s)}]}];
+{id:"leads",label:"Sales",table:"elitext_leads",visible:()=>true},{id:"clients",label:"Clients",table:"elitext_clients",visible:()=>true},{id:"orders",label:"Orders",table:"elitext_orders",visible:()=>true},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:()=>true},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
+{id:"finance",label:"Finance",items:[
+{id:"invoices",label:"Invoices",visible:finance},{id:"payments",label:"Payments",visible:finance},{id:"credit-notes",label:"Credit notes",visible:finance},{id:"refunds",label:"Refunds",visible:finance},{id:"expenses",label:"Expenses",visible:finance},{id:"suppliers",label:"Suppliers",visible:finance},{id:"accounting",label:"Accounting",visible:accounting}]},
+{id:"people",label:"HR & Payroll",items:[
+{id:"people",label:"Employees",visible:hr},{id:"attendance",label:"Attendance & Leave",visible:hr},{id:"payroll",label:"Payroll",visible:payroll}]},
+{id:"reports",label:"Reports",items:[{id:"billing-reports",label:"Billing Reports",visible:accounting}]},
+{id:"admin",label:"Administration",items:[{id:"users",label:"Users & Roles",visible:s=>admin(s)}]}
+];
 export const WEB_SECTIONS:WebNavItem[]=WEB_NAV_GROUPS.flatMap(g=>g.items);
 export function visibleWebGroups(session:WebSession,permissions:string[]){return WEB_NAV_GROUPS.map(g=>({...g,items:g.items.filter(i=>i.visible(session,permissions))})).filter(g=>g.items.length>0)}
