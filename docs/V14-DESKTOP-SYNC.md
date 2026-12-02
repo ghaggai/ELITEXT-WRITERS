@@ -39,7 +39,7 @@ The existing operational protocol continues to synchronise clients, services, le
 ## Important safety rules
 
 - The server revalidates payroll calculations. A desktop calculation rejected by the cloud is surfaced; the adapter does not bypass the validation.
-- Payroll approval identities are not impersonated. Each local approval level is sent only when the original local approver is signed in; prior cloud approvals are treated as authoritative, and a missing approver identity is held for review. First-level permission now matches the desktop rule: payroll.approve or payroll.approve_l1 may approve level one, while the final level requires payroll.approve.
+- Payroll approval identities are not impersonated. Each local approval level is sent only when the original local approver is signed in; prior cloud approvals are treated as authoritative, and a missing approver identity is held for review. First-level permission now matches the desktop rule: payroll.approve or payroll.approve_l1 may approve level one, while the final level requires payroll.approve. Approval-only devices can download the minimum employee identity data needed to map existing payslips and approve an already-prepared run; they cannot create runs or download compensation and tax profiles.
 - Posted journals, payments and refunds are immutable. Corrections require new correcting records.
 - Invoice and credit-note totals are checked against line calculations before upload.
 - A first-upload collision with different content becomes a conflict. The adapter does not overwrite the other device's record.
