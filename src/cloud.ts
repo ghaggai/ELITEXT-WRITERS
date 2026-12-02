@@ -1058,8 +1058,9 @@ async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyn
 async function syncHrLeaveAndCompensation(token:string,limit:number,result:SharedDesktopSyncResult){
  const org=membership!.organization_id;
  const employeeMap=async(localId:number)=>sharedDomainMap("employee",String(localId));
- if(await cloudPermission("hr.manage",token)){
-  const rows=await q("SELECT * FROM leave_requests ORDER BY id LIMIT ?",[limit]);
+ const canManageHr=await cloudPermission("hr.manage",token),canSelfRequest=allowed("self.service")&&membership!.role==="employee";
+ if(canManageHr||canSelfRequest){
+  const rows=canManageHr?await q("SELECT * FROM leave_requests ORDER BY id LIMIT ?",[limit]):await q("SELECT * FROM leave_requests WHERE requested_by=? ORDER BY id LIMIT ?",[me().username,limit]);
   for(const row of rows){
    const key=String(row.id);if(!await sharedDomainDue("leave_request",key))continue;
    const map=await sharedDomainMap("leave_request",key);
@@ -1096,7 +1097,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }catch(error){await sharedDomainFailure("leave_request",key,error);result.errors.push({entity:"leave_request",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
- if(await cloudPermission("payroll.prepare",token)){
+ if(canManageHr||await cloudPermission("payroll.prepare",token)){
   const rows=await q("SELECT * FROM employee_comp ORDER BY id LIMIT ?",[limit]);
   for(const row of rows){
    const key=String(row.id);if(!await sharedDomainDue("employee_compensation",key))continue;
@@ -1115,7 +1116,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }catch(error){await sharedDomainFailure("employee_compensation",key,error);result.errors.push({entity:"employee_compensation",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
  }
-  if(await cloudPermission("payroll.prepare",token)){
+  if(canManageHr||await cloudPermission("payroll.prepare",token)){
   const remoteRows=await api("/rest/v1/elitext_payroll_compensation?select=id,employee_id,effective_from,basic_salary_cents,regular_allowances_cents,note,created_by&organization_id=eq."+encodeURIComponent(org)+"&order=effective_from.asc&limit="+limit,{method:"GET"},token) as any[];
   if(!Array.isArray(remoteRows))throw new Error("The cloud compensation history is invalid.");
   for(const remote of remoteRows){
@@ -1138,7 +1139,7 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
    }
   }
  }
- if(await cloudPermission("hr.manage",token)){
+ if(canManageHr||canSelfRequest){
   const remoteLeaves=await api("/rest/v1/elitext_hr_leave_requests?select=id,employee_id,leave_type,from_date,to_date,reason,status,decision_note,version,requested_by,decided_by,decided_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc&limit="+limit,{method:"GET"},token) as any[];
   if(!Array.isArray(remoteLeaves))throw new Error("The cloud leave-request list is invalid.");
   for(const remote of remoteLeaves){
