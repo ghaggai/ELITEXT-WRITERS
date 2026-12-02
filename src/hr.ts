@@ -62,7 +62,7 @@ export async function prepareRun(period:string){must("payroll.prepare");if(!/^\d
  try{for(const e of emps){const comps=(await q("SELECT effective_from `from`,basic_cents basic,allowances_cents allow FROM employee_comp WHERE employee_id=? AND effective_from<=? ORDER BY effective_from,id",[e.id,end])) as any[],
    w=(await q("SELECT id FROM writers WHERE employee_id=?",[e.id]))[0],earns=w?await q("SELECT id,gross_cents+bonus_cents v FROM writer_earnings WHERE writer_id=? AND status='Approved' AND payroll_slip_id IS NULL",[w.id]):[],piece=earns.reduce((s:number,r:any)=>s+r.v,0);
   const eFrom=e.start_date>ps?e.start_date:ps,eTo=e.end_date&&e.end_date<end?e.end_date:end;let unpaid=0;
-  if(ded)unpaid=approvedUnpaidLeaveDays(eFrom,eTo,await q("SELECT l.from_date,l.to_date,l.status,l.type leave_type,t.paid is_paid FROM leave_requests l JOIN leave_types t ON t.type=l.type WHERE l.employee_id=? AND l.status='Approved' AND t.paid=0 AND l.from_date<=? AND l.to_date>=?",[e.id,eTo,eFrom]));
+  if(ded)unpaid=approvedUnpaidLeaveDays(eFrom,eTo,await q("SELECT from_date,to_date,status,type leave_type FROM leave_requests WHERE employee_id=? AND status='Approved' AND type='Unpaid' AND from_date<=? AND to_date>=?",[e.id,eTo,eFrom]));
   const pr=prorate({period,start:e.start_date,end:e.end_date,comps,basis,holidays:hol,unpaidDays:unpaid});
   if((pr.none||!comps.length)&&!piece){skipped.push(e.full_name);continue}
   const extra:string[]=[];if(pr.note&&comps.length&&!pr.none)extra.push(pr.note);
