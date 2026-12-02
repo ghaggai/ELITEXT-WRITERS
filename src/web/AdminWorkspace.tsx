@@ -1,5 +1,5 @@
-import React,{useEffect,useMemo,useState} from "react";
-import {webAdminCreate,webAdminRows,webAdminUpdate,webRows,type AdminTable,type WebSession} from "./cloud";
+import React,{useEffect,useState} from "react";
+import {webAdminCreate,webAdminRows,webAdminUpdate,webMyPermissions,webRows,type WebSession} from "./cloud";
 
 type Area="finance"|"people";
 const financeTabs=[["invoices","Invoices"],["expenses","Expenses"],["suppliers","Suppliers"]] as const;
@@ -13,7 +13,6 @@ export default function AdminWorkspace({session,area}:{session:WebSession;area:A
  const [invoices,setInvoices]=useState<any[]>([]),[payments,setPayments]=useState<any[]>([]),[expenses,setExpenses]=useState<any[]>([]),[leave,setLeave]=useState<any[]>([]);
  const [form,setForm]=useState<any>({}),[editing,setEditing]=useState<any>(null),[showForm,setShowForm]=useState(false);
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState(""),[query,setQuery]=useState("");
- const [clientsLoaded,setClientsLoaded]=useState(false);
  const isAdmin=["owner","admin"].includes(session.role);
  const viewPermission=area==="finance"?"finance.view":"hr.view";
  const managePermission=area==="finance"?"finance.manage":"hr.manage";
@@ -23,7 +22,7 @@ export default function AdminWorkspace({session,area}:{session:WebSession;area:A
  const load=async()=>{
   setLoading(true);setError("");
   try{
-   const grants=isAdmin?["finance.view","finance.manage","hr.view","hr.manage"]:await (async()=>{const {webMyPermissions}=await import("./cloud");return webMyPermissions(session)})();
+   const grants=isAdmin?["finance.view","finance.manage","hr.view","hr.manage"]:await webMyPermissions(session);
    setPermissions(grants);
    if(area==="finance"){
     const [iv,pay,ex,sup,cl]=await Promise.all([
@@ -31,7 +30,7 @@ export default function AdminWorkspace({session,area}:{session:WebSession;area:A
      webAdminRows(session,"elitext_finance_expenses"),webAdminRows(session,"elitext_finance_suppliers"),
      webRows(session,"elitext_clients")
     ]);
-    setInvoices(iv);setPayments(pay);setExpenses(ex);setSuppliers(sup);setClients(cl);setClientsLoaded(true);
+    setInvoices(iv);setPayments(pay);setExpenses(ex);setSuppliers(sup);setClients(cl);
    }else{
     const [emp,lv]=await Promise.all([webAdminRows(session,"elitext_hr_employees"),webAdminRows(session,"elitext_hr_leave_requests")]);
     setEmployees(emp);setLeave(lv);
