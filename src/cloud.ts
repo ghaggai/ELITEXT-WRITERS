@@ -962,17 +962,20 @@ async function saveSharedDomainMap(entity:string,localKey:string,cloudId:string,
 }
 async function sharedDomainConflict(entity:string,localKey:string,message:string){
  await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
- await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
+ const predicate=entity==="payroll_parameter"?"local_key LIKE ?":"local_key=?",value=entity==="payroll_parameter"?localKey+":%":localKey;
+ await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending'",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,value]);
 }
 async function sharedDomainFailure(entity:string,localKey:string,error:unknown){
- const message=String((error as Error)?.message||error).slice(0,500);
- await xs("UPDATE sync_shared_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+'||CASE WHEN attempt_count>=7 THEN 3600 ELSE 30*(1 << attempt_count) END||' seconds') WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[message,membership!.organization_id,await cloudDeviceId(),entity,localKey]);
+ const message=String((error as Error)?.message||error).slice(0,500),org=membership!.organization_id,device=await cloudDeviceId();
+ const predicate=entity==="payroll_parameter"?"local_key LIKE ?":"local_key=?";
+ const value=entity==="payroll_parameter"?localKey+":%":localKey;
+ await xs("UPDATE sync_shared_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+'||CASE WHEN attempt_count>=7 THEN 3600 ELSE 30*(1 << attempt_count) END||' seconds') WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending'",[message,org,device,entity,value]);
 }
 async function sharedDomainDue(entity:string,localKey:string):Promise<boolean>{
- const org=membership!.organization_id,device=await cloudDeviceId();
- const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending' LIMIT 1",[org,device,entity,localKey]);
+ const org=membership!.organization_id,device=await cloudDeviceId(),predicate=entity==="payroll_parameter"?"local_key LIKE ?":"local_key=?",value=entity==="payroll_parameter"?localKey+":%":localKey;
+ const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' LIMIT 1",[org,device,entity,value]);
  if(!pending.length)return true;
- const due=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,entity,localKey]);
+ const due=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,entity,value]);
  return due.length>0;
 }
 
@@ -1596,7 +1599,8 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
   return parameters;
  };
  for(const group of localGroups){
-  const key=String(group.effective_from),map=await sharedDomainMap("payroll_parameter",key);
+  const key=String(group.effective_from);if(!await sharedDomainDue("payroll_parameter",key))continue;
+  const map=await sharedDomainMap("payroll_parameter",key);
   try{
    const parameters=await toParameters(key),value={effective_from:key,parameters},hash=await sharedDomainFingerprint(value);
    if(!map&&canConfigure){
