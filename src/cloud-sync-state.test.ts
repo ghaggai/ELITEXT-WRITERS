@@ -627,3 +627,20 @@ describe("V14 read-only mapped employee refresh",()=>{
   expect(adapter).toContain("does not have hr.edit permission to publish them");
  });
 });
+
+describe("V14 read-only mapped supplier and expense refresh",()=>{
+ it("refreshes mapped supplier records without requiring supplier edit permission",()=>{
+  const start=cloud.indexOf("if(canViewSuppliers){");
+  const end=cloud.indexOf("const expenseStatus=",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(found.length)");
+  expect(adapter).toContain("localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint");
+ });
+ it("refreshes mapped expenses while preserving concurrent local edits",()=>{
+  const start=cloud.indexOf("if(canViewExpenses){");
+  const end=cloud.indexOf("async function syncSensitiveEmployeeProfiles",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("if(found.length)");
+  expect(adapter).toContain("Local and cloud expense details changed independently");
+ });
+});
