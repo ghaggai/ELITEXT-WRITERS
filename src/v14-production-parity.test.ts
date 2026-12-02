@@ -10,6 +10,7 @@ const orderActivity=read("supabase/migrations/20261202244000_order_activity_from
 const ownerMigration=read("supabase/migrations/20261202260000_owner_distributions_shared.sql");
 const ownerImport=read("supabase/migrations/20261202263000_import_existing_owner_distributions.sql");
 const ownerWorkspace=read("src/web/OwnerPayWorkspace.tsx");
+const myHrWorkspace=read("src/web/MyHRWorkspace.tsx");
 const localMigrations=read("src/v311-migrations.ts");
 const desktopSync=read("src/cloud.ts");
 const browserCloud=read("src/web/cloud.ts");
@@ -46,6 +47,8 @@ describe("V14 shared production schema",()=>{
   expect(ownerImport).toContain("source_local_id");
   expect(ownerWorkspace).toContain("Record an owner distribution");
   expect(ownerWorkspace).toContain("posted to the equity ledger");
+  expect(myHrWorkspace).toContain("Submit leave request");
+  expect(myHrWorkspace).toContain("My payslips");
   expect(cloudMigration).toContain("writer_earnings.approve");
   expect(cloudMigration).toContain("tasks.manage");
   expect(cloudMigration).not.toMatch(/grant[^;]*delete/i);
