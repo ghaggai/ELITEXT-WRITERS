@@ -85,3 +85,21 @@ describe("V14 permission-aware HR desktop adapters",()=>{
    expect(employeeAdapter).not.toContain(field);
  });
 });
+
+describe("V14 restricted payroll profile sync",()=>{
+ it("uses the dedicated payroll profile table and payroll.prepare permission",()=>{
+  expect(cloud).toContain("syncSensitiveEmployeeProfiles");
+  expect(cloud).toContain('cloudPermission("payroll.prepare"');
+  expect(cloud).toContain("elitext_payroll_tax_profiles");
+  expect(cloud).toContain("employee_payroll_profile");
+ });
+ it("uses optimistic profile versions and refuses conflicting sensitive edits",()=>{
+  const start=cloud.indexOf("async function syncSensitiveEmployeeProfiles");
+  const end=cloud.indexOf("export async function listSharedDesktopSyncConflicts",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("version=eq.");
+  expect(adapter).toContain("sharedDomainConflict");
+  expect(adapter).toContain("localProfileEmpty");
+  expect(adapter).toContain("sharedApplyLocal");
+ });
+});
