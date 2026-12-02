@@ -150,5 +150,23 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   sharedSyncTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at']),
   sharedSyncUpdateTrigger('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at'])
  ]
+},
+{
+ version:3022,
+ name:"V14 local credit notes and refunds for cloud finance record downloads",
+ sql:[
+  "CREATE TABLE IF NOT EXISTS credit_notes(id INTEGER PRIMARY KEY,number TEXT NOT NULL UNIQUE,invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,issue_date TEXT NOT NULL,reason TEXT NOT NULL,ccy TEXT NOT NULL CHECK(ccy IN('KES','USD','GBP','EUR')),subtotal REAL NOT NULL DEFAULT 0,tax REAL NOT NULL DEFAULT 0,total REAL NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN('draft','issued','void')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS credit_note_items(id INTEGER PRIMARY KEY,credit_note_id INTEGER NOT NULL REFERENCES credit_notes(id) ON DELETE RESTRICT,line_no INTEGER NOT NULL,description TEXT NOT NULL,qty REAL NOT NULL CHECK(qty>0),rate REAL NOT NULL CHECK(rate>=0),discount_pct REAL NOT NULL DEFAULT 0,total REAL NOT NULL DEFAULT 0,UNIQUE(credit_note_id,line_no))",
+  "CREATE TABLE IF NOT EXISTS refunds(id INTEGER PRIMARY KEY,payment_id INTEGER NOT NULL REFERENCES payments(id) ON DELETE RESTRICT,invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,amount REAL NOT NULL CHECK(amount>0),ccy TEXT NOT NULL CHECK(ccy IN('KES','USD','GBP','EUR')),date TEXT NOT NULL,method TEXT NOT NULL,reference TEXT NOT NULL UNIQUE,notes TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE INDEX IF NOT EXISTS ix_credit_notes_invoice ON credit_notes(invoice_id,issue_date)",
+  "CREATE INDEX IF NOT EXISTS ix_refunds_payment ON refunds(payment_id,date)",
+  sharedSyncTrigger('credit_notes','credit_note',['id','number','invoice_id','issue_date','reason','ccy','subtotal','tax','total','status','created_at']),
+  sharedSyncUpdateTrigger('credit_notes','credit_note',['id','number','invoice_id','issue_date','reason','ccy','subtotal','tax','total','status','created_at']),
+  sharedSyncTrigger('credit_note_items','credit_note_line',['id','credit_note_id','line_no','description','qty','rate','discount_pct','total'],'id','credit_note_id'),
+  sharedSyncUpdateTrigger('credit_note_items','credit_note_line',['id','credit_note_id','line_no','description','qty','rate','discount_pct','total'],'id','credit_note_id'),
+  sharedSyncTrigger('refunds','refund',['id','payment_id','invoice_id','amount','ccy','date','method','reference','notes','created_at']),
+  sharedSyncUpdateTrigger('refunds','refund',['id','payment_id','invoice_id','amount','ccy','date','method','reference','notes','created_at'])
+ ]
 }
+
 ];
