@@ -367,3 +367,19 @@ export async function webAdminUpdate(session:WebSession,table:AdminTable,id:stri
  if(!Array.isArray(rows)||rows.length!==1)throw new Error(expectedVersion===undefined?"The record was not updated. Refresh and check your access.":"This record changed on another device. Refresh before saving.");
  return rows[0];
 }
+
+export async function webOrderInstructions(session:WebSession,orderId:string){
+ const token=await webToken(session);
+ const rows=await allRows("/rest/v1/elitext_order_instructions?select=organization_id,order_id,instructions,version,updated_by,updated_at&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order_id=eq."+encodeURIComponent(orderId),token);
+ return rows[0]||null;
+}
+export async function webSaveOrderInstructions(session:WebSession,orderId:string,instructions:string,expectedVersion:number){
+ const token=await webToken(session),payload={instructions,updated_by:session.user.id};
+ const path="/rest/v1/elitext_order_instructions?organization_id=eq."+encodeURIComponent(session.organizationId)+"&order_id=eq."+encodeURIComponent(orderId);
+ const rows=await request(expectedVersion===0?"/rest/v1/elitext_order_instructions":path+(expectedVersion>0?"&version=eq."+encodeURIComponent(String(expectedVersion)):""),{
+  method:expectedVersion===0?"POST":"PATCH",headers:{"Prefer":"return=representation"},
+  body:JSON.stringify(expectedVersion===0?{...payload,organization_id:session.organizationId,order_id:orderId}:payload)
+ },token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Instructions changed or access was revoked. Refresh before saving.");
+ return rows[0];
+}
