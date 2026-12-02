@@ -219,3 +219,24 @@ describe("V14 payroll run and payslip sync",()=>{
   expect(cloud).toContain("sharedDomainConflict");
  });
 });
+
+describe("V14 invoice, payment, credit note and refund sync",()=>{
+ it("creates multi-line invoices through the server-side line and total validation RPC",()=>{
+  expect(cloud).toContain("syncInvoicesPaymentsAndAdjustments");
+  expect(cloud).toContain("/rpc/elitext_create_invoice_with_lines");
+  expect(cloud).toContain("The local invoice totals do not reconcile");
+  expect(cloud).toContain("sharedDomainConflict");
+ });
+ it("uses unique payment references and preserves immutable payment history",()=>{
+  expect(cloud).toContain("elitext_finance_payments");
+  expect(cloud).toContain("payment.reference");
+  expect(cloud).toContain("A payment with this reference already exists");
+ });
+ it("downloads credit notes and refunds only after their parent records are mapped",()=>{
+  expect(cloud).toContain("elitext_finance_credit_notes");
+  expect(cloud).toContain("elitext_finance_credit_note_lines");
+  expect(cloud).toContain("elitext_finance_refunds");
+  expect(cloud).toContain("entity_type='payment' AND cloud_id=?");
+  expect(migrations).toContain("version:3022");
+ });
+});
