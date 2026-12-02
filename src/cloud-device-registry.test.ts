@@ -114,8 +114,9 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(web).toContain('["owner","admin","staff"]');
   expect(webApp).toContain("visibleWebGroups(session,permissions)");
   expect(webApp).toContain("WEB_SECTIONS");
-  expect(master).toContain('const canManage=["owner","admin"].includes(session.role)');
-  expect(sales).toContain('const canManage=["owner","admin"].includes(session.role)');
+  expect(master).toContain('permissions.includes("clients.edit")');
+  expect(sales).toContain('permissions.includes("sales.edit")');
+  expect(sales).toContain('permissions.includes("orders.edit")');
  });
  it("enforces per-member order capabilities in the database",()=>{
   expect(teamWorkflow).toContain("create table if not exists public.elitext_member_permissions");
