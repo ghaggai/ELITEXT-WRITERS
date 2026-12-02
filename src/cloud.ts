@@ -973,9 +973,11 @@ async function sharedApplyLocal(work:()=>Promise<unknown>){
 }
 async function cloudPermission(permission:string,token:string):Promise<boolean>{
  if(!session||!membership)return false;
- if(["owner","admin"].includes(membership.role))return true;
- const rows=await api("/rest/v1/elitext_member_permissions?select=permission,allowed&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&user_id=eq."+encodeURIComponent(session.user.id)+"&permission=eq."+encodeURIComponent(permission),{method:"GET"},token) as any[];
- return Array.isArray(rows)&&rows.some(row=>row.permission===permission&&row.allowed===true);
+ if(membership.role==="owner")return true;
+ try{
+  const rows=await api("/rest/v1/elitext_member_permissions?select=permission,allowed&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&user_id=eq."+encodeURIComponent(session.user.id)+"&permission=eq."+encodeURIComponent(permission),{method:"GET"},token) as any[];
+  return Array.isArray(rows)&&rows.some(row=>row.permission===permission&&row.allowed===true);
+ }catch{return false;}
 }
 async function syncHrEmployees(token:string,limit:number,result:SharedDesktopSyncResult){
  if(!await cloudPermission("hr.manage",token))return;
