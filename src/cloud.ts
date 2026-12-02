@@ -2216,7 +2216,11 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
       await saveSharedDomainMap("journal_entry",key,remoteId,1,hash);
      }
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
-     await sharedDomainConflict("journal_entry",key,"Posted journals are immutable. A local mismatch requires a correcting journal, not an overwrite.");result.conflicts++;
+     const remote=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+     if(!Array.isArray(remote)||remote.length!==1||remote[0].status!=="posted")throw new Error("The mapped posted journal is missing or inaccessible.");
+     const remoteHash=await sharedDomainFingerprint(await remotePayload(remote[0]));
+     if(remoteHash===hash)await saveSharedDomainMap("journal_entry",key,map.cloud_id,map.base_remote_version,hash);
+     else{await sharedDomainConflict("journal_entry",key,"Posted journals are immutable. Local and cloud content still differ; post a correcting journal rather than overwriting either ledger.");result.conflicts++;}
     }
    }catch(error){await sharedDomainFailure("journal_entry",key,error);result.errors.push({entity:"journal_entry",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
   }
