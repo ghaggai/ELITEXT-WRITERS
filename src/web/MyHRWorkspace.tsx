@@ -16,8 +16,8 @@ export default function MyHRWorkspace({session}:{session:WebSession}){
   ]);
   const own=employees.find((e:any)=>e.user_id===session.user.id)||null;
   setEmployee(own);
-  setLeave(leaveRows.filter((x:any)=>!own||x.employee_id===own.id));
-  setSlips(payslips.filter((x:any)=>!own||x.employee_id===own.id).sort((a:any,b:any)=>String(b.period||"").localeCompare(String(a.period||""))));
+  setLeave(own?leaveRows.filter((x:any)=>x.employee_id===own.id):[]);
+  setSlips((own?payslips.filter((x:any)=>x.employee_id===own.id):[]).sort((a:any,b:any)=>String(b.period||"").localeCompare(String(a.period||""))));
  }catch(e){setError((e as Error).message)}finally{setLoading(false)}};
  useEffect(()=>{void load()},[session]);
  const submit=async(e:React.FormEvent)=>{e.preventDefault();if(!employee){setError("Your account is not linked to an employee profile. Ask HR to link it before requesting leave.");return;}setSaving(true);setError("");setNotice("");try{
