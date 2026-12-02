@@ -2295,6 +2295,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
    const localHash=await sharedDomainFingerprint(accountValue(localRows[0])),remoteVersion=version(r.updated_at);
    if(localHash===hash){await saveSharedDomainMap("account",localId,String(r.id),remoteVersion,hash);continue;}
    if(localHash===map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint){
+    if(String(localRows[0].code)!==String(r.code)){await sharedDomainConflict("account",localId,"A cloud chart-of-accounts code changed. Account codes are stable ledger identities and cannot be silently rewritten.");result.conflicts++;continue;}
     await sharedApplyLocal(()=>xs("UPDATE accounts SET name=?,type=?,ccy=?,is_cash=?,system=?,active=? WHERE id=?",[r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0,Number(localId)]));
     await saveSharedDomainMap("account",localId,String(r.id),remoteVersion,hash);continue;
    }
