@@ -1022,7 +1022,9 @@ async function sharedDomainDue(entity:string,localKey:string):Promise<boolean>{
  const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' LIMIT 1",[org,device,entity,value]);
  if(!pending.length)return true;
  const due=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) LIMIT 1",[org,device,entity,value]);
- return due.length>0;
+ if(!due.length)return false;
+ await xs("UPDATE sync_shared_outbox SET last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP)",[org,device,entity,value]);
+ return true;
 }
 
 async function sharedApplyLocal(work:()=>Promise<unknown>){
@@ -1697,7 +1699,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
    let cloudRunId=map?.cloud_id||"";
    const pendingRunEvents=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payroll_run' AND local_key=? AND status='pending' LIMIT 1",[org,device,key]);
    const localSlipIds=await q("SELECT id FROM payslips WHERE run_id=?",[Number(run.id)]);let hasPendingSlipEvent=false;
-   for(const slip of localSlipIds){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlipEvent=true;break;}}
+   for(const slip of localSlipIds){if(await sharedDomainDue("payslip",String(slip.id))){const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='payslip' AND local_key=? AND status='pending' LIMIT 1",[org,device,String(slip.id)]);if(pending.length){hasPendingSlipEvent=true;break;}}}
    if(map&&!pendingRunEvents.length&&!hasPendingSlipEvent)continue;
    const canPushRunStatus=!map||pendingRunEvents.length>0;
    try{
