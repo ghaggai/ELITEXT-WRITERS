@@ -154,6 +154,9 @@ describe.skipIf(!DatabaseSync)("V3.7 statement import and auto-match",()=>{
   await expect(RC.importStatement(id,"Date,Amount,Currency\n2026-10-01,5,USD","x.csv")).rejects.toThrow(/USD/);await expect(RC.matchLine(lines[0].id,999999)).rejects.toThrow();
   await RC.unmatchLine(lines[0].id);expect((await RC.statementLines(id))[0].status).toBe("Unmatched");await RC.matchLine(lines[0].id,Q("SELECT ledger_line_id l FROM statement_lines WHERE id=?",[lines[1].id])[0].l).catch(()=>{});
   await RC.autoMatchRecon(id);await RC.deleteDraft(id);expect(Q("SELECT COUNT(*) n FROM statement_lines")[0].n).toBe(0)});
+ it("keeps identical transactions from one file and still ignores them on re-import",async()=>{
+  as("boss",[],true);const id=await RC.startRecon("1020","2026-10-31",0);const csv="Date,Details,Amount\n2026-10-12,Transaction charge,-50.00\n2026-10-12,Transaction charge,-50.00\n";
+  expect((await RC.importStatement(id,csv,"twice.csv")).added).toBe(2);const again=await RC.importStatement(id,csv,"twice.csv");expect(again.added).toBe(0);expect(again.skipped).toBe(2);await RC.deleteDraft(id)});
 });
 describe.skipIf(!DatabaseSync)("V3.7b dashboard shows bad debts in the currency they were written off in",()=>{
  it("a $12 write-off (about KES 1,500) shows as $12.00, not $1,500",async()=>{
