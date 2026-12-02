@@ -925,6 +925,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
  return result;
 }
@@ -1166,7 +1167,11 @@ async function syncSensitiveEmployeeProfiles(token:string,limit:number,result:Sh
   const local=localRows[0],remoteValue={employee_id:String(r.employee_id),id_number:r.id_number||null,kra_pin:r.kra_pin||null,nssf_number:r.nssf_number||null,shif_number:r.shif_number||null,bank_name:r.bank_name||null,bank_account:r.bank_account||null,resident:!!r.resident,insurance_premiums_cents:Number(r.insurance_premiums_cents||0),other_deductions_cents:Number(r.other_deductions_cents||0),paye_exemption:r.paye_exemption||null,nssf_exemption:r.nssf_exemption||null,shif_exemption:r.shif_exemption||null,ahl_exemption:r.ahl_exemption||null};
   const localValue={employee_id:String(r.employee_id),id_number:local.id_number||null,kra_pin:local.kra_pin||null,nssf_number:local.nssf_no||null,shif_number:local.shif_no||null,bank_name:null,bank_account:local.bank_info||null,resident:!!Number(local.resident),insurance_premiums_cents:Number(local.insurance_cents||0),other_deductions_cents:Number(local.other_ded_cents||0),paye_exemption:local.paye_exempt||null,nssf_exemption:local.nssf_exempt||null,shif_exemption:local.shif_exempt||null,ahl_exemption:local.ahl_exempt||null};
   const remoteHash=await sharedDomainFingerprint(remoteValue),localHash=await sharedDomainFingerprint(localValue);
-  if(localHash!==remoteHash){await result.errors.push({entity:"employee_payroll_profile",localId:String(localId),message:"A cloud payroll profile exists for this employee but the local profile differs. Resolve the identity before applying sensitive details."});continue;}
+  const localProfileEmpty=!local.id_number&&!local.kra_pin&&!local.nssf_no&&!local.shif_no&&!local.bank_info&&Number(local.insurance_cents||0)===0&&Number(local.other_ded_cents||0)===0&&!local.paye_exempt&&!local.nssf_exempt&&!local.shif_exempt&&!local.ahl_exempt;
+  if(localHash!==remoteHash&&!localProfileEmpty){result.errors.push({entity:"employee_payroll_profile",localId:String(localId),message:"A cloud payroll profile exists for this employee but the local profile differs. Resolve the identity before applying sensitive details."});continue;}
+  if(localHash!==remoteHash){
+   await sharedApplyLocal(()=>xs("UPDATE employees SET id_number=?,kra_pin=?,nssf_no=?,shif_no=?,bank_info=?,resident=?,insurance_cents=?,other_ded_cents=?,paye_exempt=?,nssf_exempt=?,shif_exempt=?,ahl_exempt=? WHERE id=?",[r.id_number,r.kra_pin,r.nssf_number,r.shif_number,r.bank_account,Number(r.resident),Number(r.insurance_premiums_cents),Number(r.other_deductions_cents),r.paye_exemption,r.nssf_exemption,r.shif_exemption,r.ahl_exemption,localId]));
+  }
   await saveSharedDomainMap("employee_payroll_profile",String(localId),String(r.id),Number(r.version),remoteHash);
  }
 }
