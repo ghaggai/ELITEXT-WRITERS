@@ -1183,6 +1183,15 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud invoice is missing or inaccessible.");
      const r=remote[0],remoteLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",{method:"GET"},token) as any[];
      const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:remoteLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
+     if(row.status==="sent"&&r.status==="Draft"){
+      const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+Number(r.version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
+      if(!Array.isArray(issued)||issued.length!==1){await sharedDomainConflict("invoice",key,"The invoice changed in the cloud before it could be issued.");result.conflicts++;continue;}
+      await saveSharedDomainMap("invoice",key,map.cloud_id,Number(issued[0].version),hash);
+      continue;
+     }
+     if(row.status==="cancelled"&&r.status!=="Void"){await sharedDomainConflict("invoice",key,"The desktop invoice is cancelled but the cloud invoice is not void. Use the cloud void workflow before resolving this conflict.");result.conflicts++;continue;}
+     if(r.status==="Void"&&row.status!=="cancelled"){await sharedApplyLocal(()=>xs("UPDATE invoices SET status='cancelled' WHERE id=?",[Number(row.id)]));await saveSharedDomainMap("invoice",key,map.cloud_id,Number(r.version),remoteHash);continue;}
+     if(row.status==="draft"&&r.status!=="Draft"){await sharedApplyLocal(()=>xs("UPDATE invoices SET status='sent' WHERE id=?",[Number(row.id)]));}
      if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("invoice",key,"Invoice header or line items changed independently on both devices. Neither copy was overwritten.");result.conflicts++;continue;}
      if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
       const localStatus=String(row.status),remoteStatus=String(r.status);
