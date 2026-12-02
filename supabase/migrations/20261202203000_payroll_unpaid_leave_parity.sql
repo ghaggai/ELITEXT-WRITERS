@@ -22,7 +22,7 @@ begin
  for v_line in select value from jsonb_array_elements(p_slips) loop
   v_emp:=(v_line->>'employee_id')::uuid;
   if (select count(*) from jsonb_array_elements(p_slips) as entries(value) where entries.value->>'employee_id'=v_emp::text)<>1 then raise exception 'Duplicate employee in payroll run';end if;
-  select * into v_employee from public.elitext_hr_employees e where e.organization_id=p_organization_id and e.id=v_emp and e.status in ('Active','On leave') and e.start_date<=v_end and (e.end_date is null or e.end_date>=v_start);
+  select * into v_employee from public.elitext_hr_employees e where e.organization_id=p_organization_id and e.id=v_emp and (e.status in ('Active','On leave') or (e.status='Terminated' and e.end_date is not null)) and e.start_date<=v_end and (e.end_date is null or e.end_date>=v_start);
   if not found then raise exception 'Employee % is not eligible for this payroll period',v_emp;end if;
   select coalesce(jsonb_agg(jsonb_build_object('effective_from',c.effective_from,'basic',c.basic_salary_cents,'allowances',c.regular_allowances_cents) order by c.effective_from),'[]'::jsonb)
    into v_comp_rows from public.elitext_payroll_compensation c where c.organization_id=p_organization_id and c.employee_id=v_emp and c.effective_from<=v_end;
