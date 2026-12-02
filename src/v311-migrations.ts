@@ -200,5 +200,66 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   sharedSyncUpdateTrigger('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','requested_by','decided_by','decided_at','decision_note','created_at'],'id','employee_id')
  ]
 }
+,
+{
+ version:3024,
+ name:"V14 organisation and device scoped shared outbox triggers",
+ sql:[
+  "ALTER TABLE sync_shared_outbox ADD COLUMN organization_id TEXT",
+  "ALTER TABLE sync_shared_outbox ADD COLUMN device_id TEXT",
+  "UPDATE sync_shared_outbox SET organization_id=(SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),device_id=(SELECT value FROM sync_metadata WHERE key='cloud_device_id') WHERE organization_id IS NULL AND device_id IS NULL",
+  "CREATE INDEX IF NOT EXISTS ix_shared_outbox_org_device_pending ON sync_shared_outbox(organization_id,device_id,status,next_attempt_at,created_at,id)",
+  ...[
+   "trg_shared_sync_suppliers","trg_shared_sync_suppliers_update","trg_shared_sync_expenses","trg_shared_sync_expenses_update",
+   "trg_shared_sync_employees","trg_shared_sync_employees_update","trg_shared_sync_employee_comp","trg_shared_sync_employee_comp_update",
+   "trg_shared_sync_leave_requests","trg_shared_sync_leave_requests_update","trg_shared_sync_invoices","trg_shared_sync_invoices_update",
+   "trg_shared_sync_invoice_items","trg_shared_sync_invoice_items_update","trg_shared_sync_payments","trg_shared_sync_payments_update",
+   "trg_shared_sync_accounts","trg_shared_sync_accounts_update","trg_shared_sync_exchange_rates","trg_shared_sync_exchange_rates_update",
+   "trg_shared_sync_journal_entries","trg_shared_sync_journal_entries_update","trg_shared_sync_journal_lines",
+   "trg_shared_sync_payroll_params","trg_shared_sync_payroll_runs","trg_shared_sync_payroll_runs_update",
+   "trg_shared_sync_payslips","trg_shared_sync_payslips_update","trg_shared_sync_orders","trg_shared_sync_order_instructions",
+   "trg_shared_sync_credit_notes","trg_shared_sync_credit_notes_update","trg_shared_sync_credit_note_items","trg_shared_sync_credit_note_items_update",
+   "trg_shared_sync_refunds","trg_shared_sync_refunds_update"
+  ].map(name=>"DROP TRIGGER IF EXISTS "+name),
+  sharedSyncTriggerScoped('suppliers','supplier',['id','code','name','contact','email','phone','kra_pin','ccy','terms_days','notes','active','created_by','created_at']),
+  sharedSyncUpdateTriggerScoped('suppliers','supplier',['id','code','name','contact','email','phone','kra_pin','ccy','terms_days','notes','active','created_by','created_at']),
+  sharedSyncTriggerScoped('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
+  sharedSyncUpdateTriggerScoped('expenses','expense',['id','number','date','category','description','supplier','supplier_id','amount_cents','ccy','status','submitted_by','submitted_at','current_level','required_levels','reject_reason','paid_from','paid_at','pay_ref','created_by','created_at','due_date','bill_ref']),
+  sharedSyncTriggerScoped('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at']),
+  sharedSyncUpdateTriggerScoped('employees','employee',['id','emp_no','user_id','full_name','email','phone','job_title','department','category','emp_type','start_date','end_date','status','archived','annual_leave_days','created_at']),
+  sharedSyncTriggerScoped('employees','employee_payroll_profile',['id','id_number','kra_pin','nssf_no','shif_no','bank_info','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt']),
+  sharedSyncUpdateTriggerScoped('employees','employee_payroll_profile',['id','id_number','kra_pin','nssf_no','shif_no','bank_info','resident','insurance_cents','other_ded_cents','paye_exempt','nssf_exempt','shif_exempt','ahl_exempt']),
+  sharedSyncTriggerScoped('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
+  sharedSyncUpdateTriggerScoped('employee_comp','employee_compensation',['id','employee_id','effective_from','basic_cents','allowances_cents','note','created_by','created_at'],'id','employee_id'),
+  sharedSyncTriggerScoped('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','requested_by','decided_by','decided_at','decision_note','created_at'],'id','employee_id'),
+  sharedSyncUpdateTriggerScoped('leave_requests','leave_request',['id','employee_id','type','from_date','to_date','days','status','reason','requested_by','decided_by','decided_at','decision_note','created_at'],'id','employee_id'),
+  sharedSyncTriggerScoped('invoices','invoice',['id','number','client_id','issue_date','due_date','reference','po','instructions','notes','discount','tax_rate','subtotal','total','status','snap','created_at','order_id']),
+  sharedSyncUpdateTriggerScoped('invoices','invoice',['id','number','client_id','issue_date','due_date','reference','po','instructions','notes','discount','tax_rate','subtotal','total','status','snap','created_at','order_id']),
+  sharedSyncTriggerScoped('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total'],'id','invoice_id'),
+  sharedSyncUpdateTriggerScoped('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total'],'id','invoice_id'),
+  sharedSyncTriggerScoped('payments','payment',['id','client_id','invoice_id','amount','date','reference','notes','overpay','method','created_at'],'id','invoice_id'),
+  sharedSyncUpdateTriggerScoped('payments','payment',['id','client_id','invoice_id','amount','date','reference','notes','overpay','method','created_at'],'id','invoice_id'),
+  sharedSyncTriggerScoped('accounts','account',['id','code','name','type','ccy','is_cash','system','active']),
+  sharedSyncUpdateTriggerScoped('accounts','account',['id','code','name','type','ccy','is_cash','system','active']),
+  sharedSyncTriggerScoped('exchange_rates','exchange_rate',['id','date','kes_per_usd','note','created_by','created_at']),
+  sharedSyncUpdateTriggerScoped('exchange_rates','exchange_rate',['id','date','kes_per_usd','note','created_by','created_at']),
+  sharedSyncTriggerScoped('journal_entries','journal_entry',['id','number','date','memo','ccy','rate','source','source_id','status','reverses_id','created_by','created_at']),
+  sharedSyncUpdateTriggerScoped('journal_entries','journal_entry',['id','number','date','memo','ccy','rate','source','source_id','status','reverses_id','created_by','created_at'],'id',undefined,"NEW.status='posted' OR OLD.status='posted'"),
+  sharedSyncTriggerScoped('journal_lines','journal_line',['id','entry_id','account_id','debit_kes','credit_kes','orig_debit','orig_credit','ccy','memo'],'id','entry_id'),
+  "CREATE TRIGGER IF NOT EXISTS trg_shared_sync_payroll_params AFTER INSERT ON payroll_params WHEN COALESCE((SELECT value FROM sync_metadata WHERE key='cloud_sync_apply'),'0')<>'1' BEGIN INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,parent_local_key,operation,payload_json) VALUES((SELECT value FROM sync_metadata WHERE key='cloud_organization_id'),(SELECT value FROM sync_metadata WHERE key='cloud_device_id'),lower(hex(randomblob(16))),'payroll_parameter',NEW.effective_from || ':' || NEW.key,NULL,'upsert',json_object('effective_from',NEW.effective_from,'key',NEW.key,'value',NEW.value)); END",
+  sharedSyncTriggerScoped('payroll_runs','payroll_run',['id','period','status','params_from','prepared_by','prepared_at','reviewed_by','reviewed_at','approved_by','approved_at','remitted_at','remit_ref','required_levels','current_level','created_at']),
+  sharedSyncUpdateTriggerScoped('payroll_runs','payroll_run',['id','period','status','params_from','prepared_by','prepared_at','reviewed_by','reviewed_at','approved_by','approved_at','remitted_at','remit_ref','required_levels','current_level','created_at']),
+  sharedSyncTriggerScoped('payslips','payslip',['id','run_id','employee_id','basic_cents','allowances_cents','piece_cents','bonus_cents','overtime_cents','gross_cents','nssf_cents','nssf_er_cents','shif_cents','ahl_cents','ahl_er_cents','nita_cents','taxable_cents','tax_cents','relief_cents','paye_cents','other_ded_cents','net_cents','employer_cost_cents','flags','status','paid_at','pay_ref','days_paid','days_basis','unpaid_leave_days','proration_note'],'id','run_id'),
+  sharedSyncUpdateTriggerScoped('payslips','payslip',['id','run_id','employee_id','basic_cents','allowances_cents','piece_cents','bonus_cents','overtime_cents','gross_cents','nssf_cents','nssf_er_cents','shif_cents','ahl_cents','ahl_er_cents','nita_cents','taxable_cents','tax_cents','relief_cents','paye_cents','other_ded_cents','net_cents','employer_cost_cents','flags','status','paid_at','pay_ref','days_paid','days_basis','unpaid_leave_days','proration_note'],'id','run_id'),
+  sharedSyncTriggerScoped('orders','order_instruction',['id','instructions'],'id','id',"NEW.instructions IS NOT NULL AND NEW.instructions<>''"),
+  sharedSyncUpdateTriggerScoped('orders','order_instruction',['id','instructions'],'id','id',"NEW.instructions IS NOT OLD.instructions AND NEW.instructions IS NOT NULL AND NEW.instructions<>''"),
+  sharedSyncTriggerScoped('credit_notes','credit_note',['id','number','invoice_id','issue_date','reason','ccy','subtotal','tax','total','status','created_at']),
+  sharedSyncUpdateTriggerScoped('credit_notes','credit_note',['id','number','invoice_id','issue_date','reason','ccy','subtotal','tax','total','status','created_at']),
+  sharedSyncTriggerScoped('credit_note_items','credit_note_line',['id','credit_note_id','line_no','description','qty','rate','discount_pct','total'],'id','credit_note_id'),
+  sharedSyncUpdateTriggerScoped('credit_note_items','credit_note_line',['id','credit_note_id','line_no','description','qty','rate','discount_pct','total'],'id','credit_note_id'),
+  sharedSyncTriggerScoped('refunds','refund',['id','payment_id','invoice_id','amount','ccy','date','method','reference','notes','created_at']),
+  sharedSyncUpdateTriggerScoped('refunds','refund',['id','payment_id','invoice_id','amount','ccy','date','method','reference','notes','created_at'])
+ ]
+}
 
 ];
