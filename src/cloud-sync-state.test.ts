@@ -272,7 +272,7 @@ describe("V14 credit note and refund posting sync",()=>{
   expect(cloud).toContain("elitext_finance_credit_notes?select=id,version,status");
   expect(cloud).toContain("elitext_finance_credit_note_lines?select=id");
   expect(cloud).toContain('status:"Issued"');
-  expect(cloud).toContain("Credit note line edits after initial sync");
+  expect(cloud).toContain("Credit note content differs between the desktop and cloud");
  });
  it("posts refunds only against mapped original payments and invoices",()=>{
   expect(cloud).toContain("elitext_finance_refunds?select=id");
@@ -307,7 +307,9 @@ describe("V14 domain sync issue visibility",()=>{
   expect(cloud).not.toContain("SELECT payload_json FROM sync_shared_outbox");
  });
  it("does not offer blind retry for data conflicts",()=>{
-  expect(cloud).toContain("This is a data conflict, not a retryable network failure");
+  expect(cloud).toContain("sync_shared_record_map SET sync_state='synced'");
+  expect(cloud).toContain("status='conflict'");
+  expect(cloud).toContain("status='pending'");
  });
 });
 
