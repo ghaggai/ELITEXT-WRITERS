@@ -1160,7 +1160,7 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
      await saveSharedDomainMap("payroll_parameter",key,map.cloud_id,Number(updated[0].version),hash);
     }
    }
-   if(map||canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[key+":%"]);
+   if(canConfigure)await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE entity_type='payroll_parameter' AND status='pending' AND local_key LIKE ?",[key+":%"]);
   }catch(error){result.errors.push({entity:"payroll_parameter",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
  }
  if(canPrepare){
@@ -1168,8 +1168,8 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
   if(!Array.isArray(remoteRows))throw new Error("The cloud payroll parameter list is invalid.");
   for(const r of remoteRows){
    const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payroll_parameter' AND cloud_id=?",[org,device,r.id]);if(found.length)continue;
-   const key=String(r.effective_from),local=await toParameters(key).catch(()=>null),remoteValue={effective_from:key,parameters:r.parameters},remoteHash=await sharedDomainFingerprint(remoteValue);
-   if(local){const localHash=await sharedDomainFingerprint({effective_from:key,parameters:local});if(localHash!==remoteHash){result.errors.push({entity:"payroll_parameter",localId:key,message:"Local and cloud statutory parameters differ for this effective date. Resolve before payroll is prepared."});continue;}}
+   const key=String(r.effective_from),localRows=await q("SELECT key,value FROM payroll_params WHERE effective_from=?",[key]),remoteValue={effective_from:key,parameters:r.parameters},remoteHash=await sharedDomainFingerprint(remoteValue);
+   if(localRows.length){const local=await toParameters(key),localHash=await sharedDomainFingerprint({effective_from:key,parameters:local});if(localHash!==remoteHash){result.errors.push({entity:"payroll_parameter",localId:key,message:"Local and cloud statutory parameters differ for this effective date. Resolve before payroll is prepared."});continue;}}
    else await sharedApplyLocal(async()=>{for(const [k,v] of Object.entries(r.parameters||{}))await xs("INSERT INTO payroll_params(effective_from,key,value) VALUES(?,?,?)",[key,k,JSON.stringify(v)]);});
    await saveSharedDomainMap("payroll_parameter",key,String(r.id),Number(r.version),remoteHash);
   }
