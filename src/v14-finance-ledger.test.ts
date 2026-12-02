@@ -5,6 +5,7 @@ const migration=fs.readFileSync(new URL("../supabase/migrations/20261202210000_f
 const admin=fs.readFileSync(new URL("./web/AdminWorkspace.tsx",import.meta.url),"utf8");
 const cloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
 const rls=fs.readFileSync(new URL("../supabase/migrations/20261202223000_finance_auto_post_rls.sql",import.meta.url),"utf8");
+const accountRead=fs.readFileSync(new URL("../supabase/migrations/20261202225000_finance_account_read_lock.sql",import.meta.url),"utf8");
 
 describe("V14 browser finance automatic ledger posting",()=>{
  it("posts issued invoices and payments through source-keyed journals",()=>{
@@ -45,6 +46,7 @@ describe("V14 browser finance automatic ledger posting",()=>{
   expect(rls).toContain("elitext_has_permission(organization_id,'accounting.post')");
   expect(rls).toContain("status='pending'");
   expect(rls).toContain("status='posted'");
+  expect(accountRead).not.toContain("FOR SHARE");
  });
  it("exposes expense payment in the browser and loads the payment reference",()=>{
   expect(admin).toContain("markExpensePaid");
