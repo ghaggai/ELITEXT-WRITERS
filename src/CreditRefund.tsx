@@ -25,12 +25,12 @@ export function validRefundAmount(amount:number,available:number){return Number.
 
 export function CreditNotes(){
  const {bump}=useC();const canEdit=L.allowed("invoices.edit");
- const invoiceRows=useRows(`SELECT i.id,i.number,i.issue_date,i.due_date,i.total,i.tax_rate,i.status,${L.allowed("clients.view")?"c.name":"c.client_code"} client FROM invoices i JOIN clients c ON c.id=i.client_id WHERE i.status='sent' ORDER BY i.issue_date DESC,i.id DESC`);
+ const invoiceRows=useRows(`SELECT i.id,i.number,i.issue_date,i.due_date,i.total,i.discount,i.tax_rate,i.status,${L.allowed("clients.view")?"c.name":"c.client_code"} client FROM invoices i JOIN clients c ON c.id=i.client_id WHERE i.status='sent' ORDER BY i.issue_date DESC,i.id DESC`);
  const [creating,setCreating]=useState(false),[invoiceId,setInvoiceId]=useState(""),[date,setDate]=useState(today()),[reason,setReason]=useState(""),[items,setItems]=useState<any[]>([]),[busy,setBusy]=useState(false);
  const invoice=invoiceRows.find(r=>r.id===Number(invoiceId));
  const sourceLines=useRows("SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(invoiceId)||0]);
  const previous=useRows("SELECT COALESCE(SUM(total),0) total FROM credit_notes WHERE invoice_id=? AND status='issued'",[Number(invoiceId)||0]);
- useEffect(()=>{setItems(sourceLines.map((r:any)=>({description:r.description||r.service_name,qty:String(r.qty),originalQty:Number(r.qty),rate:String(r.rate),disc:String(r.discount_pct||0)})))},[invoiceId,sourceLines.length]);
+ useEffect(()=>{const base=sourceLines.reduce((sum:number,r:any)=>sum+lineTotal(Number(r.qty),Number(r.rate),Number(r.discount_pct||0)),0),globalDiscount=Math.min(base,Number(invoice?.discount||0));setItems(sourceLines.map((r:any)=>{const gross=Number(r.qty)*Number(r.rate),net=lineTotal(Number(r.qty),Number(r.rate),Number(r.discount_pct||0)),allocated=base>0?globalDiscount*net/base:0,effectiveDiscount=gross>0?100*(1-(net-allocated)/gross):0;return {description:r.description||r.service_name,qty:String(r.qty),originalQty:Number(r.qty),rate:String(r.rate),disc:String(effectiveDiscount)}}))},[invoiceId,sourceLines.length,invoice?.discount]);
  const amount=creditNoteTotals(items.map(i=>({qty:Number(i.qty),rate:Number(i.rate),disc:Number(i.disc)})),Number(invoice?.tax_rate||0));
  const update=(index:number,key:string,value:string)=>setItems(old=>old.map((r,i)=>i===index?{...r,[key]:value}:r));
  const create=async()=>{
