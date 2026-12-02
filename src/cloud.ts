@@ -3124,7 +3124,24 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
   if(canEarningView){
    for(const remote of remoteRows){
     try{
-     const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer_earning' AND cloud_id=?",[org,device,remote.id]);if(existing.length)continue;
+     const existing=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer_earning' AND cloud_id=?",[org,device,remote.id]);
+     if(existing.length){
+      const localId=Number(existing[0].local_key),localRows=await q("SELECT * FROM writer_earnings WHERE id=?",[localId]),map=await sharedDomainMap("writer_earning",String(localId));
+      if(!localRows.length||!map)continue;
+      if(Number(remote.version)>Number(map.base_remote_version)){
+       const local=localRows[0],writerMap=await sharedDomainMap("writer",String(local.writer_id)),orderMap=await localCloudRecordMap("order",Number(local.order_id));
+       const localHash=await fp({writer_id:writerMap?.cloud_id,order_id:orderMap?.cloud_id,pages:Number(local.pages),rate_cents:Number(local.rate_cents),gross_cents:Number(local.gross_cents),bonus_cents:Number(local.bonus_cents||0),wht_cents:Number(local.wht_cents||0),currency:"KES",required_levels:Number(local.required_levels),status:local.status,current_level:Number(local.current_level),pay_ref:local.pay_ref||null});
+       const remoteHash=await fp({writer_id:remote.writer_id,order_id:remote.order_id,pages:Number(remote.pages),rate_cents:Number(remote.rate_cents),gross_cents:Number(remote.gross_cents),bonus_cents:Number(remote.bonus_cents||0),wht_cents:Number(remote.wht_cents||0),currency:remote.currency,required_levels:Number(remote.required_levels),status:remote.status,current_level:Number(remote.current_level),pay_ref:remote.pay_ref||null});
+       const pending=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='writer_earning' AND local_key=? AND status='pending' LIMIT ?",[org,device,String(localId),1]);
+       if(!pending.length&&localHash===map.last_synced_fingerprint){
+        const decidedBy=await localNameForCloud(remote.decided_by);
+        await sharedApplyLocal(()=>xs("UPDATE writer_earnings SET pages=?,rate_cents=?,gross_cents=?,bonus_cents=?,wht_cents=?,status=?,required_levels=?,current_level=?,decided_by=?,decided_at=?,reject_reason=?,paid_at=?,pay_ref=? WHERE id=?",[remote.pages,remote.rate_cents,remote.gross_cents,remote.bonus_cents,remote.wht_cents,remote.status,remote.required_levels,remote.current_level,decidedBy,remote.decided_at,remote.reject_reason,remote.paid_at,remote.pay_ref,localId]));
+        await saveSharedDomainMap("writer_earning",String(localId),String(remote.id),Number(remote.version),remoteHash);
+        await importApprovals(String(remote.id),localId);
+       }else if(remoteHash!==map.last_synced_fingerprint)await sharedDomainConflict("writer_earning",String(localId),"Writer earning changed on desktop and cloud. Neither version was overwritten.");
+      }
+      continue;
+     }
      const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);
      const order=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,remote.order_id]);
      if(!writer.length||!order.length)continue;
