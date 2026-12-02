@@ -12,6 +12,17 @@ function useRows(sql:string,args:any[]=[]){
 }
 const Field=({label,value,onChange,type="text",step,min}:any)=><label className="f">{label}<input type={type} value={value??""} min={min} step={step} onChange={e=>onChange(e.target.value)}/></label>;
 
+export function validCreditLine(line:{description:string;qty:number;originalQty:number;rate:number;disc:number}){
+ return !!line.description.trim()&&Number.isFinite(line.qty)&&line.qty>0&&line.qty<=line.originalQty&&Number.isFinite(line.rate)&&line.rate>=0&&Number.isFinite(line.disc)&&line.disc>=0&&line.disc<=100;
+}
+export function creditNoteTotals(lines:{qty:number;rate:number;disc:number}[],taxRate:number){
+ return totals(lines.map(i=>({qty:i.qty,rate:i.rate,disc:i.disc})),0,taxRate);
+}
+export function creditAllowance(invoiceTotal:number,issuedCredits:number){return r2(Math.max(0,invoiceTotal-issuedCredits))}
+export function refundableAmount(paymentAmount:number,alreadyRefunded:number){return r2(Math.max(0,paymentAmount-alreadyRefunded))}
+export function validRefundAmount(amount:number,available:number){return Number.isFinite(amount)&&amount>0&&r2(amount)<=r2(available)}
+
+
 export function CreditNotes(){
  const {bump}=useC();const canEdit=L.allowed("invoices.edit");
  const invoiceRows=useRows(`SELECT i.id,i.number,i.issue_date,i.due_date,i.total,i.tax_rate,i.status,${L.allowed("clients.view")?"c.name":"c.client_code"} client FROM invoices i JOIN clients c ON c.id=i.client_id WHERE i.status='sent' ORDER BY i.issue_date DESC,i.id DESC`);
@@ -20,16 +31,16 @@ export function CreditNotes(){
  const sourceLines=useRows("SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(invoiceId)||0]);
  const previous=useRows("SELECT COALESCE(SUM(total),0) total FROM credit_notes WHERE invoice_id=? AND status='issued'",[Number(invoiceId)||0]);
  useEffect(()=>{setItems(sourceLines.map((r:any)=>({description:r.description||r.service_name,qty:String(r.qty),originalQty:Number(r.qty),rate:String(r.rate),disc:String(r.discount_pct||0)})))},[invoiceId,sourceLines.length]);
- const amount=totals(items.map(i=>({qty:Number(i.qty),rate:Number(i.rate),disc:Number(i.disc)})),0,Number(invoice?.tax_rate||0));
+ const amount=creditNoteTotals(items.map(i=>({qty:Number(i.qty),rate:Number(i.rate),disc:Number(i.disc)})),Number(invoice?.tax_rate||0));
  const update=(index:number,key:string,value:string)=>setItems(old=>old.map((r,i)=>i===index?{...r,[key]:value}:r));
  const create=async()=>{
   if(busy)return;
   if(!invoice)throw new Error("Select an issued invoice.");
   if(!reason.trim())throw new Error("Enter the reason for the credit note.");
   if(!date)throw new Error("Enter the credit note date.");
-  if(!items.length||items.some(i=>!i.description.trim()||!(Number(i.qty)>0)||Number(i.qty)>i.originalQty||!(Number(i.rate)>=0)||Number(i.disc)<0||Number(i.disc)>100))throw new Error("Check each credit line. Quantities must be positive and cannot exceed the original invoice quantities; discounts must be 0–100%.");
+  if(!items.length||items.some(i=>!validCreditLine({description:i.description,qty:Number(i.qty),originalQty:i.originalQty,rate:Number(i.rate),disc:Number(i.disc)})))throw new Error("Check each credit line. Quantities must be positive and cannot exceed the original invoice quantities; discounts must be 0–100%.");
   if(!(amount.total>0))throw new Error("The credit note total must be greater than zero.");
-  const remaining=r2(Number(invoice.total)-Number(previous[0]?.total||0));
+  const remaining=creditAllowance(Number(invoice.total),Number(previous[0]?.total||0));
   if(r2(amount.total)>remaining)throw new Error("This credit note exceeds the remaining invoice value available to credit ("+usd(remaining)+").");
   setBusy(true);let id:number|undefined,no="";
   try{
@@ -56,11 +67,11 @@ export function Refunds(){
  const {bump}=useC();const canEdit=L.allowed("payments.edit");
  const payments=useRows(`SELECT p.id,p.date,p.reference,p.amount,p.method,i.number invoice_number,COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_id=p.id),0) refunded FROM payments p JOIN invoices i ON i.id=p.invoice_id ORDER BY p.date DESC,p.id DESC`);
  const [creating,setCreating]=useState(false),[paymentId,setPaymentId]=useState(""),[amount,setAmount]=useState(""),[date,setDate]=useState(today()),[method,setMethod]=useState("Bank transfer"),[reference,setReference]=useState(""),[notes,setNotes]=useState(""),[busy,setBusy]=useState(false);
- const payment=payments.find(p=>p.id===Number(paymentId)),available=payment?r2(Number(payment.amount)-Number(payment.refunded)):0;
+ const payment=payments.find(p=>p.id===Number(paymentId)),available=payment?refundableAmount(Number(payment.amount),Number(payment.refunded)):0;
  const rows=useRows("SELECT r.*,i.number invoice_number,p.reference payment_reference FROM refunds r JOIN invoices i ON i.id=r.invoice_id JOIN payments p ON p.id=r.payment_id ORDER BY r.date DESC,r.id DESC");
  const save=async()=>{
   if(busy)return;if(!payment)throw new Error("Select the original payment.");
-  const value=r2(Number(amount));if(!(value>0)||value>available)throw new Error("Refund must be greater than zero and no more than the unrefunded payment amount ("+usd(available)+").");
+  const value=r2(Number(amount));if(!validRefundAmount(value,available))throw new Error("Refund must be greater than zero and no more than the unrefunded payment amount ("+usd(available)+").");
   if(!date||!reference.trim())throw new Error("Enter the refund date and a unique refund reference.");
   if(!method.trim())throw new Error("Select a refund method.");
   setBusy(true);let id:number|undefined;
