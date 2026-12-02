@@ -8,7 +8,14 @@ WITH required(table_name,policy_name,qual_pattern,check_pattern) AS (
  ('elitext_finance_invoices','finance_invoices_update','finance.manage','updated_by'),
  ('elitext_finance_invoice_lines','invoice_lines_insert',NULL,'%finance.manage%created_by%Draft%'),
  ('elitext_finance_invoice_lines','invoice_lines_delete','%finance.manage%Draft%',NULL),
- ('elitext_accounting_journals','accounting_journals_read','accounting.view',NULL),
+ ('elitext_accounting_journals','accounting_journals_read','finance.manage',NULL),
+ ('elitext_accounting_journals','accounting_journals_insert',NULL,'finance.manage'),
+ ('elitext_accounting_journals','accounting_journals_update','finance.manage','finance.manage'),
+ ('elitext_accounting_journal_lines','accounting_lines_read','finance.manage',NULL),
+ ('elitext_accounting_journal_lines','accounting_lines_insert',NULL,'finance.manage'),
+ ('elitext_accounting_accounts','accounting_accounts_read','finance.manage',NULL),
+ ('elitext_accounting_exchange_rates','accounting_rates_read','finance.manage',NULL),
+ ('elitext_accounting_periods','accounting_periods_read','finance.manage',NULL),
  ('elitext_accounting_bank_reconciliations','bank_recon_read','accounting.view',NULL)
 )
 SELECT r.table_name,r.policy_name,
@@ -29,5 +36,5 @@ SELECT p.proname,
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public'
-  AND p.proname IN ('elitext_replace_draft_invoice_lines','elitext_approve_payroll_run','elitext_post_accounting_journal','elitext_log_consent_event')
+  AND p.proname IN ('elitext_replace_draft_invoice_lines','elitext_approve_payroll_run','elitext_post_accounting_journal','elitext_finance_auto_post','elitext_seed_finance_currency_accounts','elitext_log_consent_event')
 ORDER BY p.proname;
