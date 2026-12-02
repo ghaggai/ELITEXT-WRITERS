@@ -568,3 +568,13 @@ describe("V14 mapped credit note status refresh",()=>{
   expect(adapter).toContain("Number(remote.version||1)");
  });
 });
+
+describe("V14 two-level payroll approval permission parity",()=>{
+ it("requires payroll.approve_l1 for the first approval and payroll.approve for final approval",()=>{
+  const start=cloud.indexOf("async function syncPayrollRuns");
+  const end=cloud.indexOf("async function syncPayrollParameters",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("level===1?canApproveL1:canApprove");
+  expect(adapter).not.toContain("canApproveL1||canApprove");
+ });
+});
