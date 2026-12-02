@@ -923,3 +923,44 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  result.pendingUnsupported=Number((await q("SELECT COUNT(*) AS n FROM sync_shared_outbox WHERE status='pending' AND entity_type<>'order_instruction'"))[0]?.n||0);
  return result;
 }
+
+
+export async function listSharedDesktopSyncConflicts():Promise<{entityType:"order_instruction";localId:number;label:string;updatedAt:string|null;message:string}[]>{
+ if(!cloudConnected())return [];
+ const rows=await q("SELECT local_key,MAX(created_at) AS updated_at,MAX(last_error) AS last_error FROM sync_shared_outbox WHERE entity_type='order_instruction' AND status='conflict' GROUP BY local_key ORDER BY MAX(created_at) DESC");
+ const output:any[]=[];
+ for(const row of rows){
+  const localId=Number(row.local_key);
+  const orders=await q("SELECT number,title FROM orders WHERE id=?",[localId]);
+  output.push({entityType:"order_instruction",localId,label:String(orders[0]?.number||orders[0]?.title||("Order "+localId)),updatedAt:row.updated_at?String(row.updated_at):null,message:String(row.last_error||"Instruction versions differ.")});
+ }
+ return output;
+}
+
+export async function resolveSharedDesktopSyncConflict(localOrderId:number,choice:"local"|"cloud"):Promise<void>{
+ if(!session||!membership)throw new Error("Connect the cloud account before resolving shared-record conflicts.");
+ if(!Number.isSafeInteger(localOrderId)||localOrderId<1)throw new Error("A valid local order ID is required.");
+ if(choice!=="local"&&choice!=="cloud")throw new Error("Choose the local or cloud instruction version.");
+ const device=await cloudDeviceId(),org=membership.organization_id,token=await accessToken(),localKey=String(localOrderId);
+ const orderMap=await localCloudRecordMap("order",localOrderId);
+ if(!orderMap||orderMap.sync_state!=="synced")throw new Error("The parent order mapping is unavailable. Synchronise the order first.");
+ const localRows=await q("SELECT instructions FROM orders WHERE id=?",[localOrderId]);
+ if(!localRows.length)throw new Error("The local order no longer exists.");
+ const remoteRows=await api("/rest/v1/elitext_order_instructions?select=order_id,instructions,version&organization_id=eq."+encodeURIComponent(org)+"&order_id=eq."+encodeURIComponent(orderMap.cloud_id),{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteRows)||remoteRows.length!==1)throw new Error("The cloud instruction record is missing or inaccessible. Automatic resolution is disabled.");
+ let remote=remoteRows[0];
+ if(choice==="local"){
+  const localValue=String(localRows[0].instructions||""),version=Number(remote.version);
+  await api("/rest/v1/elitext_order_instructions?organization_id=eq."+encodeURIComponent(org)+"&order_id=eq."+encodeURIComponent(orderMap.cloud_id)+"&version=eq."+version,{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({instructions:localValue,updated_by:session.user.id})},token);
+  const confirmed=await api("/rest/v1/elitext_order_instructions?select=instructions,version&organization_id=eq."+encodeURIComponent(org)+"&order_id=eq."+encodeURIComponent(orderMap.cloud_id),{method:"GET"},token) as any[];
+  if(!Array.isArray(confirmed)||confirmed.length!==1||Number(confirmed[0].version)!==version+1||String(confirmed[0].instructions||"")!==localValue)throw new Error("The local instruction version could not be confirmed in the cloud.");
+  remote=confirmed[0];
+ }else{
+  await xs("INSERT INTO sync_metadata(key,value) VALUES('cloud_sync_apply','1') ON CONFLICT(key) DO UPDATE SET value='1'");
+  try{await xs("UPDATE orders SET instructions=? WHERE id=?",[String(remote.instructions||""),localOrderId])}
+  finally{await xs("UPDATE sync_metadata SET value='0' WHERE key='cloud_sync_apply'");}
+ }
+ await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state,last_error) VALUES(?,?, 'order_instruction',?,?,?,?, 'synced',NULL) ON CONFLICT(organization_id,device_id,entity_type,local_key) DO UPDATE SET cloud_id=excluded.cloud_id,base_remote_version=excluded.base_remote_version,last_synced_fingerprint=excluded.last_synced_fingerprint,sync_state='synced',last_error=NULL,updated_at=CURRENT_TIMESTAMP",
+  [org,device,localKey,orderMap.cloud_id,Number(remote.version),await operationalFingerprint({instructions:String(remote.instructions||"")})]);
+ await xs("UPDATE sync_shared_outbox SET status='synced',last_error=NULL,synced_at=CURRENT_TIMESTAMP,next_attempt_at=NULL WHERE entity_type='order_instruction' AND local_key=? AND status IN('pending','conflict','failed')",[localKey]);
+}
