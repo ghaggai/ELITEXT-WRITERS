@@ -1,5 +1,5 @@
 import type { WebSession } from "./cloud";
-export type WebSection="dashboard"|"journey"|"production"|"leads"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"people"|"attendance"|"payroll"|"billing-reports"|"users";
+export type WebSection="dashboard"|"journey"|"production"|"writers"|"writer-earnings"|"tasks"|"leads"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"people"|"attendance"|"payroll"|"billing-reports"|"users";
 export type WebNavItem={id:WebSection;label:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
@@ -13,7 +13,7 @@ export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"workspace",label:"Workspace",items:[{id:"dashboard",label:"Dashboard",visible:()=>true}]},
 {id:"work",label:"Sales & Delivery",items:[
 {id:"journey",label:"Client Journey",visible:(s,p)=>admin(s)||p.includes("workflow.view")||p.includes("orders.view")},{id:"leads",label:"Sales",table:"elitext_leads",visible:(s,p)=>admin(s)||p.includes("sales.view")},{id:"clients",label:"Clients",table:"elitext_clients",visible:(s,p)=>admin(s)||p.includes("clients.view")},{id:"orders",label:"Orders",table:"elitext_orders",visible:(s,p)=>admin(s)||p.includes("orders.view")||p.includes("portal.writer")},{id:"services",label:"Services & Pricing",table:"elitext_services",visible:(s,p)=>admin(s)||p.includes("services.view")},{id:"campaigns",label:"Campaigns",visible:s=>admin(s)},{id:"consent",label:"Contact Consent",visible:s=>admin(s)},{id:"onboarding",label:"Client Onboarding",visible:s=>admin(s)}]},
-{id:"production",label:"Production & Quality",items:[{id:"production",label:"Production & Intelligence",visible:(s,p)=>admin(s)||p.includes("production.view")||p.includes("orders.view")||p.includes("orders.assign")}]},
+{id:"production",label:"Production & Quality",items:[{id:"production",label:"Production Board",visible:(s,p)=>admin(s)||p.includes("production.view")||p.includes("orders.view")||p.includes("orders.assign")},{id:"writers",label:"Writers & Rates",visible:(s,p)=>admin(s)||p.includes("writers.view")||p.includes("writers.manage")},{id:"writer-earnings",label:"Writer Earnings",visible:(s,p)=>admin(s)||p.some(x=>x.startsWith("writer_earnings."))},{id:"tasks",label:"Tasks",visible:()=>true}]},
 {id:"finance",label:"Finance",items:[
 {id:"invoices",label:"Invoices",visible:finance},{id:"payments",label:"Payments",visible:finance},{id:"credit-notes",label:"Credit notes",visible:finance},{id:"refunds",label:"Refunds",visible:finance},{id:"expenses",label:"Expenses",visible:finance},{id:"suppliers",label:"Suppliers",visible:finance},{id:"accounting",label:"Accounting",visible:accounting}]},
 {id:"people",label:"HR & Payroll",items:[
