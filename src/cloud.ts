@@ -925,6 +925,7 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  await syncHrLeaveAndCompensation(token,limit,result);
  await syncSensitiveEmployeeProfiles(token,limit,result);
  await syncFinanceSuppliersAndExpenses(token,limit,result);
+ await syncInvoicesPaymentsAndAdjustments(token,limit,result);
  await syncAccountingMasterData(token,limit,result);
  await syncAccountingJournals(token,limit,result);
  await syncBankReconciliations(token,limit,result);
@@ -1119,6 +1120,157 @@ async function syncHrLeaveAndCompensation(token:string,limit:number,result:Share
   }
  }
 
+}
+
+
+async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,result:SharedDesktopSyncResult){
+ if(!await cloudPermission("finance.manage",token))return;
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const invoicePayload=async(row:any)=>{
+  const client=await localCloudRecordMap("client",Number(row.client_id));if(!client||client.sync_state!=="synced")throw new Error("Synchronise the client before its invoice.");
+  let snap:any={};try{snap=JSON.parse(String(row.snap||"{}"));}catch{throw new Error("The invoice client snapshot is invalid.");}
+  const currency=String(snap.currency||snap.ccy||"USD").toUpperCase();
+  if(!["USD","KES","GBP","EUR"].includes(currency))throw new Error("Unsupported invoice currency "+currency+".");
+  let lines=await q("SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
+  if(!lines.length)lines=[{service_name:row.instructions||"Invoice item",description:row.notes||"",qty:1,unit:"unit",rate:Number(row.subtotal),discount_pct:0}];
+  const remoteLines=lines.map((line:any)=>({description:(String(line.service_name||"Item")+(line.description?" — "+line.description:"")+" ["+String(line.unit||"unit")+"]").slice(0,500),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(row.tax_rate||0)}));
+  const subtotal=remoteLines.reduce((sum:number,line:any)=>sum+Math.round(line.quantity*line.unit_price_cents)-line.discount_cents,0);
+  const tax=remoteLines.reduce((sum:number,line:any)=>sum+Math.round((Math.round(line.quantity*line.unit_price_cents)-line.discount_cents)*line.tax_rate/100),0);
+  if(Math.abs(subtotal-Math.round(Number(row.subtotal)*100))>1||Math.abs(subtotal+tax-Math.round(Number(row.total)*100))>1)throw new Error("The local invoice totals do not reconcile to its line items. It was not uploaded.");
+  return {invoice:{invoice_number:String(row.number),client_id:client.cloud_id,issue_date:String(row.issue_date),due_date:String(row.due_date),currency,description:String(row.instructions||remoteLines[0]?.description||"Invoice").slice(0,500),notes:row.notes||null},lines:remoteLines,clientLocalId:Number(row.client_id)};
+ };
+ const invoiceHash=async(payload:any)=>sharedDomainFingerprint({invoice:payload.invoice,lines:payload.lines});
+ if(await cloudPermission("finance.manage",token)){
+  const localInvoices=await q("SELECT * FROM invoices ORDER BY id LIMIT ?",[limit]);
+  for(const row of localInvoices){
+   const key=String(row.id),map=await sharedDomainMap("invoice",key);
+   try{
+    const payload=await invoicePayload(row),hash=await invoiceHash(payload);
+    if(!map){
+     const created=await api("/rest/v1/rpc/elitext_create_invoice_with_lines",{method:"POST",body:JSON.stringify({p_organization_id:org,p_invoice:payload.invoice,p_lines:payload.lines})},token) as string;
+     if(typeof created!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(created))throw new Error("The server-side invoice creation workflow returned an invalid ID.");
+     const remote=await api("/rest/v1/elitext_finance_invoices?select=id,version,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created),{method:"GET"},token) as any[];
+     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud invoice could not be confirmed.");
+     await saveSharedDomainMap("invoice",key,created,Number(remote[0].version),hash);
+     const remoteLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(created)+"&order=line_no.asc",{method:"GET"},token) as any[];
+     const localLines=await q("SELECT id FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
+     if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The cloud invoice line count does not match the desktop invoice.");
+     for(let i=0;i<localLines.length;i++)await saveSharedDomainMap("invoice_line",String(localLines[i].id),String(remoteLines[i].id),1,await sharedDomainFingerprint(payload.lines[i]));
+     if(row.status==="sent"){
+      const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(created)+"&version=eq."+Number(remote[0].version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
+      if(!Array.isArray(issued)||issued.length!==1)throw new Error("The server did not confirm invoice issuance.");
+      await saveSharedDomainMap("invoice",key,created,Number(issued[0].version),hash);
+     }
+    }else if(map.sync_state!=="conflict"){
+     const remote=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
+     if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud invoice is missing or inaccessible.");
+     const r=remote[0],remoteLines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+     const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:remoteLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
+     if(remoteHash!==map.last_synced_fingerprint&&hash!==map.last_synced_fingerprint&&remoteHash!==hash){await sharedDomainConflict("invoice",key,"Invoice header or line items changed independently on both devices. Neither copy was overwritten.");result.conflicts++;continue;}
+     if(remoteHash!==map.last_synced_fingerprint&&hash===map.last_synced_fingerprint){
+      const localStatus=String(row.status),remoteStatus=String(r.status);
+      if(localStatus==="draft"&&remoteStatus!=="Draft")await sharedApplyLocal(()=>xs("UPDATE invoices SET status=? WHERE id=?",[remoteStatus==="Void"?"cancelled":"sent",Number(row.id)]));
+      await saveSharedDomainMap("invoice",key,map.cloud_id,Number(r.version),remoteHash);
+     }else if(hash!==map.last_synced_fingerprint&&remoteHash===map.last_synced_fingerprint){
+      if(row.status==="sent"&&r.status==="Draft"){
+       const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+Number(r.version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
+       if(!Array.isArray(issued)||issued.length!==1){await sharedDomainConflict("invoice",key,"Invoice changed in the cloud before it could be issued.");result.conflicts++;continue;}
+       await saveSharedDomainMap("invoice",key,map.cloud_id,Number(issued[0].version),hash);
+      }else if(row.status==="cancelled"){
+       await sharedDomainConflict("invoice",key,"The desktop supports invoice cancellation but the cloud invoice must be voided through its controlled workflow. No direct status overwrite was attempted.");result.conflicts++;
+      }else await sharedDomainConflict("invoice",key,"Draft invoice edits require line-level reconciliation before they can be pushed. No line items were overwritten."); 
+     }
+    }
+   }catch(error){result.errors.push({entity:"invoice",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+  }
+ }
+ const remoteInvoices=await api("/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents,status,version,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteInvoices))throw new Error("The cloud invoice list is invalid.");
+ for(const remote of remoteInvoices){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+  try{
+   const client=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='client' AND cloud_id=? AND sync_state='synced'",[org,device,remote.client_id]);
+   if(!client.length)throw new Error("Download the invoice client before its invoice.");
+   const lines=await api("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+   if(!Array.isArray(lines)||!lines.length)throw new Error("The cloud invoice has no readable line items.");
+   const rates=[...new Set(lines.map((l:any)=>Number(l.tax_rate)))];if(rates.length>1)throw new Error("This invoice uses different tax rates per line, which the current desktop invoice editor cannot represent without losing detail.");
+   const currency=String(remote.currency),status=remote.status==="Draft"?"draft":remote.status==="Void"?"cancelled":"sent";
+   const clientRow=await q("SELECT * FROM clients WHERE id=?",[Number(client[0].local_id)]),snap=JSON.stringify({name:clientRow[0]?.name||"",email:clientRow[0]?.email||"",phone:clientRow[0]?.phone||"",currency,ccy:currency});
+   const number=String(remote.invoice_number),duplicate=await q("SELECT id FROM invoices WHERE number=?",[number]);
+   if(duplicate.length){result.errors.push({entity:"invoice",localId:String(duplicate[0].id),message:"A local invoice has this invoice number but no cloud mapping. Manual identity review is required."});continue;}
+   await sharedApplyLocal(async()=>{
+    await xs("INSERT INTO invoices(number,client_id,issue_date,due_date,instructions,notes,discount,tax_rate,subtotal,total,status,snap,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",[number,Number(client[0].local_id),remote.issue_date,remote.due_date,remote.description,remote.notes,0,rates[0]||0,Number(remote.subtotal_cents)/100,Number(remote.total_cents)/100,status,snap,remote.created_at]);
+    const inserted=await q("SELECT last_insert_rowid() AS id"),localId=Number(inserted[0]?.id);if(!localId)throw new Error("Downloaded invoice could not be mapped locally.");
+    for(const line of lines){
+     const rate=Number(line.unit_price_cents)/100,qty=Number(line.quantity),gross=qty*Number(line.unit_price_cents),discount=Number(line.discount_cents),discountPct=gross>0?discount/gross*100:0;
+     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?,?)",[localId,line.description,null,qty,"unit",rate,discountPct,Number(line.line_total_cents)/100]);
+     const localLine=await q("SELECT last_insert_rowid() AS id");
+     await saveSharedDomainMap("invoice_line",String(localLine[0].id),String(line.id),1,await sharedDomainFingerprint({description:line.description,quantity:qty,unit_price_cents:Number(line.unit_price_cents),discount_cents:discount,tax_rate:Number(line.tax_rate)}));
+    }
+    const payload={invoice:{invoice_number:number,client_id:String(remote.client_id),issue_date:remote.issue_date,due_date:remote.due_date,currency,description:remote.description,notes:remote.notes||null},lines:lines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))};
+    await saveSharedDomainMap("invoice",String(localId),String(remote.id),Number(remote.version),await invoiceHash(payload));
+   });
+  }catch(error){result.errors.push({entity:"invoice",localId:String(remote.id),message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const localPayments=await q("SELECT * FROM payments ORDER BY id LIMIT ?",[limit]);
+ for(const payment of localPayments){
+  const key=String(payment.id),map=await sharedDomainMap("payment",key);
+  try{
+   if(!map){
+    if(!payment.reference)throw new Error("This payment has no reference. A unique reference is required by the cloud ledger.");
+    const invoice=await sharedDomainMap("invoice",String(payment.invoice_id));if(!invoice)throw new Error("Synchronise the invoice before its payment.");
+    const inv=await api("/rest/v1/elitext_finance_invoices?select=currency&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(invoice.cloud_id),{method:"GET"},token) as any[];
+    if(!Array.isArray(inv)||inv.length!==1)throw new Error("The cloud invoice currency could not be verified.");
+    const method=String(payment.method||"").toLowerCase().includes("wise")?"Wise":String(payment.method||"").toLowerCase().includes("mpesa")?"M-Pesa":String(payment.method||"").toLowerCase().includes("cash")?"Cash":String(payment.method||"").toLowerCase().includes("card")?"Card":String(payment.method||"").toLowerCase().includes("bank")?"Bank transfer":"Other";
+    const created=await api("/rest/v1/elitext_finance_payments?select=id&on_conflict=organization_id,reference",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,invoice_id:invoice.cloud_id,amount_cents:Math.round(Number(payment.amount)*100),currency:inv[0].currency,paid_at:payment.date,method,reference:String(payment.reference),notes:payment.notes||null,recorded_by:session!.user.id})},token) as any[];
+    if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the payment.");
+    await saveSharedDomainMap("payment",key,String(created[0].id),1,await sharedDomainFingerprint({invoice:invoice.cloud_id,amount_cents:Math.round(Number(payment.amount)*100),paid_at:payment.date,method,reference:String(payment.reference)}));
+    const remoteInvoice=await api("/rest/v1/elitext_finance_invoices?select=version&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(invoice.cloud_id),{method:"GET"},token) as any[];
+    const invMap=await sharedDomainMap("invoice",String(payment.invoice_id));if(remoteInvoice?.[0]&&invMap)await saveSharedDomainMap("invoice",String(payment.invoice_id),invoice.cloud_id,Number(remoteInvoice[0].version),invMap.last_synced_fingerprint);
+   }
+  }catch(error){result.errors.push({entity:"payment",localId:key,message:String((error as Error)?.message||error).slice(0,500)});}
+ }
+ const remotePayments=await api("/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,paid_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=paid_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remotePayments))throw new Error("The cloud payment list is invalid.");
+ for(const remote of remotePayments){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payment' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+  const invoice=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.invoice_id]);if(!invoice.length)continue;
+  const inv=await q("SELECT client_id FROM invoices WHERE id=?",[Number(invoice[0].local_key)]),duplicate=await q("SELECT id FROM payments WHERE reference=?",[remote.reference]);
+  if(duplicate.length){result.errors.push({entity:"payment",localId:String(duplicate[0].id),message:"A local payment uses this reference but has no cloud mapping."});continue;}
+  await sharedApplyLocal(async()=>{
+   await xs("INSERT INTO payments(client_id,invoice_id,amount,date,reference,notes,overpay,method,created_at) VALUES(?,?,?,?,?,?,0,?,?)",[Number(inv[0].client_id),Number(invoice[0].local_key),Number(remote.amount_cents)/100,remote.paid_at,remote.reference,remote.notes,remote.method,remote.created_at]);
+   const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");if(!localId)throw new Error("Downloaded payment could not be mapped locally.");
+   await saveSharedDomainMap("payment",localId,String(remote.id),1,await sharedDomainFingerprint({invoice:remote.invoice_id,amount_cents:Number(remote.amount_cents),paid_at:remote.paid_at,method:remote.method,reference:String(remote.reference)}));
+   const receipt=await q("SELECT id FROM receipts WHERE payment_id=?",[Number(localId)]);
+   if(!receipt.length)await xs("INSERT INTO receipts(number,payment_id,created_at) VALUES(?,?,?)",["RCP-"+String(remote.id).slice(0,12),Number(localId),remote.created_at]);
+  });
+ }
+ const remoteCredits=await api("/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,issue_date,reason,currency,subtotal_cents,tax_cents,total_cents,status,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=issue_date.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteCredits))throw new Error("The cloud credit note list is invalid.");
+ for(const remote of remoteCredits){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='credit_note' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+  const invoice=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.invoice_id]);if(!invoice.length)continue;
+  const lines=await api("/rest/v1/elitext_finance_credit_note_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&credit_note_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",{method:"GET"},token) as any[];
+  if(!Array.isArray(lines))throw new Error("Cloud credit note lines are invalid.");
+  const status=remote.status==="Draft"?"draft":remote.status==="Void"?"void":"issued";
+  await sharedApplyLocal(async()=>{
+   await xs("INSERT INTO credit_notes(number,invoice_id,issue_date,reason,ccy,subtotal,tax,total,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",[remote.credit_number,Number(invoice[0].local_key),remote.issue_date,remote.reason,remote.currency,Number(remote.subtotal_cents)/100,Number(remote.tax_cents)/100,Number(remote.total_cents)/100,status,remote.created_at]);
+   const local=await q("SELECT last_insert_rowid() AS id"),localId=String(local[0]?.id||"");if(!localId)throw new Error("Downloaded credit note could not be mapped locally.");
+   for(const line of lines){await xs("INSERT INTO credit_note_items(credit_note_id,line_no,description,qty,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?)",[Number(localId),line.line_no,line.description,Number(line.quantity),Number(line.unit_price_cents)/100,Number(line.discount_cents)/(Number(line.quantity)*Number(line.unit_price_cents)||1)*100,Number(line.line_total_cents)/100]);const ll=await q("SELECT last_insert_rowid() AS id");await saveSharedDomainMap("credit_note_line",String(ll[0].id),String(line.id),1,await sharedDomainFingerprint(line));}
+   await saveSharedDomainMap("credit_note",localId,String(remote.id),1,await sharedDomainFingerprint({invoice:remote.invoice_id,number:remote.credit_number,total_cents:Number(remote.total_cents),status:remote.status}));
+  });
+ }
+ const remoteRefunds=await api("/rest/v1/elitext_finance_refunds?select=id,payment_id,invoice_id,amount_cents,currency,refunded_at,method,reference,notes,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=refunded_at.asc&limit="+limit,{method:"GET"},token) as any[];
+ if(!Array.isArray(remoteRefunds))throw new Error("The cloud refund list is invalid.");
+ for(const remote of remoteRefunds){
+  const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='refund' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
+  const payment=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='payment' AND cloud_id=?",[org,device,remote.payment_id]),invoice=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice' AND cloud_id=?",[org,device,remote.invoice_id]);
+  if(!payment.length||!invoice.length)continue;
+  await sharedApplyLocal(async()=>{
+   await xs("INSERT INTO refunds(payment_id,invoice_id,amount,ccy,date,method,reference,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?)",[Number(payment[0].local_key),Number(invoice[0].local_key),Number(remote.amount_cents)/100,remote.currency,remote.refunded_at,remote.method,remote.reference,remote.notes,remote.created_at]);
+   const local=await q("SELECT last_insert_rowid() AS id");await saveSharedDomainMap("refund",String(local[0].id),String(remote.id),1,await sharedDomainFingerprint({payment:remote.payment_id,invoice:remote.invoice_id,amount_cents:Number(remote.amount_cents),date:remote.refunded_at,reference:remote.reference}));
+  });
+ }
 }
 
 
