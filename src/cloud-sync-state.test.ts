@@ -142,3 +142,25 @@ describe("V14 accounting master-data sync",()=>{
   expect(adapter).toContain("append-only");
  });
 });
+
+describe("V14 immutable accounting journal sync",()=>{
+ it("posts desktop journals through the server-side balanced posting RPC",()=>{
+  expect(cloud).toContain("syncAccountingJournals");
+  expect(cloud).toContain("/rpc/elitext_post_accounting_journal");
+  expect(cloud).toContain("p_lines:payload.lines");
+  expect(cloud).toContain("status==='posted'");
+ });
+ it("does not patch posted journals and retains local/cloud differences as conflicts",()=>{
+  const start=cloud.indexOf("async function syncAccountingJournals");
+  const end=cloud.indexOf("async function syncAccountingMasterData",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain("Posted journals are immutable");
+  expect(adapter).toContain("sharedDomainConflict");
+  expect(adapter).not.toContain('method:"PATCH"');
+ });
+ it("suppresses local outbox triggers while downloading immutable journals",()=>{
+  expect(cloud).toContain("BEGIN IMMEDIATE");
+  expect(cloud).toContain("sharedApplyLocal(async()=>");
+  expect(cloud).toContain("UPDATE journal_entries SET status='posted'");
+ });
+});
