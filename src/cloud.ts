@@ -922,14 +922,14 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
   }catch(error){result.errors.push({entity:"order_instruction",localId:String(remote.order_id),message:String((error as Error)?.message||error).slice(0,500)});}
  }
  await syncHrEmployees(token,limit,result);
+ await syncHrLeaveAndCompensation(token,limit,result);
+ await syncSensitiveEmployeeProfiles(token,limit,result);
  await syncFinanceSuppliersAndExpenses(token,limit,result);
  await syncAccountingMasterData(token,limit,result);
  await syncAccountingJournals(token,limit,result);
  await syncBankReconciliations(token,limit,result);
  await syncPayrollParameters(token,limit,result);
  await syncPayrollRuns(token,limit,result);
- await syncHrLeaveAndCompensation(token,limit,result);
- await syncSensitiveEmployeeProfiles(token,limit,result);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type IN('employee','leave_request','employee_compensation','supplier','expense','account','exchange_rate','journal_entry') AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type=sync_shared_outbox.entity_type AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='journal_line' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='journal_entry' AND m.local_key=sync_shared_outbox.parent_local_key AND m.sync_state='synced')",[org,device]);
  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE status='pending' AND entity_type='employee_payroll_profile' AND EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='employee_payroll_profile' AND m.local_key=sync_shared_outbox.local_key AND m.sync_state='synced')",[org,device]);
@@ -1284,7 +1284,7 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
      }
     }
     if(run.status==="Paid"&&canPay){
-     const remoteSlips=await api("/rest/v1/elitext_payroll_slips?select=id,payment_status&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(map!.cloud_id),{method:"GET"},token) as any[];
+     const remoteSlips=await api("/rest/v1/elitext_payroll_slips?select=id,payment_status&organization_id=eq."+encodeURIComponent(org)+"&run_id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
      const localPaid=await q("SELECT id,pay_ref,status FROM payslips WHERE run_id=? AND status='Paid'",[Number(run.id)]);
      for(const local of localPaid){
       const slipMap=await sharedDomainMap("payslip",String(local.id)),remoteSlip=remoteSlips?.find((s:any)=>s.id===slipMap?.cloud_id);
