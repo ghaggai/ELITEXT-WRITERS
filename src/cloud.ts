@@ -985,6 +985,16 @@ async function sharedApplyLocal(work:()=>Promise<unknown>){
 }
 async function cloudPermission(permission:string,token:string):Promise<boolean>{
  if(!session||!membership)return false;
+ const localGate:Record<string,string[]>={
+  "accounting.manage":["accounting.manage"],"accounting.post":["accounting.post"],"accounting.view":["accounting.view"],
+  "hr.manage":["hr.edit","hr.approve"],"hr.view":["hr.view"],
+  "payroll.prepare":["payroll.prepare"],"payroll.view":["payroll.view"],"payroll.approve":["payroll.approve"],"payroll.approve_l1":["payroll.approve_l1"],"payroll.pay":["payroll.pay"],"payroll.config":["payroll.prepare"],
+  "finance.manage":["invoices.edit","payments.edit","suppliers.edit","expenses.submit","expenses.approve","accounting.manage"],
+  "finance.view":["invoices.view","payments.view","expenses.view","suppliers.view","accounting.view"]
+ };
+ const required=localGate[permission];
+ if(required&&!required.some(p=>allowed(p)))return false;
+ if(!required&&!allowed(permission))return false;
  if(membership.role==="owner")return true;
  try{
   const rows=await api("/rest/v1/elitext_member_permissions?select=permission,allowed&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&user_id=eq."+encodeURIComponent(session.user.id)+"&permission=eq."+encodeURIComponent(permission),{method:"GET"},token) as any[];
