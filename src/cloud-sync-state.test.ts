@@ -240,3 +240,15 @@ describe("V14 invoice, payment, credit note and refund sync",()=>{
   expect(migrations).toContain("version:3022");
  });
 });
+
+describe("V14 leave request actor identity",()=>{
+ it("adds and captures the local leave requester identity",()=>{
+  expect(migrations).toContain("version:3023");
+  expect(migrations).toContain("requested_by");
+  expect(fs.readFileSync(new URL("./leave.ts",import.meta.url),"utf8")).toContain("requested_by");
+ });
+ it("does not impersonate an existing local leave approval during cloud upload",()=>{
+  expect(cloud).toContain("The original leave requester is not the currently authenticated cloud user");
+  expect(cloud).toContain("uploaded as Pending");
+ });
+});
