@@ -156,7 +156,7 @@ begin
    if found then
     select jsonb_agg(jsonb_build_object('account_code',a.code,'debit_cents',l.credit_original_cents,'credit_cents',l.debit_original_cents,'currency',l.currency,'memo','Expense cancellation reversal'))
      into v_lines from public.elitext_accounting_journal_lines l join public.elitext_accounting_accounts a on a.organization_id=l.organization_id and a.id=l.account_id where l.organization_id=v_org and l.journal_id=v_original.id;
-    perform public.elitext_post_accounting_journal(v_org,'FIN-EXP-REV-'||substr(replace(v_id::text,'-',''),1,18),new.expense_date,'Reversal of cancelled expense '||new.description,v_original.currency,v_original.kes_per_usd,'expense_reversal',v_id::text,v_lines);
+    perform public.elitext_post_accounting_journal(v_org,'FIN-EXP-REV-'||substr(replace(v_id::text,'-',''),1,18),current_date,'Reversal of cancelled expense '||new.description,v_original.currency,v_original.kes_per_usd,'expense_reversal',v_id::text,v_lines);
    end if;
    return new;
   end if;
