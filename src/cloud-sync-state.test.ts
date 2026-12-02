@@ -411,3 +411,11 @@ describe("V14 bidirectional draft invoice line reconciliation",()=>{
   expect(cloud).toContain("Invoice header or line items changed independently on both devices");
  });
 });
+
+describe("V14 legacy invoice fallback line safety",()=>{
+ it("supports a legacy invoice without local invoice_items while preserving the generated cloud line",()=>{
+  expect(cloud).toContain("if(localLineIds.length===0&&remoteLines.length===1)");
+  expect(cloud).toContain("The cloud invoice line count does not match the desktop invoice");
+  expect(cloud).toContain("saveInvoiceLineMaps(Number(row.id)");
+ });
+});
