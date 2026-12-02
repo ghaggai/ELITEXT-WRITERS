@@ -1,43 +1,60 @@
-// @vitest-environment jsdom
-import {afterEach,describe,it,expect,vi} from "vitest";
-import {clearWebSession,requestWebPasswordReset,restoreWebSession,saveWebSession} from "./web/session-store";
-import type {WebSession} from "./web/cloud";
+import type {WebSession} from "./cloud";
 
-const sample:WebSession={
- accessToken:"access-token",refreshToken:"refresh-token",expiresAt:Math.floor(Date.now()/1000)+3600,
- user:{id:"user-1",email:"owner@example.com"},organizationId:"org-1",role:"owner"
-};
-afterEach(()=>{clearWebSession();vi.unstubAllGlobals();});
+const SESSION_KEY="elitext.web.session.v1";
+type WebCloudConfig={supabaseUrl?:string;publishableKey?:string};
+function config(overrides:WebCloudConfig={}){const env=(import.meta as any).env||{};return {base:String(overrides.supabaseUrl??env.VITE_SUPABASE_URL??"").replace(/\/$/,""),key:String(overrides.publishableKey??env.VITE_SUPABASE_PUBLISHABLE_KEY??"")};}
 
-describe("browser session persistence",()=>{
- it("stores and restores an active owner session in the current browser tab",async()=>{
-  saveWebSession(sample);
-  const restored=await restoreWebSession();
-  expect(restored).toEqual(sample);
+export function saveWebSession(session:WebSession){
+ try{sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));}catch{/* Storage may be disabled by browser policy. */}
+}
+export function clearWebSession(){
+ try{sessionStorage.removeItem(SESSION_KEY);}catch{/* Nothing to clear when storage is unavailable. */}
+}
+function readStoredSession():WebSession|null{
+ try{
+  const raw=sessionStorage.getItem(SESSION_KEY);
+  if(!raw)return null;
+  const value=JSON.parse(raw);
+  if(!value||typeof value.accessToken!=="string"||typeof value.refreshToken!=="string"||
+   typeof value.expiresAt!=="number"||typeof value.organizationId!=="string"||
+   typeof value.user?.id!=="string"||!["owner","admin","staff"].includes(value.role)){
+   clearWebSession();return null;
+  }
+  return value as WebSession;
+ }catch{clearWebSession();return null;}
+}
+export async function restoreWebSession(overrides:WebCloudConfig={}):Promise<WebSession|null>{
+ const session=readStoredSession();
+ if(!session)return null;
+ if(session.expiresAt>Date.now()/1000+60)return session;
+ const {base,key}=config(overrides);
+ if(!base||!key){clearWebSession();return null;}
+ try{
+  const response=await fetch(base+"/auth/v1/token?grant_type=refresh_token",{
+   method:"POST",
+   headers:{"apikey":key,"Content-Type":"application/json"},
+   body:JSON.stringify({refresh_token:session.refreshToken})
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.access_token||!data?.refresh_token)throw new Error("Session refresh failed");
+  session.accessToken=data.access_token;
+  session.refreshToken=data.refresh_token;
+  session.expiresAt=Number(data.expires_at||Math.floor(Date.now()/1000)+Number(data.expires_in||3600));
+  saveWebSession(session);
+  return session;
+ }catch{
+  clearWebSession();
+  return null;
+ }
+}
+export async function requestWebPasswordReset(email:string,overrides:WebCloudConfig={}){
+ const {base,key}=config(overrides);
+ if(!base||!key)throw new Error("Web access is not configured. Set the Supabase URL and publishable key.");
+ const response=await fetch(base+"/auth/v1/recover?redirect_to="+encodeURIComponent(window.location.origin+"/password-reset.html"),{
+  method:"POST",
+  headers:{"apikey":key,"Content-Type":"application/json"},
+  body:JSON.stringify({email:email.trim()})
  });
- it("refreshes an expiring session and persists the rotated refresh token",async()=>{
-  const expiring={...sample,expiresAt:Math.floor(Date.now()/1000)+10};
-  saveWebSession(expiring);
-  vi.stubGlobal("fetch",vi.fn().mockResolvedValue({
-   ok:true,json:async()=>({access_token:"new-access",refresh_token:"new-refresh",expires_in:3600})
-  }));
-  const restored=await restoreWebSession({supabaseUrl:"https://example.supabase.co",publishableKey:"test-publishable-key"});
-  expect(restored?.accessToken).toBe("new-access");
-  expect(restored?.refreshToken).toBe("new-refresh");
-  expect(JSON.parse(sessionStorage.getItem("elitext.web.session.v1")||"{}").refreshToken).toBe("new-refresh");
- });
- it("requests recovery email with the dedicated password reset page as redirect",async()=>{
-  const fetchMock=vi.fn().mockResolvedValue({ok:true,json:async()=>null});
-  vi.stubGlobal("fetch",fetchMock);
-  await requestWebPasswordReset("owner@example.com",{supabaseUrl:"https://example.supabase.co",publishableKey:"test-publishable-key"});
-  expect(fetchMock).toHaveBeenCalledWith(
-   "https://example.supabase.co/auth/v1/recover?redirect_to="+encodeURIComponent(window.location.origin+"/password-reset.html"),
-   expect.objectContaining({method:"POST",body:JSON.stringify({email:"owner@example.com"})})
-  );
- });
- it("clears malformed stored session data",async()=>{
-  sessionStorage.setItem("elitext.web.session.v1","not-json");
-  expect(await restoreWebSession()).toBeNull();
-  expect(sessionStorage.getItem("elitext.web.session.v1")).toBeNull();
- });
-});
+ const data=await response.json().catch(()=>null);
+ if(!response.ok)throw new Error(String(data?.msg||data?.message||data?.error_description||"Supabase could not send the recovery email."));
+}
