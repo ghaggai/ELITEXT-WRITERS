@@ -885,8 +885,12 @@ export async function syncSharedDesktopRecords(limit=100):Promise<SharedDesktopS
  }
  // Pull web-originated instruction changes only when there is no pending local edit
  // and the local copy still matches its last acknowledged fingerprint.
- const remoteRows=await api("/rest/v1/elitext_order_instructions?select=order_id,instructions,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc&limit="+limit,{method:"GET"},token) as any[];
- if(!Array.isArray(remoteRows))throw new Error("The cloud returned an invalid order-instruction list.");
+ const remoteRows:any[]=[];
+ for(let offset=0;;offset+=limit){
+  const page=await api("/rest/v1/elitext_order_instructions?select=order_id,instructions,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc&limit="+limit+"&offset="+offset,{method:"GET"},token) as any[];
+  if(!Array.isArray(page))throw new Error("The cloud returned an invalid order-instruction list.");
+  remoteRows.push(...page);if(page.length<limit)break;
+ }
  for(const remote of remoteRows){
   try{
    const mapping=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,remote.order_id]);
