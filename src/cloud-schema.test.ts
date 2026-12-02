@@ -6,6 +6,26 @@ const migration = fs.readFileSync(
   "utf8"
 );
 
+const liveCheck=fs.readFileSync(
+  new URL("../supabase/diagnostics/v14_live_schema_check.sql", import.meta.url),
+  "utf8"
+);
+
+describe("V14 live Supabase schema diagnostic",()=>{
+  it("checks every required shared table and workflow RPC signature",()=>{
+    for(const table of ["elitext_organizations","elitext_memberships","elitext_sync_events","elitext_local_id_map","elitext_clients","elitext_services","elitext_leads","elitext_orders","elitext_devices","elitext_order_events","elitext_member_permissions","elitext_order_workflows","elitext_order_workflow_events"])
+      expect(liveCheck).toContain("'" + table + "'");
+    for(const fn of ["elitext_has_permission","elitext_is_org_admin","elitext_assign_order","elitext_update_order_stage"])
+      expect(liveCheck).toContain("'" + fn + "'");
+  });
+  it("checks required columns and RLS without reading or mutating business records",()=>{
+    expect(liveCheck).toContain("information_schema.columns");
+    expect(liveCheck).toContain("c.relrowsecurity");
+    expect(liveCheck).toContain("to_regprocedure(signature)");
+    expect(liveCheck).not.toMatch(/\\b(insert|update|delete|truncate)\\s+(into|from)?\\s+public\\./i);
+  });
+});
+
 describe("V3.11 core cloud data migration",()=>{
   it("creates only the approved first-tranche operational entities",()=>{
     for(const table of ["elitext_local_id_map","elitext_clients","elitext_services","elitext_leads","elitext_orders"])
