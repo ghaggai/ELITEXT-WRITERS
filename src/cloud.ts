@@ -2992,12 +2992,21 @@ async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSy
  }
  for(const remote of remoteProfiles){
   try{
-   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='owner_profile' AND cloud_id=?",[org,device,remote.user_id]);if(found.length)continue;
+   const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='owner_profile' AND cloud_id=?",[org,device,remote.user_id]);
    const user=await localUserForCloud(remote.user_id);
+   if(!user)continue;
+   const localKey=found.length?String(found[0].local_key):String(user.id);
+   const pending=await q("SELECT 1 FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='owner_profile' AND local_key=? AND status='pending' LIMIT 1",[org,device,localKey]);
+   if(pending.length)continue;
    const employee=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='employee' AND cloud_id=? AND sync_state='synced'",[org,device,remote.employee_id]);
    const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);
-   if(!user||!employee.length||!writer.length)continue;
-   await sharedApplyLocal(()=>xs("INSERT OR REPLACE INTO owner_profiles(user_id,employee_id,writer_id) VALUES(?,?,?)",[user.id,Number(employee[0].local_key),Number(writer[0].local_key)]));
+   if(!employee.length||!writer.length)continue;
+   const local=await q("SELECT employee_id,writer_id FROM owner_profiles WHERE user_id=?",[user.id]);
+   if(!local.length||Number(local[0].employee_id)!==Number(employee[0].local_key)||Number(local[0].writer_id)!==Number(writer[0].local_key)){
+    await sharedApplyLocal(()=>local.length
+     ?xs("UPDATE owner_profiles SET employee_id=?,writer_id=? WHERE user_id=?",[Number(employee[0].local_key),Number(writer[0].local_key),user.id])
+     :xs("INSERT INTO owner_profiles(user_id,employee_id,writer_id) VALUES(?,?,?)",[user.id,Number(employee[0].local_key),Number(writer[0].local_key)]));
+   }
    await saveSharedDomainMap("owner_profile",String(user.id),String(remote.user_id),1,await fp({employee_id:remote.employee_id,writer_id:remote.writer_id}));
   }catch(error){await fail("owner_profile",String(remote.user_id),error)}
  }
