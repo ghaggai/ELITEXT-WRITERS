@@ -2857,6 +2857,22 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
    }catch(error){fail("writer_rate",key,error);await sharedDomainFailure("writer_rate",key,error)}
   }
  }
+ if(canRates){
+  const remoteRates=await apiPaged("/rest/v1/elitext_writer_rates?select=id,writer_id,service_id,rate_cents,currency,effective_from,effective_to,version&organization_id=eq."+encodeURIComponent(org)+"&effective_from=lte."+new Date().toISOString().slice(0,10)+"&order=effective_from.desc",limit,token) as any[];
+  for(const remote of remoteRates){
+   try{
+    if(remote.currency!=="KES")continue;
+    if(remote.effective_to&&remote.effective_to<new Date().toISOString().slice(0,10))continue;
+    const exists=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer_rate' AND cloud_id=?",[org,device,remote.id]);if(exists.length)continue;
+    const writer=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='writer' AND cloud_id=? AND sync_state='synced'",[org,device,remote.writer_id]);if(!writer.length)continue;
+    let serviceId=0;
+    if(remote.service_id){const service=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='service' AND cloud_id=? AND sync_state='synced'",[org,device,remote.service_id]);if(!service.length)continue;serviceId=Number(service[0].local_id);}
+    const writerId=Number(writer[0].local_key),localKey=String(writerId)+":"+String(serviceId);
+    await sharedApplyLocal(()=>xs("INSERT OR REPLACE INTO writer_rates(writer_id,service_id,rate_cents) VALUES(?,?,?)",[writerId,serviceId,remote.rate_cents]));
+    await saveSharedDomainMap("writer_rate",localKey,String(remote.id),Number(remote.version),await fp({writer_id:remote.writer_id,service_id:remote.service_id,rate_cents:remote.rate_cents,currency:remote.currency,effective_from:remote.effective_from,effective_to:remote.effective_to}));
+   }catch(error){fail("writer_rate",String(remote.id),error)}
+  }
+ }
  if(canEarningManage||canEarningApprove||canEarningPay||canEarningView){
   const remoteRows=await apiPaged("/rest/v1/elitext_writer_earnings?select=id,writer_id,order_id,pages,rate_cents,gross_cents,bonus_cents,currency,status,required_levels,current_level,decided_by,decided_at,reject_reason,paid_at,pay_ref,version,updated_at,created_at&organization_id=eq."+encodeURIComponent(org)+"&order=created_at.asc,id.asc",limit,token) as any[];
   const locals=await q("SELECT * FROM writer_earnings ORDER BY id LIMIT ?",[limit]);
