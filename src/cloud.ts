@@ -2679,8 +2679,8 @@ export async function resolveSharedDesktopSyncConflict(localOrderId:number,choic
 async function syncProductionTaskRecords(token:string,limit:number,result:SharedDesktopSyncResult){
  if(!session||!membership)return;
  const org=membership.organization_id,device=await cloudDeviceId();
- const canWriterView=await cloudPermission("writers.view",token),canWriterManage=await cloudPermission("writers.manage",token);
- const canTaskView=await cloudPermission("tasks.view_all",token)||allowed("tasks.manage");
+ const canWriterView=await cloudPermission("writers.view",token)||allowed("portal.writer"),canWriterManage=await cloudPermission("writers.manage",token);
+ const canTaskView=await cloudPermission("tasks.view_all",token)||allowed("tasks.manage")||allowed("portal.writer");
  const canTaskManage=await cloudPermission("tasks.manage",token);
  if(!canWriterView&&!canWriterManage&&!canTaskView&&!canTaskManage)return;
  const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
@@ -2933,11 +2933,11 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
  const localNameForCloud=async(id:string|null)=>{if(!id)return null;const p=profiles.find((x:any)=>x.user_id===id);if(!p?.display_name)return null;const u=await q("SELECT username FROM users WHERE active=1 AND lower(trim(full_name))=lower(trim(?))",[p.display_name]);return u.length===1?String(u[0].username):String(p.display_name)};
  const importApprovals=async(earningId:string,localId:number)=>{const rows=await api("/rest/v1/elitext_writer_earning_approvals?select=level,decision,by_user,note,created_at&organization_id=eq."+encodeURIComponent(org)+"&earning_id=eq."+encodeURIComponent(earningId)+"&order=level.asc",{method:"GET"},token) as any[];for(const approval of rows||[]){const exists=await q("SELECT id FROM approval_steps WHERE kind='earning' AND ref_id=? AND level=?",[localId,approval.level]);if(exists.length)continue;const byUser=await localNameForCloud(approval.by_user);await sharedApplyLocal(()=>xs("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user,note,at) VALUES('earning',?,?,?,?,?,?)",[localId,approval.level,approval.decision,byUser||"Cloud approver",approval.note,approval.created_at]));}};
  const canRates=await cloudPermission("writers.rates",token)||await cloudPermission("writers.manage",token);
- const canRateView=await cloudPermission("writers.view",token)||canRates;
+ const canRateView=await cloudPermission("writers.view",token)||canRates||allowed("portal.writer");
  const canEarningManage=(await cloudPermission("writer_earnings.manage",token)||await cloudPermission("writer_earnings.approve",token))&&allowed("earnings.approve");
  const canEarningApprove=await cloudPermission("writer_earnings.approve",token)&&allowed("earnings.approve");
  const canEarningPay=await cloudPermission("writer_earnings.pay",token)&&allowed("earnings.pay");
- const canEarningView=await cloudPermission("writer_earnings.view",token);
+ const canEarningView=await cloudPermission("writer_earnings.view",token)||allowed("portal.writer");
  const fp=(v:any)=>sharedDomainFingerprint(v);
  const fail=(entity:string,key:string,error:unknown)=>result.errors.push({entity,localId:key,message:String((error as Error)?.message||error).slice(0,500)});
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
