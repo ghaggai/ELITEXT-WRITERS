@@ -1162,9 +1162,18 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
       if(typeof remoteId!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(remoteId))throw new Error("The server-side journal posting workflow returned an invalid ID.");
       const confirmed=await api("/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,memo,currency,kes_per_usd,source,source_id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
       if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="posted")throw new Error("The posted journal could not be confirmed in the cloud.");
-      const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
-      const localLines=await q("SELECT id FROM journal_lines WHERE entry_id=?",[Number(row.id)]);
+      const remoteLines=await api("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remoteId),{method:"GET"},token) as any[];
+      const localLines=await q("SELECT jl.id,jl.account_id,a.code AS account_code,jl.ccy,jl.orig_debit,jl.orig_credit,jl.memo FROM journal_lines jl JOIN accounts a ON a.id=jl.account_id WHERE jl.entry_id=? ORDER BY jl.id",[Number(row.id)]);
       if(!Array.isArray(remoteLines)||remoteLines.length!==localLines.length)throw new Error("The posted journal line count does not match the local journal.");
+      const unused=[...remoteLines];
+      for(const localLine of localLines){
+       const account=await sharedDomainMap("account",String(localLine.account_id));
+       if(!account)throw new Error("A journal line account has no cloud mapping.");
+       const index=unused.findIndex((line:any)=>String(line.currency)===String(localLine.ccy)&&Number(line.debit_original_cents)===Number(localLine.orig_debit||0)&&Number(line.credit_original_cents)===Number(localLine.orig_credit||0)&&String(line.memo||"")===String(localLine.memo||"")&&String(line.account_id)===account.cloud_id);
+       if(index<0)throw new Error("A posted journal line could not be matched to its cloud counterpart.");
+       const remoteLine=unused.splice(index,1)[0];
+       await saveSharedDomainMap("journal_line",String(localLine.id),String(remoteLine.id),1,await sharedDomainFingerprint({account_code:localLine.account_code,currency:localLine.ccy,debit_cents:Number(localLine.orig_debit||0),credit_cents:Number(localLine.orig_credit||0),memo:localLine.memo||null}));
+      }
       await saveSharedDomainMap("journal_entry",key,remoteId,1,hash);
      }
     }else if(map.sync_state!=="conflict"&&hash!==map.last_synced_fingerprint){
@@ -1193,7 +1202,8 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
        if(!account.length)throw new Error("A journal account is not mapped locally.");
        const localAccountId=Number(account[0].local_key);
        await xs("INSERT INTO journal_lines(entry_id,account_id,debit_kes,credit_kes,orig_debit,orig_credit,ccy,memo) VALUES(?,?,?,?,?,?,?,?)",[localId,localAccountId,line.debit_base_cents,line.credit_base_cents,line.debit_original_cents,line.credit_original_cents,line.currency,line.memo]);
-
+       const lineId=await q("SELECT last_insert_rowid() AS id");
+       await saveSharedDomainMap("journal_line",String(lineId[0].id),String(line.id),1,await sharedDomainFingerprint({account_code:payload.lines[i].account_code,currency:line.currency,debit_cents:Number(line.debit_original_cents),credit_cents:Number(line.credit_original_cents),memo:line.memo||null}));
       }
       await xs("UPDATE journal_entries SET status='posted' WHERE id=?",[localId]);
       await saveSharedDomainMap("journal_entry",String(localId),String(remote.id),1,hash);
