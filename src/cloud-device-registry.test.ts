@@ -61,6 +61,15 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(migration).toContain("primary key (organization_id, device_id)");
   expect(migration).not.toMatch(/grant .* to anon/i);
  });
+ it("supports first-time shared workflow creation with version zero and later optimistic updates",()=>{
+  expect(desktop).toContain("Number.isSafeInteger(expectedVersion)||expectedVersion<0");
+  expect(desktop).toContain("Synchronise the order and its client first");
+  expect(desktop).toContain("export type CloudOrderWorkflowEvent={id:string");
+  expect(desktopApp).toContain("workflow||{notCreated:true}");
+  expect(desktopApp).toContain("data.notCreated?0:data.version");
+  expect(desktopApp).toContain("permissions.includes(\"orders.view_all\")");
+  expect(desktopApp).toContain("!data.notCreated");
+ });
  it("integrates desktop order detail with the shared cloud staff workflow without replacing local writer assignment",()=>{
   expect(desktop).toContain("export async function cloudOrderWorkflow(");
   expect(desktop).toContain("localCloudRecordMap(\"order\",localOrderId)");
