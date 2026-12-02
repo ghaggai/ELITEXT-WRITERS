@@ -701,3 +701,15 @@ describe("V14 retry-safe payroll run creation",()=>{
   expect(adapter).toContain("await saveSharedDomainMap(\"payroll_run\",key,cloudRunId");
  });
 });
+
+describe("V14 sensitive payroll profile field preservation",()=>{
+ it("round-trips separate bank name and account values through the desktop profile field",()=>{
+  const start=cloud.indexOf("async function syncSensitiveEmployeeProfiles");
+  const end=cloud.indexOf("export async function listSharedDesktopSyncConflicts",start);
+  const adapter=cloud.slice(start,end);
+  expect(adapter).toContain('separator=" — "');
+  expect(adapter).toContain("bank_name:bank.bank_name,bank_account:bank.bank_account");
+  expect(adapter).toContain("joinBankInfo(r.bank_name,r.bank_account)");
+  expect(adapter).toContain("...splitBankInfo(local.bank_info)");
+ });
+});
