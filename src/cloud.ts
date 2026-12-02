@@ -1146,6 +1146,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
    const key=String(row.id),map=await sharedDomainMap("invoice",key);
    try{
     const payload=await invoicePayload(row),hash=await invoiceHash(payload);
+    if(row.status==="cancelled"&&!map){result.errors.push({entity:"invoice",localId:key,message:"A cancelled desktop invoice is not uploaded as a draft. Void it through the cloud invoice workflow first."});continue;}
     if(!map){
      const existing=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes&organization_id=eq."+encodeURIComponent(org)+"&invoice_number=eq."+encodeURIComponent(payload.invoice.invoice_number),{method:"GET"},token) as any[];
      if(!Array.isArray(existing))throw new Error("The cloud invoice identity lookup is invalid.");
