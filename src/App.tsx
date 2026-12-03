@@ -351,20 +351,24 @@ function Search({qs}:{qs:string}){const {open}=useC();const like=`%${qs}%`;
 const Denied=()=><div className="card"><h2>Access denied</h2><p className="mut">Your role does not include this section.</p></div>;
 const Welcome=()=>A("sales.view")&&!A("orders.view")?<SalesDash/>:A("orders.view")?<OpsDashboard/>:A("portal.writer")?<><PageHeader title="My work"/><Orders embedded/></>:<><PageHeader title="Dashboard"/><div className="card"><h2>Welcome, {L.me().name}</h2><p className="mut">Signed in as {L.me().role}. Use the menu to open the sections available to you.</p></div></>;
 const Box=({children}:any)=><div className="lock"><div className="lockbox"><img className="logo" src={elx} alt="Elitext Writers"/><h2>Elitext Writers Manager</h2>{children}</div></div>;
+/** After a local sign-in, also sign in to the cloud with the same email and password when this build and user allow it. */
+async function cloudSignIn(u:any,password:string){
+ if(Cloud.cloudConfigured()&&u.email&&typeof navigator!=="undefined"&&navigator.onLine){
+  try{await Cloud.connectCloudAccount(u.email,password);await Cloud.bindCloudIdentity(u.id)}
+  catch(e:any){await Cloud.disconnectCloudAccount();note("Signed in locally. Cloud sign-in was unavailable: "+String(e?.message||e))}
+ }else if(Cloud.cloudConfigured()&&!u.email){note("Signed in locally. Add this user's Supabase email in Users & Roles to enable cloud sign-in.")}
+}
 function Login({onDone}:{onDone:(u:any)=>void}){
  const [f,setF]=useState<any>({u:"",p:""});const [err,setErr]=useState("");const [busy,setBusy]=useState(false);
  const go=async()=>{if(busy)return;setBusy(true);setErr("");try{
   const password=f.p;const u=await L.login(f.u,password);setF({...f,p:""});
-  if(Cloud.cloudConfigured()&&u.email&&typeof navigator!=="undefined"&&navigator.onLine){
-   try{await Cloud.connectCloudAccount(u.email,password);await Cloud.bindCloudIdentity(u.id)}
-   catch(e:any){await Cloud.disconnectCloudAccount();note("Signed in locally. Cloud sign-in was unavailable: "+String(e?.message||e))}
-  }else if(Cloud.cloudConfigured()&&!u.email){note("Signed in locally. Add this user's Supabase email in Users & Roles to enable cloud sign-in.")}
+  await cloudSignIn(u,password);
   onDone(u);
  }catch(e:any){setErr(e?.message||"Sign-in failed.");setF({...f,p:""})}finally{setBusy(false)}};
  return <Box><input autoFocus placeholder="Username" value={f.u} disabled={busy} onChange={e=>setF({...f,u:e.target.value})}/><input type="password" placeholder="Password" value={f.p} disabled={busy} onChange={e=>setF({...f,p:e.target.value})} onKeyDown={e=>{if(e.key==="Enter")go()}}/><button className="btn" disabled={busy||!f.u||!f.p} onClick={go}>{busy?"Signing in…":"Sign in"}</button>{err&&<span style={{color:"var(--red)",maxWidth:300,textAlign:"center"}}>{err}</span>}</Box>
 }
 function FirstRun({onDone}:{onDone:(u:any)=>void}){const [f,setF]=useState<any>({name:"",u:"",email:"",p:"",p2:""});const [err,setErr]=useState("");
- const go=async()=>{try{if(f.p!==f.p2)throw new Error("Passwords do not match.");onDone(await L.createFirstAdmin(f.name,f.u,f.p,f.email))}catch(e:any){setErr(e.message)}};
+ const go=async()=>{try{if(f.p!==f.p2)throw new Error("Passwords do not match.");const u=await L.createFirstAdmin(f.name,f.u,f.p,f.email);await cloudSignIn(u,f.p);onDone(u)}catch(e:any){setErr(e.message)}};
  return <Box><p className="mut" style={{maxWidth:320,textAlign:"center"}}>Welcome to V3. Create the administrator account. Your existing clients, invoices and payments are preserved.</p><input placeholder="Your full name" value={f.name} onChange={e=>setF({...f,name:e.target.value})}/><input placeholder="Username" value={f.u} onChange={e=>setF({...f,u:e.target.value})}/><input type="email" placeholder="Supabase email (optional)" value={f.email} onChange={e=>setF({...f,email:e.target.value})}/><input type="password" placeholder="Password (8+ characters, letters and numbers)" value={f.p} onChange={e=>setF({...f,p:e.target.value})}/><input type="password" placeholder="Repeat password" value={f.p2} onChange={e=>setF({...f,p2:e.target.value})}/><button className="btn" onClick={go}>Create administrator</button>{err&&<span style={{color:"var(--red)"}}>{err}</span>}</Box>}
 function ChangePw({forced,onDone}:{forced?:boolean;onDone:()=>void}){const [f,setF]=useState<any>({o:"",n:"",n2:""});const [err,setErr]=useState("");
  const go=async()=>{try{if(f.n!==f.n2)throw new Error("New passwords do not match.");await L.validatePasswordChange(f.o,f.n);if(Cloud.cloudConnected())await Cloud.updateCloudPassword(f.n);await L.changePassword(f.o,f.n);onDone()}catch(e:any){setErr(e.message)}};

@@ -39,7 +39,8 @@
     "category": "Business",
     "copyright": "Donga Marketing LTD",
     "macOS": {
-      "minimumSystemVersion": "10.15"
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-"
     }
   }
 }
