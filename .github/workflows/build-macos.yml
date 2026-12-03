@@ -3,7 +3,7 @@ name: Build macOS DMG (Intel x86_64 only)
 on:
   workflow_dispatch:
   push:
-    branches: [v14.0-webapp]
+    branches: [main]
     paths:
       - 'src/**'
       - 'src-tauri/**'
@@ -11,7 +11,7 @@ on:
       - 'package-lock.json'
       - '.github/workflows/build-macos.yml'
   pull_request:
-    branches: [v14.0-webapp]
+    branches: [main]
 
 permissions:
   contents: read
@@ -54,9 +54,42 @@ jobs:
         run: npx tauri icon src/assets/app-icon-1024.png
       - name: Build Intel DMG
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-        run: npx tauri build --target x86_64-apple-darwin --bundles dmg
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://tcccvqwwpyecnoasoqmg.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_0lbUhoyb01mkckLx5X6SSw_QvFyG6ZK' }}
+        # hdiutil on hosted runners intermittently reports "Resource busy" while packaging, so retry.
+        run: |
+          for attempt in 1 2 3; do
+            npx tauri build --target x86_64-apple-darwin --bundles dmg && exit 0
+            echo "Packaging attempt $attempt failed."
+            for disk in /Volumes/dmg.*; do [ -d "$disk" ] && hdiutil detach "$disk" -force || true; done
+            sleep 20
+          done
+          exit 1
+      - name: Verify the DMG app is signed, configured and starts up
+        env:
+          EXPECTED_URL: ${{ vars.VITE_SUPABASE_URL || 'https://tcccvqwwpyecnoasoqmg.supabase.co' }}
+        run: |
+          MNT="$(mktemp -d)"
+          hdiutil attach src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg -nobrowse -readonly -mountpoint "$MNT"
+          cp -R "$MNT"/*.app "$RUNNER_TEMP/"
+          hdiutil detach "$MNT"
+          APP="$(ls -d "$RUNNER_TEMP"/*.app)"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          grep -qF "$EXPECTED_URL" dist/assets/*.js
+          "$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Contents/Info.plist")" &
+          PID=$!
+          DB="$HOME/Library/Application Support/com.dongamarketing.elitext/elitext.db"
+          # Services are seeded last during start-up, so rows here mean the database set-up finished.
+          n=0
+          for i in $(seq 60); do
+            n="$(sqlite3 "$DB" 'select count(*) from services' 2>/dev/null || echo 0)"
+            [ "$n" -gt 0 ] && break
+            sleep 2
+          done
+          kill -0 "$PID"
+          test "$n" -gt 0
+          kill "$PID"
+          echo "App started and initialised its database ($n services)."
       - name: Upload Intel DMG
         uses: actions/upload-artifact@v4
         with:
