@@ -56,7 +56,15 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://tcccvqwwpyecnoasoqmg.supabase.co' }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_0lbUhoyb01mkckLx5X6SSw_QvFyG6ZK' }}
-        run: npx tauri build --target x86_64-apple-darwin --bundles dmg
+        # hdiutil on hosted runners intermittently reports "Resource busy" while packaging, so retry.
+        run: |
+          for attempt in 1 2 3; do
+            npx tauri build --target x86_64-apple-darwin --bundles dmg && exit 0
+            echo "Packaging attempt $attempt failed."
+            for disk in /Volumes/dmg.*; do [ -d "$disk" ] && hdiutil detach "$disk" -force || true; done
+            sleep 20
+          done
+          exit 1
       - name: Verify the DMG app is signed, configured and starts up
         env:
           EXPECTED_URL: ${{ vars.VITE_SUPABASE_URL || 'https://tcccvqwwpyecnoasoqmg.supabase.co' }}
