@@ -22,6 +22,10 @@ describe.skipIf(!DatabaseSync)("database upgrade safety",()=>{
   expect(await runMigrations(a,save)).toEqual([3004,3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019,3020,3021,3022,3023,3024,3025,3026,3027,3028])});
  it("a crash half-way through a migration is repaired on the next start",async()=>{const {db,a}=mk();v21(db);let n=0;const flaky:Db={...a,exec:async s=>{if(/CREATE TABLE IF NOT EXISTS employee_comp/.test(s)&&n++===0)throw new Error("disk full");return a.exec(s)}};
   await expect(runMigrations(flaky,save)).rejects.toThrow(/disk full/);expect(cnt(db,"clients")).toBe(2);expect((await runMigrations(a,save)).includes(3004)).toBe(true);expect(cnt(db,"schema_migrations")).toBe(MIGRATIONS.length)});
+ it("upgrades that queue existing records for cloud sync complete on the first start",async()=>{const {db,a}=mk();db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT,applied_at TEXT DEFAULT CURRENT_TIMESTAMP,backup_file TEXT,checks TEXT)");
+  applyAll(db,3025);for(const m of MIGRATIONS)if(m.version<=3025)db.prepare("INSERT INTO schema_migrations(version) VALUES(?)").run(m.version);
+  db.exec("INSERT INTO writers(full_name,classification) VALUES('W','Employee paid per page')");db.exec("INSERT INTO tasks(title,assignee,created_by) VALUES('T','owner','owner')");db.exec("DELETE FROM sync_shared_outbox");
+  expect(await runMigrations(a,save)).toEqual(MIGRATIONS.filter(m=>m.version>3025).map(m=>m.version));expect(cnt(db,"sync_shared_outbox")).toBeGreaterThan(0)});
  it("the safety check still catches REAL data loss",async()=>{const {db,a}=mk();v21(db);const bad:Db={...a,exec:async s=>{await a.exec(s);if(/CREATE TABLE IF NOT EXISTS roles/.test(s))db.exec("DELETE FROM write_offs")}};
   await expect(runMigrations(bad,save)).rejects.toThrow(/Upgrade check failed for write_offs/)});
 });
