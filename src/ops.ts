@@ -1,7 +1,8 @@
 import {q,x,audit,me,allowed,nextNo,releaseNo} from "./lib";
 import {FLOW,WRITER_MOVES,toCents,earnCents,kes} from "./calc";
 import {levelsFor} from "./policy";
-import {WhtParams,WHT_DEFAULT,whtFor,whtRows,whtFromRows,validateWht,defaultCat} from "./wht";
+import {WhtParams,WHT_DEFAULT,whtFor,whtRows,whtFromRows,validateWht,defaultCat,fiveWorkingDaysAfter} from "./wht";
+import {holidaySet} from "./holidays";
 export const STATUSES=["New","Assigned","In progress","Submitted","Revision requested","Approved","Delivered","Cancelled"];
 export const CLASSES=["Salaried employee","Employee paid per page","Independent contractor","Freelance writer","Other"];
 const must=(p:string)=>{if(!allowed(p))throw new Error(`Permission denied (${p}). Ask the administrator for access.`)};
@@ -58,10 +59,33 @@ export async function rejectEarning(id:number,reason:string){must("earnings.appr
 export async function adjustEarning(id:number,bonusKes:any){must("earnings.approve");const e=await getE(id);if(!["Pending approval","Rejected"].includes(e.status))throw new Error("Only pending or rejected earnings can be adjusted.");const b=toCents(bonusKes);if(b<0)throw new Error("Bonus cannot be negative.");
  const lv=await levelsFor("earning",e.gross_cents+b);await x("UPDATE writer_earnings SET bonus_cents=?,status='Pending approval',reject_reason=NULL,current_level=0,required_levels=? WHERE id=?",[b,Math.max(1,lv),id]);await audit("adjust bonus","earning",id,"",e.bonus_cents,b)}
 export async function payEarning(id:number,ref:string,date:string){must("earnings.pay");const e=await getE(id);const linked=(await q("SELECT employee_id FROM writers WHERE id=?",[e.writer_id]))[0];if(e.payroll_slip_id||linked?.employee_id)throw new Error("This writer is linked to an employee. This earning must be paid through payroll.");if(e.status!=="Approved")throw new Error("Only approved earnings can be paid. Unapproved payments are not allowed.");if(!ref.trim())throw new Error("Enter the payment reference (e.g. M-Pesa code).");if(!date)throw new Error("Enter the payment date.");
- try{await x("UPDATE writer_earnings SET status='Paid',paid_at=?,pay_ref=?,wht_cents=? WHERE id=?",[date,ref.trim(),(await calcWht(e,date)).wht,id])}catch(er:any){throw new Error(String(er?.message||er).includes("UNIQUE")?"That payment reference was already used.":er)}
+ try{
+  await xs("BEGIN IMMEDIATE");
+  try{
+   const withholding=await calcWht(e,date);
+   const dueDate=withholding.wht>0?await withholdingDueDate(date):null;
+   await x("UPDATE writer_earnings SET status='Paid',paid_at=?,pay_ref=?,wht_cents=? WHERE id=?",[date,ref.trim(),withholding.wht,id]);
+   if(dueDate)await xs("INSERT INTO wht_remittance_items(earning_id,due_date) VALUES(?,?)",[id,dueDate]);
+   await xs("COMMIT");
+  }catch(error){await xs("ROLLBACK").catch(()=>{});throw error}
+ }catch(er:any){throw new Error(String(er?.message||er).includes("UNIQUE")?"That payment reference was already used.":String(er?.message||er))}
  await audit("pay","earning",id,`${kes(e.gross_cents+e.bonus_cents)} ref ${ref.trim()}`,e.status,"Paid")}
-
 /* ---------- withholding tax on contractor / freelance payments ---------- */
+async function withholdingDueDate(paidAt:string):Promise<string>{
+ const deductionDate=String(paidAt||"").slice(0,10);
+ const end=new Date(deductionDate+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+21);
+ const holidays=await holidaySet(deductionDate,end.toISOString().slice(0,10));
+ return fiveWorkingDaysAfter(deductionDate,holidays);
+}
+async function ensureWhtRemittanceItems(){
+ const missing=await q("SELECT e.id,e.paid_at,r.remitted_at,r.ref,r.by_user FROM writer_earnings e LEFT JOIN wht_remit r ON r.period=substr(e.paid_at,1,7) LEFT JOIN wht_remittance_items i ON i.earning_id=e.id WHERE e.status='Paid' AND e.wht_cents>0 AND i.earning_id IS NULL");
+ for(const item of missing){
+  const paidAt=String(item.paid_at||"").slice(0,10);
+  if(!paidAt)continue;
+  const due=await withholdingDueDate(paidAt);
+  await xs("INSERT OR IGNORE INTO wht_remittance_items(earning_id,due_date,remitted_at,reference,by_user) VALUES(?,?,?,?,?)",[item.id,due,item.remitted_at||null,item.ref||null,item.by_user||null]);
+ }
+}
 export async function loadTax(date:string):Promise<{p:WhtParams;from:string}>{const from=(await q("SELECT MAX(effective_from) f FROM tax_params WHERE effective_from<=?",[date]))[0]?.f;return from?{p:whtFromRows(await q("SELECT key,value FROM tax_params WHERE effective_from=?",[from])),from}:{p:WHT_DEFAULT,from:""}}
 export async function calcWht(e:any,date:string){const w=(await q("SELECT wht_category,classification,kra_pin FROM writers WHERE id=?",[e.writer_id]))[0],cat=w?.wht_category||defaultCat(w?.classification),g=e.gross_cents+e.bonus_cents,{p}=await loadTax(date);
  const m=(await q("SELECT COALESCE(SUM(gross_cents+bonus_cents),0) g,COALESCE(SUM(wht_cents),0) w FROM writer_earnings WHERE writer_id=? AND status='Paid' AND substr(paid_at,1,7)=? AND id<>?",[e.writer_id,date.slice(0,7),e.id]))[0];
@@ -70,11 +94,22 @@ export async function previewPay(id:number,date:string){const e=await getE(id);r
 export async function saveTaxParams(eff:string,p:WhtParams,reason:string){must("payroll.config");if(!eff)throw new Error("Enter the effective date.");if(!(reason||"").trim())throw new Error("Give a reason for the change.");const bad=validateWht(p);if(bad)throw new Error(bad);
  if((await q("SELECT 1 FROM writer_earnings WHERE wht_cents>0 AND paid_at>=? LIMIT 1",[eff])).length&&(await q("SELECT 1 FROM tax_params WHERE effective_from=?",[eff])).length)throw new Error("These rates were already used for payments. Choose a new effective date.");
  const old=(await loadTax(eff)).p;await x("DELETE FROM tax_params WHERE effective_from=?",[eff]);for(const [k,v] of whtRows(p))await x("INSERT INTO tax_params(effective_from,key,value) VALUES(?,?,?)",[eff,k,v]);await audit("withholding tax settings","tax",eff,reason,old,p)}
-export async function whtSummary(){const {p}=await loadTax(new Date().toISOString().slice(0,10));
- return (await q("SELECT substr(e.paid_at,1,7) period,COUNT(*) n,SUM(e.wht_cents) w,r.remitted_at,r.ref FROM writer_earnings e LEFT JOIN wht_remit r ON r.period=substr(e.paid_at,1,7) WHERE e.status='Paid' AND e.wht_cents>0 GROUP BY 1 ORDER BY 1 DESC")).map((r:any)=>{const [y,m]=r.period.split("-").map(Number);return {...r,due:`${m===12?y+1:y}-${String(m===12?1:m+1).padStart(2,"0")}-${String(p.dueDay).padStart(2,"0")}`}})}
-export async function remitWht(period:string,ref:string,date:string){must("accounting.post");if(!(ref||"").trim()||!date)throw new Error("Enter the reference and date.");if((await q("SELECT 1 FROM wht_remit WHERE period=?",[period])).length)throw new Error("Already recorded for this month.");
- if(!(await q("SELECT 1 FROM writer_earnings WHERE status='Paid' AND wht_cents>0 AND substr(paid_at,1,7)=?",[period])).length)throw new Error("No withholding tax for that month.");await x("INSERT INTO wht_remit(period,remitted_at,ref,by_user) VALUES(?,?,?,?)",[period,date,ref.trim(),me().username]);await audit("remit withholding tax","tax",period,ref.trim())}
-
+export async function whtSummary(){
+ await ensureWhtRemittanceItems();
+ return q("SELECT r.due_date,MIN(e.paid_at) paid_from,MAX(e.paid_at) paid_to,COUNT(*) n,SUM(e.wht_cents) w,r.remitted_at,r.reference ref,r.by_user FROM wht_remittance_items r JOIN writer_earnings e ON e.id=r.earning_id WHERE e.status='Paid' AND e.wht_cents>0 GROUP BY r.due_date,r.remitted_at,r.reference,r.by_user ORDER BY r.due_date DESC");
+}
+export async function remitWht(dueDate:string,ref:string,date:string){
+ must("accounting.post");if(!(ref||"").trim()||!date)throw new Error("Enter the reference and date.");
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))throw new Error("Choose a valid withholding deadline.");
+ await ensureWhtRemittanceItems();
+ await xs("BEGIN IMMEDIATE");
+ try{
+  const result=await xs("UPDATE wht_remittance_items SET remitted_at=?,reference=?,by_user=? WHERE due_date=? AND remitted_at IS NULL",[date,ref.trim(),me().username,dueDate]);
+  if(!result.rowsAffected)throw new Error("There are no unremitted withholding payments for that deadline.");
+  await xs("COMMIT");
+  await audit("remit withholding tax","tax",dueDate,`${result.rowsAffected} payment(s): ${ref.trim()}`);
+ }catch(error){await xs("ROLLBACK").catch(()=>{});throw error}
+}
 /* ---------- approvals for order actions (V3.7) ---------- */
 export const ORDER_ACTIONS:[string,string][]=[["assign","Assign or reassign a writer"],["approve_work","Approve submitted work (creates the writer's earnings)"],["revision","Request a revision"],["cancel","Cancel an order"],["deliver","Deliver work to the client"]];
 const ACTION_OF:Record<string,string>={Approved:"approve_work","Revision requested":"revision",Cancelled:"cancel",Delivered:"deliver"};
