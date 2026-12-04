@@ -73,7 +73,7 @@ export function buildInvoice(S:any,inv:any,items:any[],snap:any,im:Imgs){
  if(y>215){doc.addPage();y=20}
  y+=4;const row=(k:string,v:string,b=false)=>{doc.setFont("helvetica",b?"bold":"normal").setFontSize(b?11:9);if(b)tc(doc,BL);else doc.setTextColor(60,60,60);doc.text(k,150,y,{align:"right"});doc.text(v,195,y,{align:"right"});y+=b?8:5.5};
  row("Subtotal",usd(inv.subtotal));if(inv.discount>0)row("Discount","-"+usd(inv.discount));
- if(inv.tax_rate>0)row(`Tax (${inv.tax_rate}%)`,usd(r2(inv.total-(inv.subtotal-inv.discount))));
+ if(inv.tax_rate>0)row(`Commercial price uplift (${inv.tax_rate}%)`,usd(r2(inv.total-(inv.subtotal-inv.discount))));
  row("TOTAL DUE (USD)",usd(inv.total),true);
  const wo=+inv.wo||0,bal=r2(inv.total-inv.paid-wo),wof=wo>0&&bal<=0.004;
  if(inv.paid>0||wo>0){if(inv.paid>0)row("Paid to date","-"+usd(inv.paid));if(wo>0)row("Written off","-"+usd(wo));row("Balance due (USD)",usd(Math.max(0,bal)),true)}
