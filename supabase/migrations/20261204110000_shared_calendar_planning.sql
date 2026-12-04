@@ -96,9 +96,20 @@ create policy calendar_reporting_select on public.elitext_calendar_reporting_lin
  using (public.elitext_calendar_can_manage_member(organization_id,subordinate_user_id)
      or public.elitext_calendar_can_manage_member(organization_id,manager_user_id));
 drop policy if exists calendar_reporting_admin_write on public.elitext_calendar_reporting_lines;
-create policy calendar_reporting_admin_write on public.elitext_calendar_reporting_lines for all to authenticated
+drop policy if exists calendar_reporting_admin_insert on public.elitext_calendar_reporting_lines;
+drop policy if exists calendar_reporting_admin_update on public.elitext_calendar_reporting_lines;
+drop policy if exists calendar_reporting_admin_delete on public.elitext_calendar_reporting_lines;
+create policy calendar_reporting_admin_insert on public.elitext_calendar_reporting_lines for insert to authenticated
+ with check (created_by=auth.uid() and exists(select 1 from public.elitext_memberships m where m.organization_id=elitext_calendar_reporting_lines.organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')));
+create policy calendar_reporting_admin_update on public.elitext_calendar_reporting_lines for update to authenticated
  using (exists(select 1 from public.elitext_memberships m where m.organization_id=elitext_calendar_reporting_lines.organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')))
- with check (created_by=auth.uid() and exists(select 1 from public.elitext_memberships m where m.organization_id=organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')));
+ with check (exists(select 1 from public.elitext_memberships m where m.organization_id=elitext_calendar_reporting_lines.organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')));
+create policy calendar_reporting_admin_delete on public.elitext_calendar_reporting_lines for delete to authenticated
+ using (exists(select 1 from public.elitext_memberships m where m.organization_id=elitext_calendar_reporting_lines.organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')));
+
+drop policy if exists calendar_tasks_manager_select on public.elitext_tasks;
+create policy calendar_tasks_manager_select on public.elitext_tasks for select to authenticated
+ using (assignee_id is not null and public.elitext_calendar_can_manage_member(organization_id,assignee_id));
 
 drop policy if exists calendar_events_select on public.elitext_calendar_events;
 create policy calendar_events_select on public.elitext_calendar_events for select to authenticated
