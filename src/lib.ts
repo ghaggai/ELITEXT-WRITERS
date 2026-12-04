@@ -87,7 +87,7 @@ const DEF:any={business_name:"Elitext Writers",parent_company:"Donga Marketing L
  // Contact and payout details must be configured locally by the organisation owner.
  // Never ship personal bank, routing, beneficiary or contact data in public source code.
  bank_holder:"",bank_name:"",bank_account:"",bank_routing:"",bank_swift:"",bank_address:"",bank_currency:"USD",
- remitly_name:"",remitly_phone:"",remitly_country:"",prefix:"ELX",terms_days:"14",tax_rate:"30",show_bank:"1",theme:"light",passcode_hash:""};
+ remitly_name:"",remitly_phone:"",remitly_country:"",prefix:"ELX",terms_days:"14",tax_rate:"0",show_bank:"1",theme:"light",passcode_hash:""};
 const SEED=[["Academic Writing","Original academic papers","Writing"],["Essay Writing","Essays on any topic","Writing"],["Research Writing","Research-based papers","Writing"],["Editing","Substantive editing","Editing"],["Proofreading","Grammar and spelling review","Editing"],["Dissertation/Thesis Services","Dissertation and thesis support","Academic"],["Formatting and Referencing","Formatting, citations and references","Editing"],["Other Services","Other writing-related services","Other"]];
 export async function init(){
  d=await Database.load("sqlite:elitext.db");
