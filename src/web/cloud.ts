@@ -300,7 +300,7 @@ export async function webTeamMembers(session:WebSession){
  const token=await webToken(session);
  const [members,profiles]=await Promise.all([
   allRows("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.asc,user_id.asc",token),
-  allRows("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(session.organizationId),token)
+  allRows("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=user_id.asc",token)
  ]);
  return members.map((member:any)=>({...member,display_name:profiles.find((p:any)=>p.user_id===member.user_id)?.display_name||""}));
 }
@@ -674,11 +674,11 @@ export async function webConfigureOwnerProfile(session:WebSession,input:{employe
 export async function webCalendarRows(session:WebSession){
  const token=await webToken(session),org="&organization_id=eq."+encodeURIComponent(session.organizationId);
  const [events,tasks,members,lines,notifications]=await Promise.all([
-  allRows("/rest/v1/elitext_calendar_events?select=id,calendar_owner_id,title,description,location,category,color,start_at,end_at,all_day,timezone,task_id,recurrence_rule,version,created_by,updated_by,updated_at,cancelled_at"+org+"&cancelled_at=is.null&order=start_at.asc",token),
-  allRows("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,done_at,version,updated_at"+org+"&deleted_at=is.null&status=not.in.(Done,Cancelled)&order=due_date.asc.nullslast",token),
+  allRows("/rest/v1/elitext_calendar_events?select=id,calendar_owner_id,title,description,location,category,color,start_at,end_at,all_day,timezone,task_id,recurrence_rule,version,created_by,updated_by,updated_at,cancelled_at"+org+"&cancelled_at=is.null&order=start_at.asc,id.asc",token),
+  allRows("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,done_at,version,updated_at"+org+"&deleted_at=is.null&status=not.in.(Done,Cancelled)&order=due_date.asc.nullslast,id.asc",token),
   webTeamMembers(session),
-  allRows("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true",token),
-  allRows("/rest/v1/elitext_calendar_notifications?select=id,actor_user_id,event_id,task_id,notification_type,title,body,read_at,created_at"+org+"&order=created_at.desc",token)
+  allRows("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true&order=manager_user_id.asc,subordinate_user_id.asc",token),
+  allRows("/rest/v1/elitext_calendar_notifications?select=id,actor_user_id,event_id,task_id,notification_type,title,body,read_at,created_at"+org+"&order=created_at.desc,id.asc",token)
  ]);
  return {events,tasks,members,lines,notifications};
 }
