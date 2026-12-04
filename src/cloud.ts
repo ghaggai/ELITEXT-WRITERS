@@ -2807,7 +2807,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      const moveStage=async(stage:string)=>{
       if(!canUpdateStages)throw new Error("This account cannot update the shared production stage.");
       const moved=await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:stage,p_expected_version:version})},token) as any;
-      if(moved?.version)version=Number(moved.version);current=stage;wf={...wf,...moved};
+      if(moved?.version)version=Number(moved.version);current=stage;Object.assign(wf,moved);
      };
      const ensureStage=async(target:string)=>{
       if(current===target)return;
@@ -2820,14 +2820,14 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      if(pushLocal){
       if(canAssignOrders&&order.writer_id&&(wf.assigned_to||null)!==localAssignedTo){
        const updated=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:localAssignedTo,p_expected_version:version})},token) as any;
-       if(updated?.version)version=Number(updated.version);wf={...wf,...updated};
+       if(updated?.version)version=Number(updated.version);Object.assign(wf,updated);
       }
       if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
        if(canUpdateStages&&["Not Started","Drafting"].includes(current))await ensureStage("Editing");
        if(["Not Started","Drafting","Editing","Revision"].includes(current)){
         const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
         if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
-        if(submitted?.workflow)wf={...wf,...submitted.workflow};
+        if(submitted?.workflow)Object.assign(wf,submitted.workflow);
         if(submitted?.order&&remoteOrder)Object.assign(remoteOrder,submitted.order);
         current="Quality Review";
        }
@@ -2838,7 +2838,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
         if(current!=="Quality Review")await ensureStage("Quality Review");
         const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:decision,p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
         if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
-        if(reviewed?.workflow)wf={...wf,...reviewed.workflow};
+        if(reviewed?.workflow)Object.assign(wf,reviewed.workflow);
         if(reviewed?.order&&remoteOrder)Object.assign(remoteOrder,reviewed.order);
         current=String(reviewed?.workflow?.production_stage||current);
        }
