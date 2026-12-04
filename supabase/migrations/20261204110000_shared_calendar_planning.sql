@@ -203,7 +203,7 @@ begin
     and t.due_date is distinct from new.start_at::date;
  end if;
  return new;
-end $;
+end $calendar$;
 revoke all on function public.elitext_calendar_event_sync_task_due_date() from public,anon,authenticated;
 drop trigger if exists trg_calendar_event_sync_task_due_date on public.elitext_calendar_events;
 create trigger trg_calendar_event_sync_task_due_date after insert or update of start_at,task_id,cancelled_at
@@ -214,6 +214,7 @@ returns trigger language plpgsql security definer
 set search_path=pg_catalog,public,auth
 as $
 begin
+ if pg_trigger_depth()>1 then return new; end if;
  if old.due_date is not null and new.due_date is not null and old.due_date is distinct from new.due_date then
   update public.elitext_calendar_events e
    set start_at=e.start_at+(new.due_date-old.due_date),end_at=e.end_at+(new.due_date-old.due_date),
