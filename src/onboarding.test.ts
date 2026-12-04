@@ -1,7 +1,7 @@
 import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 const read=(path:string)=>fs.readFileSync(new URL(path,import.meta.url),"utf8");
-const migration=read("../supabase/migrations/20261201000500_client_onboarding.sql");
+const migration=read("../supabase/migrations/20261202083946_client_onboarding.sql");
 const createLink=read("../supabase/functions/create-onboarding-link/index.ts");
 const form=read("../supabase/functions/onboarding-form/index.ts");
 const submit=read("../supabase/functions/submit-onboarding/index.ts");
