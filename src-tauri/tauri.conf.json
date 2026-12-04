@@ -53,6 +53,11 @@
         ],
         "form-action": [
           "'self'"
+        ],
+        "frame-src": [
+          "'self'",
+          "data:",
+          "blob:"
         ]
       },
       "devCsp": {
@@ -90,6 +95,11 @@
         ],
         "form-action": [
           "'self'"
+        ],
+        "frame-src": [
+          "'self'",
+          "data:",
+          "blob:"
         ]
       }
     }
