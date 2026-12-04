@@ -134,3 +134,24 @@ describe("V14 shared desktop instruction synchronisation",()=>{
   expect(cloud).toContain("pendingQueued");
  });
 });
+
+describe("V1 cloud sync reliability regressions",()=>{
+ it("uses the real composite key for member profile pagination",()=>{
+  expect(cloud.match(/elitext_member_profiles\\?select=user_id,display_name[^\\n]+limit,token,"user_id"/g)?.length).toBe(2);
+  expect(cloud).not.toContain('elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[]');
+ });
+ it("resolves missing journal account dependencies without replacing a different local account",()=>{
+  expect(cloud).toContain("ensureLocalAccountMapping");
+  expect(cloud).toContain("is already marked as a conflict");
+  expect(cloud).toContain("Both ledgers were preserved; reconcile that account");
+  expect(cloud).toContain('INSERT INTO accounts(code,name,type,ccy,is_cash,system,active)');
+ });
+ it("coalesces cloud event uploads and complete sync cycles",()=>{
+  expect(cloud).toContain("pendingCloudEventsInFlight");
+  expect(app).toContain("syncInFlight=useRef<Promise<void>|null>(null)");
+  expect(app).toContain("if(syncInFlight.current)return syncInFlight.current");
+ });
+ it("runs automatic background sync on a short interval",()=>{
+  expect(app).toContain("window.setInterval(sync,10000)");
+ });
+});
