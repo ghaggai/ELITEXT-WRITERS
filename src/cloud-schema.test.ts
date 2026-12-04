@@ -64,11 +64,11 @@ describe("V3.11 core cloud data migration",()=>{
 });
 
 const payrollLeaveReadMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202121500_payroll_preparer_leave_read.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202120351_payroll_preparer_leave_read.sql", import.meta.url),
   "utf8"
 );
 const payrollApprovalMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202121000_payroll_first_approver_update_access.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202115948_payroll_first_approver_update_access.sql", import.meta.url),
   "utf8"
 );
 describe("V14 first-level payroll approver RLS correction",()=>{
@@ -81,7 +81,7 @@ describe("V14 first-level payroll approver RLS correction",()=>{
 });
 
 const expenseCancelMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202121200_expense_cancellation_after_approval.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202120241_expense_cancellation_after_approval.sql", import.meta.url),
   "utf8"
 );
 describe("V14 expense cancellation RLS alignment",()=>{
@@ -102,7 +102,7 @@ describe("V14 payroll preparer leave read policy",()=>{
 });
 
 const invoiceLineSyncMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202122000_sync_draft_invoice_lines.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202120713_sync_draft_invoice_lines.sql", import.meta.url),
   "utf8"
 );
 describe("V14 atomic draft invoice line replacement",()=>{
@@ -121,7 +121,7 @@ describe("V14 atomic draft invoice line replacement",()=>{
 });
 
 const payrollApprovalPermissionMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202140000_payroll_access_guards.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202100303_payroll_access_guards.sql", import.meta.url),
   "utf8"
 );
 describe("V14 payroll first-level approval permission parity",()=>{
@@ -134,7 +134,7 @@ describe("V14 payroll first-level approval permission parity",()=>{
 });
 
 const consentTriggerAclMigration=fs.readFileSync(
-  new URL("../supabase/migrations/20261202123000_revoke_consent_trigger_function_execute.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202122243_revoke_consent_trigger_function_execute.sql", import.meta.url),
   "utf8"
 );
 describe("V14 consent audit trigger execution boundary",()=>{
