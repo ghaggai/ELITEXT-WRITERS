@@ -16,10 +16,15 @@ export const validateWht=(p:WhtParams)=>{
  if(!(p.threshold>=0))return "Threshold cannot be negative.";
  return "";
 };
+/** Strict ISO calendar-date validation (UTC-safe; rejects impossible dates such as 31 February). */
+export function isValidIsoDate(value:string):boolean{
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value||""))return false;
+ const parsed=new Date(value+"T00:00:00Z");
+ return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+}
 /** Return the fifth working day after deduction, excluding Saturdays, Sundays and configured public holidays. */
 export function fiveWorkingDaysAfter(deductionDate:string,holidays:Set<string>):string{
- const parsed=new Date(deductionDate+"T00:00:00Z");
- if(!/^\d{4}-\d{2}-\d{2}$/.test(deductionDate)||Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==deductionDate)throw new Error("A valid deduction date is required.");
+ if(!isValidIsoDate(deductionDate))throw new Error("A valid deduction date is required.");
  let cursor=deductionDate,remaining=5,guard=0;
  while(remaining>0&&guard++<21){
   const d=new Date(cursor+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+1);cursor=d.toISOString().slice(0,10);
