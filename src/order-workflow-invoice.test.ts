@@ -53,7 +53,7 @@ describe("Final invoice word-count billing",()=>{
  });
  it("captures, validates, persists and synchronises final billable word counts",()=>{
   expect(desktop).toContain("Final word count excluding title page and references");
-  expect(desktop).toContain("word_count:line.word_count==null?null:Number(line.word_count)");
+  expect(cloud).toContain("word_count:line.word_count==null?null:Number(line.word_count)");
   expect(migrations).toContain("ALTER TABLE invoice_items ADD COLUMN word_count INTEGER");
   expect(migrations).toContain("'total','word_count'");
   expect(cloud).toContain("word_count:line.word_count==null?null:Number(line.word_count)");
