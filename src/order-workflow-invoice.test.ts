@@ -28,6 +28,9 @@ describe("Unified order workflow",()=>{
  });
  it("maps local stage changes through valid cloud transitions and avoids replaying completed reviews",()=>{
   expect(cloud).toContain("const ensureStage=async(target:string)");
+  expect(cloud).toContain("production_workflow");
+  expect(cloud).toContain("sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,operation,payload_json,status,last_error)");
+  expect(cloud).toContain("Revision:\"Revision requested\"");
   expect(cloud).toContain("const finalStage=order.status===\"Approved\"?\"Ready for Delivery\":\"Revision\"");
  });
  it("allows actual submitted pages to exceed the requested estimate",()=>{
