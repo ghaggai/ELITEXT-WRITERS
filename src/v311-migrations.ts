@@ -336,8 +336,8 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  name:"Invoice final word counts and accurate fractional page quantities",
  sql:[
   "ALTER TABLE invoice_items ADD COLUMN word_count INTEGER CHECK(word_count IS NULL OR word_count>=1)",
-  "DROP TRIGGER IF EXISTS trg_shared_sync_invoice_items_invoice_line",
-  "DROP TRIGGER IF EXISTS trg_shared_sync_invoice_items_invoice_line_update",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_invoice_items",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_invoice_items_update",
   sharedSyncTrigger('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total','word_count'],'id','invoice_id'),
   sharedSyncUpdateTrigger('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total','word_count'],'id','invoice_id')
  ]
