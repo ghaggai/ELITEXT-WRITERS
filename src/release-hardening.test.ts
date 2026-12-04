@@ -26,8 +26,9 @@ describe("V1.0.0 release security hardening", () => {
     expect(fsScope).toBeTruthy();
     expect(fsScope.allow.map((item: any) => item.path).sort()).toEqual(["$APPCONFIG", "$APPCONFIG/**"]);
     expect(JSON.stringify(capabilities.permissions)).not.toContain('"path": "**"');
-    const openerScope = capabilities.permissions.find((item: any) => item?.identifier === "opener:allow-open-path");
-    expect(openerScope.allow).toEqual([{ path: "$HOME/**/*" }]);
+    expect(capabilities.permissions.some((item: any) =>
+      item === "opener:allow-open-path" || item?.identifier === "opener:allow-open-path")).toBe(false);
+    expect(appSource).not.toContain("openPath(");
   });
 
   it("requires organisation owners to configure payment details locally", () => {
