@@ -35,11 +35,13 @@ async function api(path:string,init:RequestInit={},token?:string){
  }
  return body;
 }
-async function apiPaged(path:string,requestedPageSize:number,token:string):Promise<any[]>{
+async function apiPaged(path:string,requestedPageSize:number,token:string,stableOrderColumn="id"):Promise<any[]>{
  const pageSize=Math.max(1,Math.min(100,Math.floor(requestedPageSize)||100));
+ if(!/^[a-z_][a-z0-9_]*$/i.test(stableOrderColumn))throw new Error("The cloud pagination tie-break column is invalid.");
  let base=path.replace(/&limit=\d+/g,"").replace(/\?limit=\d+/g,"").replace(/[?&]$/,"");
- if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order=id.asc";
- else if(!/[?&]order=[^&]*\bid\.(asc|desc)/.test(base))base=base.replace(/([?&]order=[^&]+)/,"$1,id.asc");
+ const tieBreakerPattern=new RegExp("\\b"+stableOrderColumn+"\\.(asc|desc)","i");
+ if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order="+stableOrderColumn+".asc";
+ else if(!tieBreakerPattern.test(base.match(/[?&]order=([^&]+)/)?.[1]||""))base=base.replace(/([?&]order=[^&]+)/,"$1,"+stableOrderColumn+".asc");
  const all:any[]=[];
  for(let pageNo=0;pageNo<100;pageNo++){
   const separator=base.includes("?")?"&":"?",offset=pageNo*pageSize;
@@ -933,7 +935,7 @@ async function syncSharedDesktopRecordsUnlocked(limit=100):Promise<SharedDesktop
  // and the local copy still matches its last acknowledged fingerprint.
  const remoteRows:any[]=[];
  for(let offset=0;;offset+=limit){
-  const page=await apiPaged("/rest/v1/elitext_order_instructions?select=order_id,instructions,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc&limit="+limit+"&offset="+offset,limit,token) as any[];
+  const page=await apiPaged("/rest/v1/elitext_order_instructions?select=order_id,instructions,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc&limit="+limit+"&offset="+offset,limit,token,"order_id") as any[];
   if(!Array.isArray(page))throw new Error("The cloud returned an invalid order-instruction list.");
   remoteRows.push(...page);if(page.length<limit)break;
  }
