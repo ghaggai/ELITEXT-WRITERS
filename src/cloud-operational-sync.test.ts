@@ -120,7 +120,7 @@ describe("V14 shared desktop instruction synchronisation",()=>{
  it("uses the composite order key for paginated instruction downloads instead of assuming an id column",()=>{
   expect(cloud).toContain('async function apiPaged(path:string,requestedPageSize:number,token:string,stableOrderColumn="id")');
   expect(cloud).toContain('limit,token,"order_id"');
-  expect(cloud).toContain('order="+stableOrderColumn+".asc');
+  expect(cloud).toContain('order="+stableColumns.map(c=>c+".asc").join(",")');
  });
  it("uses optimistic instruction versions and preserves concurrent edits as conflicts",()=>{
   expect(cloud).toContain('&version=eq."+base');
