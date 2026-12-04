@@ -61,26 +61,23 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(migration).toContain("primary key (organization_id, device_id)");
   expect(migration).not.toMatch(/grant .* to anon/i);
  });
- it("supports first-time shared workflow creation with version zero and later optimistic updates",()=>{
+ it("initializes one shared workflow for new desktop orders with optimistic versioning",()=>{
   expect(desktop).toContain("Number.isSafeInteger(expectedVersion)||expectedVersion<0");
-  expect(desktop).toContain("Synchronise the order and its client first");
-  expect(desktop).toContain("export type CloudOrderWorkflowEvent={id:string");
-  expect(desktopApp).toContain("workflow||{notCreated:true}");
-  expect(desktopApp).toContain("data.notCreated?0:data.version");
-  expect(desktopApp).toContain("permissions.includes(\"orders.view_all\")");
-  expect(desktopApp).toContain("data.assigned_to===ownCloudUser");
-  expect(desktopApp).toContain("!data.notCreated");
- });
- it("integrates desktop order detail with the shared cloud staff workflow without replacing local writer assignment",()=>{
-  expect(desktop).toContain("export async function cloudOrderWorkflow(");
   expect(desktop).toContain("localCloudRecordMap(\"order\",localOrderId)");
   expect(desktop).toContain("/rpc/elitext_assign_order");
+  expect(desktop).toContain("p_expected_version:0");
+  expect(desktop).toContain("if(!wf&&canAssignOrders)");
+  expect(desktop).toContain("workflows.push(initialized)");
+ });
+ it("integrates local order assignment and stage changes into the same cloud workflow",()=>{
+  expect(desktop).toContain("/rpc/elitext_assign_order");
   expect(desktop).toContain("/rpc/elitext_update_order_stage");
-  expect(desktop).toContain("expectedVersion");
-  expect(desktopApp).toContain("function SharedCloudWorkflow({orderId}:{orderId:number})");
-  expect(desktopApp).toContain("<SharedCloudWorkflow orderId={id}/>");
-  expect(desktopApp).toContain("Local writer assignment remains separate");
-  expect(desktop).toContain("Synchronise the order and its client first");
+  expect(desktop).toContain('sharedDomainMap("production_workflow"');
+  expect(desktop).toContain("Local and cloud production workflow changes conflict");
+  expect(desktopApp).not.toContain("SharedCloudWorkflow");
+  expect(desktopApp).toContain("One shared workflow. Assignment and stage changes sync");
+  expect(desktopApp).toContain("await syncOrderChanges()");
+  expect(desktopApp).toContain("Cloud.syncSharedDesktopRecords(100)");
  });
  it("surfaces the same connected-device list in desktop cloud settings",()=>{
   expect(desktop).toContain("export async function listCloudDevices()");
