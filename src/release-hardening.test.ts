@@ -31,9 +31,12 @@ describe("V1.0.0 release security hardening", () => {
   });
 
   it("requires organisation owners to configure payment details locally", () => {
-    const defaultsLine = appSource.split("\n").find((line) => line.startsWith("const DEF:any="));
-    expect(defaultsLine).toBeTruthy();
-    const value = (key: string) => new RegExp(key + ':"([^"]*)"').exec(defaultsLine!)?.[1];
+    const start = appSource.indexOf("const DEF:any=");
+    const end = appSource.indexOf("};", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const defaults = appSource.slice(start, end + 2);
+    const value = (key: string) => new RegExp('\\\\b' + key + ':"([^"]*)"').exec(defaults)?.[1];
     for (const key of ["email", "bank_holder", "bank_name", "bank_account", "bank_routing", "bank_swift", "bank_address", "remitly_name", "remitly_phone"]) {
       expect(value(key)).toBe("");
     }
