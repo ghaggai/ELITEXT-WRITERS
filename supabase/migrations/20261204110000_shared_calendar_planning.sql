@@ -111,6 +111,11 @@ drop policy if exists calendar_tasks_manager_select on public.elitext_tasks;
 create policy calendar_tasks_manager_select on public.elitext_tasks for select to authenticated
  using (assignee_id is not null and public.elitext_calendar_can_manage_member(organization_id,assignee_id));
 
+drop policy if exists calendar_tasks_manager_update on public.elitext_tasks;
+create policy calendar_tasks_manager_update on public.elitext_tasks for update to authenticated
+ using (assignee_id is not null and public.elitext_calendar_can_manage_member(organization_id,assignee_id))
+ with check (updated_by=auth.uid() and assignee_id is not null and public.elitext_calendar_can_manage_member(organization_id,assignee_id));
+
 drop policy if exists calendar_events_select on public.elitext_calendar_events;
 create policy calendar_events_select on public.elitext_calendar_events for select to authenticated
  using (public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id));
@@ -185,6 +190,43 @@ revoke all on function public.elitext_calendar_task_notify() from public,anon,au
 drop trigger if exists trg_calendar_task_notify on public.elitext_tasks;
 create trigger trg_calendar_task_notify after insert or update of title,assignee_id,due_date on public.elitext_tasks
  for each row execute function public.elitext_calendar_task_notify();
+
+-- A scheduled task and its due date stay aligned in either direction.
+create or replace function public.elitext_calendar_event_sync_task_due_date()
+returns trigger language plpgsql security definer
+set search_path=pg_catalog,public,auth
+as $
+begin
+ if new.task_id is not null and new.cancelled_at is null then
+  update public.elitext_tasks t
+   set due_date=new.start_at::date,updated_by=auth.uid()
+   where t.organization_id=new.organization_id and t.id=new.task_id
+    and t.due_date is distinct from new.start_at::date;
+ end if;
+ return new;
+end $;
+revoke all on function public.elitext_calendar_event_sync_task_due_date() from public,anon,authenticated;
+drop trigger if exists trg_calendar_event_sync_task_due_date on public.elitext_calendar_events;
+create trigger trg_calendar_event_sync_task_due_date after insert or update of start_at,task_id,cancelled_at
+ on public.elitext_calendar_events for each row execute function public.elitext_calendar_event_sync_task_due_date();
+
+create or replace function public.elitext_calendar_task_sync_event_dates()
+returns trigger language plpgsql security definer
+set search_path=pg_catalog,public,auth
+as $
+begin
+ if old.due_date is not null and new.due_date is not null and old.due_date is distinct from new.due_date then
+  update public.elitext_calendar_events e
+   set start_at=e.start_at+(new.due_date-old.due_date),end_at=e.end_at+(new.due_date-old.due_date),
+       version=e.version+1,updated_by=auth.uid(),updated_at=now()
+   where e.organization_id=new.organization_id and e.task_id=new.id and e.cancelled_at is null;
+ end if;
+ return new;
+end $;
+revoke all on function public.elitext_calendar_task_sync_event_dates() from public,anon,authenticated;
+drop trigger if exists trg_calendar_task_sync_event_dates on public.elitext_tasks;
+create trigger trg_calendar_task_sync_event_dates after update of due_date on public.elitext_tasks
+ for each row execute function public.elitext_calendar_task_sync_event_dates();
 
 -- Keep calendar tables discoverable to PostgREST even on projects with explicit API grants.
 notify pgrst, 'reload schema';
