@@ -66,13 +66,13 @@ grant execute on function public.elitext_calendar_can_manage_member(uuid,uuid) t
 create or replace function public.elitext_calendar_can_link_task(p_organization_id uuid,p_task_id uuid)
 returns boolean language sql stable security definer
 set search_path=pg_catalog,public,auth
-as $
+as $tasklink$
  select p_task_id is null or exists(
   select 1 from public.elitext_tasks t
   where t.organization_id=p_organization_id and t.id=p_task_id
    and (t.created_by=auth.uid() or (t.assignee_id is not null and public.elitext_calendar_can_manage_member(p_organization_id,t.assignee_id)))
  );
-$;
+$tasklink$;
 revoke all on function public.elitext_calendar_can_link_task(uuid,uuid) from public,anon;
 grant execute on function public.elitext_calendar_can_link_task(uuid,uuid) to authenticated;
 
