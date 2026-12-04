@@ -6,9 +6,9 @@ const desktopApp=fs.readFileSync(new URL("./App.tsx",import.meta.url),"utf8");
 const web=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
 const webApp=fs.readFileSync(new URL("./web/App.tsx",import.meta.url),"utf8");
 const migration=fs.readFileSync(new URL("../supabase/migrations/20261202084004_shared_device_registry.sql",import.meta.url),"utf8");
-const orderAudit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
-const staffAccess=fs.readFileSync(new URL("../supabase/migrations/20261201001000_staff_read_only_web_access.sql",import.meta.url),"utf8");
-const teamWorkflow=fs.readFileSync(new URL("../supabase/migrations/20261201001100_team_permissions_order_workflow.sql",import.meta.url),"utf8");
+const orderAudit=fs.readFileSync(new URL("../supabase/migrations/20261202084009_order_lifecycle_audit.sql",import.meta.url),"utf8");
+const staffAccess=fs.readFileSync(new URL("../supabase/migrations/20261202084015_staff_read_only_web_access.sql",import.meta.url),"utf8");
+const teamWorkflow=fs.readFileSync(new URL("../supabase/migrations/20261202084021_team_permissions_order_workflow.sql",import.meta.url),"utf8");
 const desktopAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 const webAuth=fs.readFileSync(new URL("./shared/cloud-auth.ts",import.meta.url),"utf8");
 
@@ -89,7 +89,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
  });
 
  it("records order creation, status changes and edits in a server-generated append-only audit trail",()=>{
-  const audit=fs.readFileSync(new URL("../supabase/migrations/20261201000900_order_lifecycle_audit.sql",import.meta.url),"utf8");
+  const audit=fs.readFileSync(new URL("../supabase/migrations/20261202084009_order_lifecycle_audit.sql",import.meta.url),"utf8");
   expect(audit).toContain("create table if not exists public.elitext_order_events");
   expect(audit).toContain("security definer");
   expect(audit).toContain("revoke all on function public.elitext_record_order_event() from public, anon, authenticated");
