@@ -1,10 +1,10 @@
-# Elitext Writers Manager V3.12
+# Elitext
 
-**V3.12.0** is the consolidated release of Elitext Writers Manager. It brings the V3.11 desktop, cloud, web workspace, client onboarding, client portal and messaging work into the default `main` branch, incorporates the reviewed fixes from the parallel development branches, and standardises the application version across the frontend, Tauri bundle and Rust package.
+**Version 1.0.0** is the first completed release of Elitext Writers Manager. Version labels used before it (V2 to V3.12, V14, V15) are development history.
 
 Elitext is an offline-first business management application for writing and editorial service businesses. The desktop app uses a local SQLite database and can connect to Supabase for organisation-scoped cloud identity and synchronisation. A separate browser workspace provides controlled access to selected cloud records.
 
-## V3.12 release highlights
+## What is included
 
 - **Unified sign-in:** staff authenticate with their regular Elitext username and password. Where the local user has a provisioned email and matching Supabase Auth account, the same password is used for the cloud sign-in during the same login action. Users without a linked email or when cloud configuration is absent can continue with local access. Cloud access still requires an active organisation membership.
 - **Offline-first desktop:** local SQLite remains the operational database. Supabase sessions and refresh tokens are held in memory, while local sync metadata stores identity mappings rather than credentials.
@@ -12,12 +12,12 @@ Elitext is an offline-first business management application for writing and edit
 - **Client onboarding and portal:** secure onboarding links, document collection, isolated client portal membership and limited client-facing order progress.
 - **Messaging foundation:** campaign and consent records, queued delivery, provider callbacks, retry auditing and server-side dispatch adapters. Email delivery is designed around Brevo; WhatsApp delivery uses the official WhatsApp integration.
 - **Business operations:** the V3.10 editorial workflow, talent management, client relationship history and financial intelligence remain included.
-- **Consolidated source:** the default `main` branch is the release source of truth. The application, package, Tauri and Rust versions are all **3.12.0**.
+- **Source of truth:** the `main` branch.
 
 ## Upgrade and deployment notes
 
-- Application version: **3.12.0**.
-- Latest local SQLite schema migration in this release line: **3019**. Existing databases should be backed up before upgrading.
+- Application version: **1.0.0**. Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
+- Latest local SQLite schema migration: **3028**. Existing databases should be backed up before upgrading.
 - Supabase migrations are in `supabase/migrations/`; apply them to the intended Supabase project before enabling cloud features.
 - Supabase Edge Functions are in `supabase/functions/`. Configure server-side secrets in the Supabase project; never commit service-role keys or local `.env.local` files.
 - Copy `.env.example` to `.env.local` for local development and supply the Supabase project URL and publishable key. The publishable key is intended for client use; service-role keys must remain server-side.
