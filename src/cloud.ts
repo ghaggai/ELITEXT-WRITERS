@@ -1053,9 +1053,12 @@ async function saveSharedDomainMap(entity:string,localKey:string,cloudId:string,
  await xs("INSERT INTO sync_shared_record_map(organization_id,device_id,entity_type,local_key,cloud_id,base_remote_version,last_synced_fingerprint,sync_state,last_error) VALUES(?,?,?,?,?,?,?,'synced',NULL) ON CONFLICT(organization_id,device_id,entity_type,local_key) DO UPDATE SET cloud_id=excluded.cloud_id,base_remote_version=excluded.base_remote_version,last_synced_fingerprint=excluded.last_synced_fingerprint,sync_state='synced',last_error=NULL,updated_at=CURRENT_TIMESTAMP",[membership!.organization_id,await cloudDeviceId(),entity,localKey,cloudId,version,fingerprint]);
 }
 async function sharedDomainConflict(entity:string,localKey:string,message:string){
- await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,localKey]);
+ const org=membership!.organization_id,device=await cloudDeviceId(),detail=message.slice(0,500);
+ await xs("UPDATE sync_shared_record_map SET sync_state='conflict',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=?",[detail,org,device,entity,localKey]);
  const predicate=entity==="payroll_parameter"?"local_key LIKE ?":"local_key=?",value=entity==="payroll_parameter"?localKey+":%":localKey;
- await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending'",[message.slice(0,500),membership!.organization_id,await cloudDeviceId(),entity,value]);
+ await xs("UPDATE sync_shared_outbox SET status='conflict',last_error=? WHERE organization_id=? AND device_id=? AND entity_type=? AND "+predicate+" AND status='pending'",[detail,org,device,entity,value]);
+ const existing=await q("SELECT id FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='conflict' LIMIT 1",[org,device,entity,localKey]);
+ if(!existing.length)await xs("INSERT INTO sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,operation,payload_json,status,last_error) VALUES(?,?,?,?,?,'upsert',?,'conflict',?)",[org,device,"conflict-"+entity+"-"+localKey+"-"+Date.now(),entity,localKey,JSON.stringify({message:detail}),detail]);
 }
 async function sharedDomainFailure(entity:string,localKey:string,error:unknown){
  const message=String((error as Error)?.message||error).slice(0,500),org=membership!.organization_id,device=await cloudDeviceId();
@@ -2795,7 +2798,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
       const localChanged=localHash!==workflowMap.last_synced_fingerprint;
       const remoteChanged=remoteHash!==workflowMap.last_synced_fingerprint;
       if(localChanged&&remoteChanged&&localHash!==remoteHash){
-       await sharedDomainConflict("production_workflow",String(localOrderId),"Local and cloud production workflow changes conflict. Neither assignment nor stage was overwritten; refresh and reconcile this order.");
+       await sharedDomainConflict("production_workflow",String(localOrderId),"Local state: "+desiredStage+" / assignee "+(localAssignedTo||"unassigned")+". Cloud state: "+wf.production_stage+" / assignee "+(wf.assigned_to||"unassigned")+". Neither side was overwritten; reconcile both copies, then recheck this issue.");
        result.conflicts++;continue;
       }
       pushLocal=localChanged&&!remoteChanged;
