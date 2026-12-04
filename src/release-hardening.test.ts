@@ -31,13 +31,12 @@ describe("V1.0.0 release security hardening", () => {
   });
 
   it("requires organisation owners to configure payment details locally", () => {
-    expect(appSource).toContain('email:""');
-    expect(appSource).toContain('bank_holder:""');
-    expect(appSource).toContain('bank_account:""');
-    expect(appSource).toContain('bank_routing:""');
-    expect(appSource).toContain('bank_swift:""');
-    expect(appSource).not.toContain("969879646737281");
-    expect(appSource).not.toContain("writerghaggai@gmail.com");
+    const defaultsLine = appSource.split("\n").find((line) => line.startsWith("const DEF:any="));
+    expect(defaultsLine).toBeTruthy();
+    const value = (key: string) => new RegExp(key + ':"([^"]*)"').exec(defaultsLine!)?.[1];
+    for (const key of ["email", "bank_holder", "bank_name", "bank_account", "bank_routing", "bank_swift", "bank_address", "remitly_name", "remitly_phone"]) {
+      expect(value(key)).toBe("");
+    }
   });
 
   it("uses compare-and-set semantics for stale onboarding submissions", () => {
