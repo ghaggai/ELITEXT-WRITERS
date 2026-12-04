@@ -201,7 +201,7 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2280','Dividend withholding tax payable','Liability',NULL,0,1)",
  ...seed(p=>P3011.includes(p),false)
 ]},
-,...V310_MIGRATIONS,
+...V310_MIGRATIONS,
  ...V311_MIGRATIONS,
  {version:3031,name:"Reclassify invoice price uplift and add corporate income tax accounts",sql:[
  "UPDATE accounts SET name='Legacy invoice uplift clearing' WHERE code='2400'",
