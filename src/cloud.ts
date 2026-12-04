@@ -2767,65 +2767,84 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
    const localOrders=await q("SELECT id,writer_id,status,pages_submitted,pages_approved FROM orders ORDER BY id LIMIT ?",[limit]);
    for(const order of localOrders){
     try{
-     const orderMap=await localCloudRecordMap("order",Number(order.id));if(!orderMap||orderMap.sync_state!=="synced")continue;
-     let wf=workflows.find((w:any)=>w.order_id===orderMap.cloud_id);
-     let assignedTo:string|null=null;
-     if(canAssignOrders){
-      if(order.writer_id){
-       const writer=await q("SELECT user_id FROM writers WHERE id=?",[order.writer_id]);
-       if(writer[0]?.user_id){const user=await q("SELECT username FROM users WHERE id=?",[writer[0].user_id]);assignedTo=await cloudUserForLocal(String(user[0]?.username||""));}
-       if(!assignedTo)throw new Error("The assigned writer is not linked to a cloud team member.");
-      }
-      // Every synced order gets one shared workflow row, even while it is unassigned.
-      // This makes local assignment/stage controls and the browser production board
-      // operate on the same versioned cloud workflow.
-      if(!wf){
-       const initialized=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:assignedTo,p_expected_version:0})},token) as any;
-       if(!initialized||String(initialized.order_id)!==String(orderMap.cloud_id)||!Number.isSafeInteger(Number(initialized.version)))throw new Error("The shared production workflow could not be initialized for this order.");
-       wf=initialized;
-       workflows.push(initialized);
-      }
+     const localOrderId=Number(order.id),orderMap=await localCloudRecordMap("order",localOrderId);
+     if(!orderMap||orderMap.sync_state!=="synced")continue;
+     const remoteOrder=cloudOrders.find((r:any)=>r.id===orderMap.cloud_id);
+     let wf=workflows.find((w:any)=>w.order_id===orderMap.cloud_id),createdWorkflow=false;
+     let localAssignedTo:string|null=wf?.assigned_to||null;
+     if(canAssignOrders&&order.writer_id){
+      const writer=await q("SELECT user_id FROM writers WHERE id=?",[order.writer_id]);
+      if(writer[0]?.user_id){const user=await q("SELECT username FROM users WHERE id=?",[writer[0].user_id]);localAssignedTo=await cloudUserForLocal(String(user[0]?.username||""));}
+      if(!localAssignedTo)throw new Error("The assigned writer is not linked to a cloud team member.");
+     }
+     if(!wf&&canAssignOrders){
+      const initialized=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:order.writer_id?localAssignedTo:null,p_expected_version:0})},token) as any;
+      if(!initialized||String(initialized.order_id)!==String(orderMap.cloud_id)||!Number.isSafeInteger(Number(initialized.version)))throw new Error("The shared production workflow could not be initialized for this order.");
+      wf=initialized;workflows.push(initialized);createdWorkflow=true;localAssignedTo=initialized.assigned_to||null;
      }
      if(!wf)continue;
-     let version=Number(wf.version);
-     if(canAssignOrders&&(wf.assigned_to||null)!==assignedTo){
-      const updated=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:assignedTo,p_expected_version:version})},token) as any;
-      if(updated?.version)version=Number(updated.version);
-      wf={...wf,...updated};
+     const localStageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Submitted:"Quality Review",Revision:"Revision","Revision requested":"Revision",Approved:"Ready for Delivery",Completed:"Delivered",Paused:"Paused"};
+     const desiredStage=localStageByStatus[String(order.status)]||wf.production_stage;
+     const localValue={assigned_to:localAssignedTo,production_stage:desiredStage,paused_from_stage:wf.paused_from_stage||null};
+     const remoteValue={assigned_to:wf.assigned_to||null,production_stage:String(wf.production_stage),paused_from_stage:wf.paused_from_stage||null};
+     const localHash=await fingerprint(localValue),remoteHash=await fingerprint(remoteValue);
+     const workflowMap=await sharedDomainMap("production_workflow",String(localOrderId));
+     if(workflowMap?.sync_state==="conflict"){result.conflicts++;continue;}
+     let pushLocal=createdWorkflow;
+     if(workflowMap){
+      const localChanged=localHash!==workflowMap.last_synced_fingerprint;
+      const remoteChanged=remoteHash!==workflowMap.last_synced_fingerprint;
+      if(localChanged&&remoteChanged&&localHash!==remoteHash){
+       await sharedDomainConflict("production_workflow",String(localOrderId),"Local and cloud production workflow changes conflict. Neither assignment nor stage was overwritten; refresh and reconcile this order.");
+       result.conflicts++;continue;
+      }
+      pushLocal=localChanged&&!remoteChanged;
      }
-     const remoteOrder=cloudOrders.find((r:any)=>r.id===orderMap.cloud_id);
-     let current=wf.production_stage;
-     const moveStage=async(stage:string)=>{const moved=await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:stage,p_expected_version:version})},token) as any;if(moved?.version)version=Number(moved.version);current=stage;wf={...wf,...moved};};
+     let version=Number(wf.version),current=String(wf.production_stage);
+     const moveStage=async(stage:string)=>{
+      if(!canUpdateStages)throw new Error("This account cannot update the shared production stage.");
+      const moved=await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:stage,p_expected_version:version})},token) as any;
+      if(moved?.version)version=Number(moved.version);current=stage;wf={...wf,...moved};
+     };
      const ensureStage=async(target:string)=>{
       if(current===target)return;
       const next:Record<string,string[]>={"Not Started":["Drafting","Paused"],Drafting:["Editing","Paused"],Editing:["Quality Review","Revision","Paused"],"Quality Review":["Revision","Ready for Delivery","Paused"],Revision:["Editing","Quality Review","Paused"],"Ready for Delivery":["Delivered","Paused"],Paused:wf.paused_from_stage?[String(wf.paused_from_stage)]:[],Delivered:[]};
-      const queue:{stage:string;path:string[]}[]=[{stage:String(current),path:[]}],seen=new Set<string>([String(current)]);let path:string[]|null=null;
+      const queue:{stage:string;path:string[]}[]=[{stage:current,path:[]}],seen=new Set<string>([current]);let path:string[]|null=null;
       while(queue.length){const item=queue.shift()!;if(item.stage===target){path=item.path;break;}for(const step of next[item.stage]||[]){if(!seen.has(step)){seen.add(step);queue.push({stage:step,path:[...item.path,step]});}}}
       if(!path)throw new Error("The shared production workflow cannot move from "+current+" to "+target+". Refresh and review the order stage.");
       for(const step of path)await moveStage(step);
      };
-     if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
-      if(["Not Started","Drafting"].includes(String(current)))await ensureStage("Editing");
-      if(["Editing","Revision"].includes(String(current))){
-       const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
-       if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
-       if(submitted?.workflow)wf={...wf,...submitted.workflow};
-       current="Quality Review";
+     if(pushLocal){
+      if(canAssignOrders&&order.writer_id&&(wf.assigned_to||null)!==localAssignedTo){
+       const updated=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:localAssignedTo,p_expected_version:version})},token) as any;
+       if(updated?.version)version=Number(updated.version);wf={...wf,...updated};
       }
-     }else if(["Approved","Revision"].includes(String(order.status))&&canReviewOrders){
-      const finalStage=order.status==="Approved"?"Ready for Delivery":"Revision";
-      if(!(current===finalStage&&remoteOrder?.status===order.status)){
-       if(current!=="Quality Review")await ensureStage("Quality Review");
-       const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:String(order.status),p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
-       if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
-       if(reviewed?.workflow)wf={...wf,...reviewed.workflow};
-       current=String(reviewed?.workflow?.production_stage||current);
+      if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
+       if(["Not Started","Drafting"].includes(current))await ensureStage("Editing");
+       if(["Editing","Revision"].includes(current)){
+        const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
+        if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
+        if(submitted?.workflow)wf={...wf,...submitted.workflow};
+        if(submitted?.order&&remoteOrder)Object.assign(remoteOrder,submitted.order);
+        current="Quality Review";
+       }
+      }else if(["Approved","Revision","Revision requested"].includes(String(order.status))&&canReviewOrders){
+       const decision=order.status==="Approved"?"Approved":"Revision";
+       const finalStage=decision==="Approved"?"Ready for Delivery":"Revision";
+       if(!(current===finalStage&&remoteOrder?.status===decision)){
+        if(current!=="Quality Review")await ensureStage("Quality Review");
+        const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:decision,p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
+        if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
+        if(reviewed?.workflow)wf={...wf,...reviewed.workflow};
+        if(reviewed?.order&&remoteOrder)Object.assign(remoteOrder,reviewed.order);
+        current=String(reviewed?.workflow?.production_stage||current);
+       }
+      }else if(canUpdateStages&&desiredStage!==current){
+       await ensureStage(desiredStage);
       }
-     }else if(canUpdateStages){
-      const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Completed:"Delivered",Paused:"Paused"};
-      const desired=stageByStatus[String(order.status)]||null;
-      if(desired&&desired!==current)await ensureStage(desired);
      }
+     const finalValue={assigned_to:wf.assigned_to||null,production_stage:String(wf.production_stage),paused_from_stage:wf.paused_from_stage||null};
+     await saveSharedDomainMap("production_workflow",String(localOrderId),String(orderMap.cloud_id),version,await fingerprint(finalValue));
     }catch(error){fail("production_order",String(order.id),error)}
    }
   }
