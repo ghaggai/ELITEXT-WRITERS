@@ -151,6 +151,7 @@ describe("V1 cloud sync reliability regressions",()=>{
   expect(cloud).toContain("pendingCloudEventsInFlight");
   expect(app).toContain("syncInFlight=useRef<Promise<void>|null>(null)");
   expect(app).toContain("if(syncInFlight.current)return syncInFlight.current");
+  expect(app).toContain("errors.slice(0,8)");
  });
  it("runs automatic background sync on a short interval",()=>{
   expect(app).toContain("window.setInterval(sync,10000)");
