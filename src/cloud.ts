@@ -847,7 +847,7 @@ export async function resolveCloudSyncConflict(entityType:CloudEntityType,localI
  }else{throw new Error("Choose either the local or cloud version.");}
 }
 
-export async function syncPendingCloudEvents(){
+async function syncPendingCloudEventsUnlocked(){
  if(!cloudConnected()||!session||!membership)return {uploaded:0,skipped:true};
  const local=me();const bindings=await q("SELECT key,value FROM sync_metadata WHERE key IN ('cloud_user_id','cloud_organization_id','cloud_local_user_id')");
  const paired=Object.fromEntries(bindings.map((r:any)=>[r.key,String(r.value)]));
@@ -873,6 +873,15 @@ export async function syncPendingCloudEvents(){
  }
 }
 
+
+let pendingCloudEventsInFlight:Promise<{uploaded:number;skipped:boolean}>|null=null;
+/** Coalesce timer, reconnect and local-change event uploads into one in-flight batch. */
+export async function syncPendingCloudEvents(){
+ if(pendingCloudEventsInFlight)return pendingCloudEventsInFlight;
+ const run=syncPendingCloudEventsUnlocked();
+ pendingCloudEventsInFlight=run;
+ try{return await run}finally{if(pendingCloudEventsInFlight===run)pendingCloudEventsInFlight=null}
+}
 
 export type SharedDesktopSyncResult={orderInstructionsUploaded:number;orderInstructionsDownloaded:number;conflicts:number;pendingQueued:number;errors:{entity:string;localId:string;message:string}[]};
 
@@ -2207,6 +2216,33 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
  const canPost=await cloudPermission("accounting.post",token),canView=await cloudPermission("accounting.view",token);
  if(!canPost&&!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId();
+ const accountCloudValue=(r:any)=>({code:String(r.code),name:String(r.name),account_type:String(r.account_type),currency:r.currency||null,is_cash:!!r.is_cash,is_system:!!r.is_system,active:!!r.active});
+ const accountLocalValue=(r:any)=>({code:String(r.code),name:String(r.name),account_type:String(r.type),currency:r.ccy||null,is_cash:!!r.is_cash,is_system:!!r.system,active:!!r.active});
+ const ensureLocalAccountMapping=async(cloudAccountId:string):Promise<number>=>{
+  const existingMap=await q("SELECT local_key,sync_state FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=?",[org,device,cloudAccountId]);
+  if(existingMap[0]?.sync_state==="conflict")throw new Error("The referenced cloud account is already marked as a conflict; resolve the chart-of-accounts conflict before importing this journal.");
+  if(existingMap.length){
+   const local=await q("SELECT id FROM accounts WHERE id=?",[Number(existingMap[0].local_key)]);
+   if(local.length)return Number(local[0].id);
+  }
+  const remoteRows=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudAccountId),{method:"GET"},token) as any[];
+  if(!Array.isArray(remoteRows)||remoteRows.length!==1)throw new Error("The journal references a cloud chart-of-accounts entry that is not readable on this device.");
+  const remote=remoteRows[0],remoteValue=accountCloudValue(remote),remoteHash=await sharedDomainFingerprint(remoteValue);
+  const duplicate=await q("SELECT * FROM accounts WHERE code=?",[remote.code]);
+  let localId:number;
+  if(duplicate.length){
+   const localValue=accountLocalValue(duplicate[0]);
+   if(await sharedDomainFingerprint(localValue)!==remoteHash)throw new Error("Cloud account "+remote.code+" differs from the local chart of accounts. Both ledgers were preserved; reconcile that account before importing this journal.");
+   localId=Number(duplicate[0].id);
+  }else{
+   await sharedApplyLocal(()=>xs("INSERT INTO accounts(code,name,type,ccy,is_cash,system,active) VALUES(?,?,?,?,?,?,?)",[remote.code,remote.name,remote.account_type,remote.currency,remote.is_cash?1:0,remote.is_system?1:0,remote.active?1:0]));
+   const inserted=await q("SELECT last_insert_rowid() AS id");
+   localId=Number(inserted[0]?.id||0);
+   if(!localId)throw new Error("The referenced cloud account could not be created locally.");
+  }
+  await saveSharedDomainMap("account",String(localId),String(remote.id),Math.max(1,Date.parse(remote.updated_at)||1),remoteHash);
+  return localId;
+ };
  const localPayload=async(id:number)=>{
   const heads=await q("SELECT * FROM journal_entries WHERE id=?",[id]);if(!heads.length)throw new Error("The local journal no longer exists.");
   const lines=await q("SELECT jl.*,a.code AS account_code FROM journal_lines jl JOIN accounts a ON a.id=jl.account_id WHERE jl.entry_id=? ORDER BY jl.id",[id]);
@@ -2219,9 +2255,8 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
   if(!Array.isArray(lines)||lines.length<2)throw new Error("The cloud journal has an incomplete line set.");
   const mapped:any[]=[];
   for(const line of lines){
-   const account=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND cloud_id=? AND sync_state='synced'",[org,device,line.account_id]);
-   if(!account.length)throw new Error("A journal account has not been downloaded to this device.");
-   const localAccount=await q("SELECT code FROM accounts WHERE id=?",[Number(account[0].local_key)]);
+   const localAccountId=await ensureLocalAccountMapping(String(line.account_id));
+   const localAccount=await q("SELECT code FROM accounts WHERE id=?",[localAccountId]);
    if(!localAccount.length)throw new Error("A journal account mapping points to a missing local account.");
    mapped.push({id:String(line.id),account_code:String(localAccount[0].code),currency:String(line.currency),debit_cents:Number(line.debit_original_cents),credit_cents:Number(line.credit_original_cents),memo:line.memo||null});
   }
@@ -2703,7 +2738,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
  const canTaskView=await cloudPermission("tasks.view_all",token)||allowed("tasks.manage")||allowed("portal.writer");
  const canTaskManage=await cloudPermission("tasks.manage",token);
  if(!canWriterView&&!canWriterManage&&!canTaskView&&!canTaskManage)return;
- const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
+ const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token,"user_id") as any[];
  const localUserForCloud=async(id:string|null)=>{
   if(!id)return null;
   const profile=profiles.find((p:any)=>p.user_id===id);
@@ -3080,7 +3115,7 @@ async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSy
 async function syncWriterRatesAndEarnings(token:string,limit:number,result:SharedDesktopSyncResult){
  if(!session||!membership)return;
  const org=membership.organization_id,device=await cloudDeviceId();
- const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
+ const profiles=await apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token,"user_id") as any[];
  const localNameForCloud=async(id:string|null)=>{if(!id)return null;const p=profiles.find((x:any)=>x.user_id===id);if(!p?.display_name)return null;const u=await q("SELECT username FROM users WHERE active=1 AND lower(trim(full_name))=lower(trim(?))",[p.display_name]);return u.length===1?String(u[0].username):String(p.display_name)};
  const importApprovals=async(earningId:string,localId:number)=>{const rows=await api("/rest/v1/elitext_writer_earning_approvals?select=level,decision,by_user,note,created_at&organization_id=eq."+encodeURIComponent(org)+"&earning_id=eq."+encodeURIComponent(earningId)+"&order=level.asc",{method:"GET"},token) as any[];for(const approval of rows||[]){const exists=await q("SELECT id FROM approval_steps WHERE kind='earning' AND ref_id=? AND level=?",[localId,approval.level]);if(exists.length)continue;const byUser=await localNameForCloud(approval.by_user);await sharedApplyLocal(()=>xs("INSERT INTO approval_steps(kind,ref_id,level,decision,by_user,note,at) VALUES('earning',?,?,?,?,?,?)",[localId,approval.level,approval.decision,byUser||"Cloud approver",approval.note,approval.created_at]));}};
  const canRates=await cloudPermission("writers.rates",token)||await cloudPermission("writers.manage",token);
