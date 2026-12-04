@@ -2,7 +2,7 @@ import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 const root=new URL("../",import.meta.url);
 const read=(path:string)=>fs.readFileSync(new URL(path,root),"utf8");
-const migration=read("supabase/migrations/20261204110000_shared_calendar_planning.sql");
+const migration=read("supabase/migrations/20261204104409_shared_calendar_planning.sql");
 const calendar=read("src/CalendarWorkspace.tsx");
 const desktopCloud=read("src/cloud.ts");
 const webCloud=read("src/web/cloud.ts");
