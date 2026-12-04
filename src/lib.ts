@@ -64,9 +64,11 @@ export const audit=(action:string,entity:string,id:any,detail="",before:any=null
  chain=job.catch(()=>{});return job};
 export const sha=async(s:string)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("elx:"+s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 
-const DEF:any={business_name:"Elitext Writers",parent_company:"Donga Marketing LTD",website:"dongamarketing.co.ke",email:"writerghaggai@gmail.com",address:"",footer:"Thank you for your business.",
- bank_holder:"Haggai Gitonga Nkatha",bank_name:"Wise US Inc",bank_account:"969879646737281",bank_routing:"084009519",bank_swift:"TRWIUS35XXX",bank_address:"108 W 13th St\nWilmington, DE 19801\nUnited States",bank_currency:"USD",
- remitly_name:"Haggai Gitonga Nkatha",remitly_phone:"+254707405005",remitly_country:"Kenya",prefix:"ELX",terms_days:"14",tax_rate:"0",show_bank:"1",theme:"light",passcode_hash:""};
+const DEF:any={business_name:"Elitext Writers",parent_company:"Donga Marketing LTD",website:"dongamarketing.co.ke",email:"",address:"",footer:"Thank you for your business.",
+ // Contact and payout details must be configured locally by the organisation owner.
+ // Never ship personal bank, routing, beneficiary or contact data in public source code.
+ bank_holder:"",bank_name:"",bank_account:"",bank_routing:"",bank_swift:"",bank_address:"",bank_currency:"USD",
+ remitly_name:"",remitly_phone:"",remitly_country:"",prefix:"ELX",terms_days:"14",tax_rate:"0",show_bank:"1",theme:"light",passcode_hash:""};
 const SEED=[["Academic Writing","Original academic papers","Writing"],["Essay Writing","Essays on any topic","Writing"],["Research Writing","Research-based papers","Writing"],["Editing","Substantive editing","Editing"],["Proofreading","Grammar and spelling review","Editing"],["Dissertation/Thesis Services","Dissertation and thesis support","Academic"],["Formatting and Referencing","Formatting, citations and references","Editing"],["Other Services","Other writing-related services","Other"]];
 export async function init(){
  d=await Database.load("sqlite:elitext.db");
