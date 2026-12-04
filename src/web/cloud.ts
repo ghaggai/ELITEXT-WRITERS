@@ -700,6 +700,8 @@ export async function webCalendarMarkNotificationRead(session:WebSession,id:stri
 }
 export async function webCalendarSetReportingLine(session:WebSession,managerId:string,subordinateId:string,active:boolean){
  const token=await webToken(session);
- if(active)await request("/rest/v1/elitext_calendar_reporting_lines?on_conflict=organization_id,manager_user_id,subordinate_user_id",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({organization_id:session.organizationId,manager_user_id:managerId,subordinate_user_id:subordinateId,active:true,created_by:session.user.id,updated_at:new Date().toISOString()})},token);
- else await request("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(session.organizationId)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:false,updated_at:new Date().toISOString()})},token);
+ if(active){
+  await request("/rest/v1/elitext_calendar_reporting_lines?on_conflict=organization_id,manager_user_id,subordinate_user_id",{method:"POST",headers:{"Prefer":"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify({organization_id:session.organizationId,manager_user_id:managerId,subordinate_user_id:subordinateId,active:true,created_by:session.user.id})},token);
+  await request("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(session.organizationId)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:true,updated_at:new Date().toISOString()})},token);
+ }else await request("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(session.organizationId)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:false,updated_at:new Date().toISOString()})},token);
 }
