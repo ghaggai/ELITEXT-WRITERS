@@ -64,7 +64,7 @@ export function buildInvoice(S:any,inv:any,items:any[],snap:any,im:Imgs){
  let y=billTo(doc,snap,55);
  const th=()=>{fc(doc,BL);doc.rect(12,y,186,8,"F");doc.setTextColor(255,255,255).setFont("helvetica","bold").setFontSize(9);doc.text("Service",15,y+5.5);doc.text("Qty",114,y+5.5,{align:"right"});doc.text("Rate (USD)",140,y+5.5,{align:"right"});doc.text("Disc.",160,y+5.5,{align:"right"});doc.text("Total (USD)",195,y+5.5,{align:"right"});y+=8};
  th();
- for(const it of items){const dl:string[]=it.description?doc.splitTextToSize(it.description,92):[],h=8+dl.length*4;
+ for(const it of items){const detail=[it.description||"",it.word_count!=null?`${Number(it.word_count).toLocaleString("en-US")} billable words (title page and references excluded; 275 words per page)`: ""].filter(Boolean).join("\n");const dl:string[]=detail?doc.splitTextToSize(detail,92):[],h=8+dl.length*4;
   if(y+h>250){doc.addPage();y=18;th()}
   doc.setTextColor(30,30,30).setFont("helvetica","bold").setFontSize(9).text(it.service_name,15,y+5);
   doc.setFont("helvetica","normal").text(`${it.qty} ${unitLabel(it.qty,it.unit)}`,114,y+5,{align:"right"});doc.text(usd(it.rate),140,y+5,{align:"right"});doc.text(it.discount_pct?it.discount_pct+"%":"-",160,y+5,{align:"right"});doc.text(usd(it.total),195,y+5,{align:"right"});
