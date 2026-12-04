@@ -2,7 +2,6 @@ import Database from "@tauri-apps/plugin-sql";
 import type {jsPDF} from "jspdf";
 import {save,open,ask,message} from "@tauri-apps/plugin-dialog";
 import {writeFile,writeTextFile,readTextFile,readFile,mkdir,BaseDirectory} from "@tauri-apps/plugin-fs";
-import {openPath} from "@tauri-apps/plugin-opener";
 import SCHEMA from "./schema.sql?raw";
 import elx from "./assets/elitext.png";
 import dng from "./assets/donga.png";
@@ -127,7 +126,7 @@ export async function saveRolePerms(roleId:number,perms:string[]){const role=(aw
  const before=(await q("SELECT perm FROM role_permissions WHERE role_id=?",[roleId])).map(r=>r.perm);await x("DELETE FROM role_permissions WHERE role_id=?",[roleId]);for(const p of perms)await x("INSERT INTO role_permissions(role_id,perm) VALUES(?,?)",[roleId,p]);await audit("update permissions","role",roleId,role.name,before,perms)}
 export async function addRole(name:string){if(!name.trim())throw new Error("Enter a role name.");const r=await x("INSERT INTO roles(name,description,is_admin,is_system) VALUES(?,?,0,0)",[name.trim(),"Custom role"]);await audit("create","role",r.lastInsertId,name);return r.lastInsertId}
 export async function releaseNo(kind:string,no:string){const y=new Date().getFullYear(),n=parseInt(no.split("-").pop()||"0",10);await x("UPDATE invoice_sequences SET last=last-1 WHERE key=? AND last=?",[kind+"-"+y,n])}
-export async function savePdf(doc:jsPDF,name:string){const p=await save({defaultPath:name,filters:[{name:"PDF",extensions:["pdf"]}]});if(!p)return null;await writeFile(p,new Uint8Array(doc.output("arraybuffer")));try{await openPath(p)}catch{}return p}
+export async function savePdf(doc:jsPDF,name:string){const p=await save({defaultPath:name,filters:[{name:"PDF",extensions:["pdf"]}]});if(!p)return null;await writeFile(p,new Uint8Array(doc.output("arraybuffer")));return p}
 export async function saveText(name:string,text:string,ext="csv"){const p=await save({defaultPath:name,filters:[{name:ext.toUpperCase(),extensions:[ext]}]});if(!p)return null;await writeTextFile(p,text);return p}
 export async function backup(){if(!allowed("backup.manage"))throw new Error("Permission denied (backup.manage).");return saveText(`elitext-backup-${today()}.json`,JSON.stringify(await dumpAll(dbAdapter())),"json")}
 export async function restore(){
@@ -136,7 +135,7 @@ export async function restore(){
  await restoreAll(dbAdapter(),JSON.parse(await readTextFile(p as string)));return true}
 export async function pickFiles(){const p=await open({multiple:true});if(!p)return [] as {name:string;size:number;data:string}[];const out=[];
  for(const path of (Array.isArray(p)?p:[p]) as string[]){const bytes=await readFile(path);if(bytes.length>20*1024*1024)throw new Error(`${String(path).split(/[\\/]/).pop()} is larger than 20 MB.`);let b="";for(let i=0;i<bytes.length;i+=0x8000)b+=String.fromCharCode(...bytes.subarray(i,i+0x8000));out.push({name:String(path).split(/[\\/]/).pop()||"file",size:bytes.length,data:btoa(b)})}return out}
-export async function saveBase64(name:string,b64:string){const p=await save({defaultPath:name});if(!p)return null;const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await writeFile(p,u);try{await openPath(p)}catch{}return p}
+export async function saveBase64(name:string,b64:string){const p=await save({defaultPath:name});if(!p)return null;const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await writeFile(p,u);return p}
 export const csv=(rows:any[])=>{if(!rows.length)return "";const k=Object.keys(rows[0]);const e=(v:any)=>`"${String(v??"").replace(/"/g,'""')}"`;return [k.map(e).join(","),...rows.map(r=>k.map(c=>e(r[c])).join(","))].join("\n")};
 const cache=new Map<string,Img>();
 async function loadImg(url:string,maxW:number):Promise<Img>{const k=url+maxW;const hit=cache.get(k);if(hit)return hit;
@@ -156,4 +155,4 @@ export const p9Pdf=async(S:any,d:any)=>buildP9(S,d,await loadImgs());
 export const whtCertPdf=async(S:any,c:any,d:any)=>buildWhtCertificate(S,c,d,await loadImgs());
 export const statementPdf=async(S:any,d:any)=>buildEarningsStatement(S,d,await loadImgs());
 /** Real Excel workbook (.xlsx), one sheet per table. */
-export async function saveXlsx(name:string,sheets:Sheet[]){const p=await save({defaultPath:name,filters:[{name:"Excel workbook",extensions:["xlsx"]}]});if(!p)return null;await writeFile(p,buildXlsx(sheets));try{await openPath(p)}catch{}return p}
+export async function saveXlsx(name:string,sheets:Sheet[]){const p=await save({defaultPath:name,filters:[{name:"Excel workbook",extensions:["xlsx"]}]});if(!p)return null;await writeFile(p,buildXlsx(sheets));return p}
