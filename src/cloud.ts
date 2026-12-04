@@ -2792,14 +2792,14 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
      const remoteValue={assigned_to:wf.assigned_to||null,production_stage:String(wf.production_stage),paused_from_stage:wf.paused_from_stage||null};
      const localHash=await fingerprint(localValue),remoteHash=await fingerprint(remoteValue);
      const workflowMap=await sharedDomainMap("production_workflow",String(localOrderId));
-     if(workflowMap?.sync_state==="conflict"){result.conflicts++;continue;}
+     if(workflowMap?.sync_state==="conflict")continue;
      let pushLocal=createdWorkflow;
      if(workflowMap){
       const localChanged=localHash!==workflowMap.last_synced_fingerprint;
       const remoteChanged=remoteHash!==workflowMap.last_synced_fingerprint;
       if(localChanged&&remoteChanged&&localHash!==remoteHash){
        await sharedDomainConflict("production_workflow",String(localOrderId),"Local state: "+desiredStage+" / assignee "+(localAssignedTo||"unassigned")+". Cloud state: "+wf.production_stage+" / assignee "+(wf.assigned_to||"unassigned")+". Neither side was overwritten; reconcile both copies, then recheck this issue.");
-       result.conflicts++;continue;
+       continue;
       }
       pushLocal=localChanged&&!remoteChanged;
      }
