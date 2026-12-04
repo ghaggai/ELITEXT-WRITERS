@@ -52,7 +52,8 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
   await AC.syncPosting();expect(await bal("2270")).toBe(0);
   const t=await AC.report("Trial balance",{from:"2026-01-01",to:"2026-12-31",ccy:"KES"});expect(Math.abs(t.rows.at(-1).Debit-t.rows.at(-1).Credit)).toBeLessThan(0.05)
  });
- it("keeps a writer payment and its WHT deadline atomic if deadline creation fails",async()=>{
+ it("keeps WHT payment and deadline atomic and reconciles existing rows with legacy monthly remittances",async()=>{
+  const legacyId=earn(3,106,5000,"2026-05-17");await OP.payEarning(legacyId,"LEGACY-PAY","2026-05-19");
   const id=earn(3,105,5000,"2026-05-28");
   R("CREATE TRIGGER reject_wht_item_test BEFORE INSERT ON wht_remittance_items BEGIN SELECT RAISE(ABORT, 'test deadline insert failure'); END");
   await expect(OP.payEarning(id,"ATOMIC-FAIL","2026-05-29")).rejects.toThrow(/test deadline insert failure/);
@@ -62,6 +63,9 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
   await OP.payEarning(id,"ATOMIC-OK","2026-05-29");
   expect(Q("SELECT status,wht_cents FROM writer_earnings WHERE id=?",[id])[0]).toMatchObject({status:"Paid",wht_cents:K(1000)});
   expect(Q("SELECT due_date FROM wht_remittance_items WHERE earning_id=?",[id])[0].due_date).toBe("2026-06-08");
+  await OP.whtSummary();
+  expect(Q("SELECT remitted_at,reference FROM wht_remittance_items WHERE earning_id=?",[legacyId])[0]).toMatchObject({remitted_at:"2026-05-20",reference:"LEGACY-WHT"});
+  expect(Q("SELECT remitted_at,reference FROM wht_remittance_items WHERE earning_id=?",[id])[0]).toMatchObject({remitted_at:null,reference:null});
  });
  it("rates are dated settings and cannot be changed after use without a new date",async()=>{const {p}=await OP.loadTax("2026-05-10");expect(p.prof).toBe(5);await expect(OP.saveTaxParams("2026-02-01",{...p,prof:8},"x")).rejects.toThrow(/already used/);await OP.saveTaxParams("2027-01-01",{...p,prof:8},"Law change");expect((await OP.loadTax("2027-02-01")).p.prof).toBe(8);expect((await OP.loadTax("2026-05-10")).p.prof).toBe(5)});
 });
