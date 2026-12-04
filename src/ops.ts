@@ -1,7 +1,7 @@
-import {q,x,audit,me,allowed,nextNo,releaseNo} from "./lib";
+import {q,x,xs,audit,me,allowed,nextNo,releaseNo} from "./lib";
 import {FLOW,WRITER_MOVES,toCents,earnCents,kes} from "./calc";
 import {levelsFor} from "./policy";
-import {WhtParams,WHT_DEFAULT,whtFor,whtRows,whtFromRows,validateWht,defaultCat,fiveWorkingDaysAfter} from "./wht";
+import {WhtParams,WHT_DEFAULT,whtFor,whtRows,whtFromRows,validateWht,defaultCat,fiveWorkingDaysAfter,isValidIsoDate} from "./wht";
 import {holidaySet} from "./holidays";
 export const STATUSES=["New","Assigned","In progress","Submitted","Revision requested","Approved","Delivered","Cancelled"];
 export const CLASSES=["Salaried employee","Employee paid per page","Independent contractor","Freelance writer","Other"];
@@ -58,13 +58,14 @@ export async function rejectEarning(id:number,reason:string){must("earnings.appr
  await x("UPDATE writer_earnings SET status='Rejected',decided_by=?,decided_at=?,reject_reason=? WHERE id=?",[me().username,new Date().toISOString(),reason.trim(),id]);await audit("reject","earning",id,reason,e.status,"Rejected")}
 export async function adjustEarning(id:number,bonusKes:any){must("earnings.approve");const e=await getE(id);if(!["Pending approval","Rejected"].includes(e.status))throw new Error("Only pending or rejected earnings can be adjusted.");const b=toCents(bonusKes);if(b<0)throw new Error("Bonus cannot be negative.");
  const lv=await levelsFor("earning",e.gross_cents+b);await x("UPDATE writer_earnings SET bonus_cents=?,status='Pending approval',reject_reason=NULL,current_level=0,required_levels=? WHERE id=?",[b,Math.max(1,lv),id]);await audit("adjust bonus","earning",id,"",e.bonus_cents,b)}
-export async function payEarning(id:number,ref:string,date:string){must("earnings.pay");const e=await getE(id);const linked=(await q("SELECT employee_id FROM writers WHERE id=?",[e.writer_id]))[0];if(e.payroll_slip_id||linked?.employee_id)throw new Error("This writer is linked to an employee. This earning must be paid through payroll.");if(e.status!=="Approved")throw new Error("Only approved earnings can be paid. Unapproved payments are not allowed.");if(!ref.trim())throw new Error("Enter the payment reference (e.g. M-Pesa code).");if(!date)throw new Error("Enter the payment date.");
+export async function payEarning(id:number,ref:string,date:string){must("earnings.pay");const e=await getE(id);const linked=(await q("SELECT employee_id FROM writers WHERE id=?",[e.writer_id]))[0];if(e.payroll_slip_id||linked?.employee_id)throw new Error("This writer is linked to an employee. This earning must be paid through payroll.");if(e.status!=="Approved")throw new Error("Only approved earnings can be paid. Unapproved payments are not allowed.");if(!ref.trim())throw new Error("Enter the payment reference (e.g. M-Pesa code).");if(!isValidIsoDate(date))throw new Error("Enter a valid payment date.");
  try{
   await xs("BEGIN IMMEDIATE");
   try{
    const withholding=await calcWht(e,date);
    const dueDate=withholding.wht>0?await withholdingDueDate(date):null;
-   await x("UPDATE writer_earnings SET status='Paid',paid_at=?,pay_ref=?,wht_cents=? WHERE id=?",[date,ref.trim(),withholding.wht,id]);
+   const saved=await x("UPDATE writer_earnings SET status='Paid',paid_at=?,pay_ref=?,wht_cents=? WHERE id=? AND status='Approved'",[date,ref.trim(),withholding.wht,id]);
+   if(saved.rowsAffected!==1)throw new Error("This earning has already been paid or is no longer approved.");
    if(dueDate)await xs("INSERT INTO wht_remittance_items(earning_id,due_date) VALUES(?,?)",[id,dueDate]);
    await xs("COMMIT");
   }catch(error){await xs("ROLLBACK").catch(()=>{});throw error}
@@ -78,10 +79,10 @@ async function withholdingDueDate(paidAt:string):Promise<string>{
  return fiveWorkingDaysAfter(deductionDate,holidays);
 }
 async function ensureWhtRemittanceItems(){
- const missing=await q("SELECT e.id,e.paid_at,r.remitted_at,r.ref,r.by_user FROM writer_earnings e LEFT JOIN wht_remit r ON r.period=substr(e.paid_at,1,7) LEFT JOIN wht_remittance_items i ON i.earning_id=e.id WHERE e.status='Paid' AND e.wht_cents>0 AND i.earning_id IS NULL");
+ const missing=await q("SELECT e.id,e.paid_at,r.remitted_at,r.ref,r.by_user FROM writer_earnings e LEFT JOIN wht_remit r ON r.period=substr(e.paid_at,1,7) AND substr(e.paid_at,1,10)<=substr(r.remitted_at,1,10) LEFT JOIN wht_remittance_items i ON i.earning_id=e.id WHERE e.status='Paid' AND e.wht_cents>0 AND i.earning_id IS NULL");
  for(const item of missing){
   const paidAt=String(item.paid_at||"").slice(0,10);
-  if(!paidAt)continue;
+  if(!isValidIsoDate(paidAt))throw new Error(`Cannot backfill WHT deadline: paid earning #${item.id} has no valid payment date.`);
   const due=await withholdingDueDate(paidAt);
   await xs("INSERT OR IGNORE INTO wht_remittance_items(earning_id,due_date,remitted_at,reference,by_user) VALUES(?,?,?,?,?)",[item.id,due,item.remitted_at||null,item.ref||null,item.by_user||null]);
  }
@@ -100,7 +101,8 @@ export async function whtSummary(){
 }
 export async function remitWht(dueDate:string,ref:string,date:string){
  must("accounting.post");if(!(ref||"").trim()||!date)throw new Error("Enter the reference and date.");
- if(!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))throw new Error("Choose a valid withholding deadline.");
+ if(!isValidIsoDate(dueDate))throw new Error("Choose a valid withholding deadline.");
+ if(!isValidIsoDate(date))throw new Error("Enter a valid remittance date.");
  await ensureWhtRemittanceItems();
  await xs("BEGIN IMMEDIATE");
  try{
