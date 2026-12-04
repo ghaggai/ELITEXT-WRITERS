@@ -16,6 +16,7 @@ describe("shared calendar security and persistence",()=>{
   for(const field of ["organization_id","calendar_owner_id","start_at","end_at","all_day","timezone","task_id","version","updated_by"])expect(migration).toContain(field);
   expect(migration).toContain("foreign key (organization_id,calendar_owner_id)");
   expect(migration).toContain("foreign key (organization_id,task_id)");
+  expect(migration).toContain("elitext_calendar_can_link_task");
  });
  it("enforces a transitive manager-to-subordinate reporting hierarchy without exposing cross-tenant rows",()=>{
   expect(migration).toContain("with recursive reports(user_id)");
