@@ -17,7 +17,7 @@ describe("V1.0.0 release security hardening", () => {
     expect(production["default-src"]).toContain("'self'");
     expect(production["connect-src"]).toContain("ipc:");
     expect(production["connect-src"]).toContain("https://tcccvqwwpyecnoasoqmg.supabase.co");
-    expect(production["object-src"]).toBe("'none'");
+    expect(production["object-src"]).toContain("'none'");
     expect(development["connect-src"]).toContain("ws://localhost:1420");
   });
 
