@@ -2783,7 +2783,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
       wf=initialized;workflows.push(initialized);createdWorkflow=true;localAssignedTo=initialized.assigned_to||null;
      }
      if(!wf)continue;
-     const localStageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Submitted:"Quality Review",Revision:"Revision","Revision requested":"Revision",Approved:"Ready for Delivery",Completed:"Delivered",Paused:"Paused"};
+     const localStageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Submitted:"Quality Review",Revision:"Revision","Revision requested":"Revision",Approved:"Ready for Delivery",Completed:"Delivered",Delivered:"Delivered",Paused:"Paused"};
      const desiredStage=localStageByStatus[String(order.status)]||wf.production_stage;
      const localValue={assigned_to:localAssignedTo,production_stage:desiredStage,paused_from_stage:wf.paused_from_stage||null};
      const remoteValue={assigned_to:wf.assigned_to||null,production_stage:String(wf.production_stage),paused_from_stage:wf.paused_from_stage||null};
@@ -2821,7 +2821,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
       }
       if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
        if(canUpdateStages&&["Not Started","Drafting"].includes(current))await ensureStage("Editing");
-       if(["Editing","Revision"].includes(current)){
+       if(["Not Started","Drafting","Editing","Revision"].includes(current)){
         const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
         if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
         if(submitted?.workflow)wf={...wf,...submitted.workflow};
@@ -2855,7 +2855,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
     if(workflowMap?.sync_state==="conflict"){result.conflicts++;continue;}
     const writerUser=await localUserForCloud(wf.assigned_to);
     const writer=writerUser?await q("SELECT id FROM writers WHERE user_id=?",[writerUser.id]):[];
-    const stageStatus:Record<string,string>={"Not Started":"New",Drafting:"Assigned",Editing:"In Progress","Quality Review":"Submitted",Revision:"Revision requested","Ready for Delivery":"Approved",Delivered:"Completed",Paused:"Paused"};
+    const stageStatus:Record<string,string>={"Not Started":"New",Drafting:"Assigned",Editing:"In Progress","Quality Review":"Submitted",Revision:"Revision requested","Ready for Delivery":"Approved",Delivered:"Delivered",Paused:"Paused"};
     const remoteOrder=cloudOrders.find((r:any)=>r.id===wf.order_id);
     const status=remoteOrder?.status==="Cancelled"?"Cancelled":stageStatus[wf.production_stage]||remoteOrder?.status||"New";
     await sharedApplyLocal(()=>xs("UPDATE orders SET writer_id=?,status=?,pages_submitted=?,pages_approved=? WHERE id=?",[writer[0]?.id??null,status,remoteOrder?.pages_submitted??null,remoteOrder?.pages_approved??null,orderId]));
