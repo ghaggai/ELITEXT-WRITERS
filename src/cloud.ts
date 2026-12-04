@@ -2820,7 +2820,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
        if(updated?.version)version=Number(updated.version);wf={...wf,...updated};
       }
       if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
-       if(["Not Started","Drafting"].includes(current))await ensureStage("Editing");
+       if(canUpdateStages&&["Not Started","Drafting"].includes(current))await ensureStage("Editing");
        if(["Editing","Revision"].includes(current)){
         const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
         if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
