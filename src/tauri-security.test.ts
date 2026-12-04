@@ -38,6 +38,8 @@ describe("desktop security boundaries", () => {
     expect(csp["connect-src"]).toContain("wss://tcccvqwwpyecnoasoqmg.supabase.co");
     expect(csp["connect-src"]).not.toContain("https:");
     expect(csp["form-action"]).toEqual(["'self'"]);
+    expect(csp["frame-src"]).toEqual(["'self'", "data:", "blob:"]);
+    expect(tauri.app.security.devCsp["frame-src"]).toEqual(["'self'", "data:", "blob:"]);
   });
 
   it("does not automatically open export paths outside the app-controlled scope", () => {
