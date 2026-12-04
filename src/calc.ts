@@ -3,6 +3,8 @@ export const usd=(n:any)=>"$"+(+n||0).toLocaleString("en-US",{minimumFractionDig
 export const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 export const addDays=(s:string,n:number)=>{const t=new Date(s+"T00:00:00Z");t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 export const lineTotal=(qty:number,rate:number,disc=0)=>r2(qty*rate*(1-disc/100));
+/** Convert final billable words to fractional pages using the 275-word standard. */
+export const pagesFromWordCount=(wordCount:number)=>Number((Math.max(0,Number(wordCount)||0)/275).toFixed(4));
 export function totals(items:{qty:number;rate:number;disc:number}[],discount:number,taxRate:number){
   const sub=r2(items.reduce((s,i)=>s+lineTotal(+i.qty,+i.rate,+i.disc||0),0));
   const net=Math.max(0,r2(sub-(+discount||0)));const tax=r2(net*(+taxRate||0)/100);
