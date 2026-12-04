@@ -2,6 +2,10 @@
 
 Versions follow `major.minor.patch`: fixes raise the patch number, new features the minor number, and breaking changes the major number.
 
+## Unreleased
+
+- Corrected contractor withholding remittance tracking to calculate each payment's five-working-day KRA deadline and record remittances by deadline.
+
 ## 1.0.0 (4 December 2026)
 
 First completed release, consolidating all earlier development versions and pre-launch hardening.

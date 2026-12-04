@@ -29,7 +29,7 @@ describe("audit chain",()=>{
  it("edit detected",async()=>{const r=await mk(5);r[2].detail="changed";expect(await verifyChain(r)).toBe(2)});
  it("deletion detected",async()=>{const r=await mk(5);r.splice(1,1);expect(await verifyChain(r)).toBe(1)});
 });
-it("export migrations",()=>{if(process.env.MIG_OUT)fs.writeFileSync(process.env.MIG_OUT,JSON.stringify(MIGRATIONS));expect(MIGRATIONS.map(m=>m.version)).toEqual([3001,3002,3003,3004,3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019,3020,3021,3022,3023,3024,3025,3026,3027,3028])});
+it("export migrations",()=>{if(process.env.MIG_OUT)fs.writeFileSync(process.env.MIG_OUT,JSON.stringify(MIGRATIONS));expect(MIGRATIONS.map(m=>m.version)).toEqual([3001,3002,3003,3004,3005,3006,3007,3008,3009,3010,3011,3012,3013,3014,3015,3016,3017,3018,3019,3020,3021,3022,3023,3024,3025,3026,3027,3028,3029])});
 
 describe("phase B permissions",()=>{
  it("owner workspace permissions are restricted to administrators",()=>{expect(can(u("Admin"),"owner.view")).toBe(true);expect(can(u("Admin"),"owner.manage")).toBe(true);expect(can(u("Accountant"),"owner.view")).toBe(false);expect(can(u("Accountant"),"owner.manage")).toBe(false)});
@@ -42,7 +42,7 @@ describe("phase B permissions",()=>{
 describe("phase C permissions",()=>{
  it("accountant posts, only finance manager closes books",()=>{expect(can(u("Accountant"),"accounting.post")).toBe(true);expect(can(u("Accountant"),"accounting.close")).toBe(false);expect(can(u("Finance Manager"),"accounting.close")).toBe(true)});
  it("operations roles never see the ledger",()=>{for(const r of ["Secretary","Operations Manager","Supervisor","Writer","HR Officer"])expect(can(u(r),"accounting.view")).toBe(false)});
- it("ledger writes are guarded",()=>{expect(needPerm("INSERT INTO journal_entries(a) VALUES(?)")).toEqual(["accounting.post"]);expect(needPerm("INSERT INTO exchange_rates(a) VALUES(?)")).toEqual(["accounting.manage"])});
+ it("ledger writes are guarded",()=>{expect(needPerm("INSERT INTO journal_entries(a) VALUES(?)")).toEqual(["accounting.post"]);expect(needPerm("INSERT INTO exchange_rates(a) VALUES(?)")).toEqual(["accounting.manage"]);expect(needPerm("INSERT INTO wht_remittance_items(earning_id,due_date) VALUES(?,?)")).toEqual(["accounting.post"]);expect(needPerm("UPDATE wht_remittance_items SET remitted_at=?")).toEqual(["accounting.post"]);expect(needPerm("DELETE FROM wht_remittance_items WHERE earning_id=?")).toEqual(["accounting.post"])});
 });
 
 describe("phase D permissions",()=>{

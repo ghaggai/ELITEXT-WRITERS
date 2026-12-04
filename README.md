@@ -18,6 +18,7 @@ Elitext is an offline-first business management application for writing and edit
 
 - Application version: **1.0.0**. Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 - Before publishing the tag or installer, complete the [V1.0.0 launch checklist](docs/V1.0.0-LAUNCH-CHECKLIST.md).
+- Latest local SQLite schema migration: **3029**. Existing databases should be backed up before upgrading.
 - Latest local SQLite schema migration: **3028**. Existing databases should be backed up before upgrading.
 - Supabase migrations are in `supabase/migrations/`; apply them to the intended Supabase project before enabling cloud features. Their timestamps are kept aligned with the remote migration ledger; verify with `supabase migration list --remote` before each deployment.
 - Supabase Edge Functions are in `supabase/functions/`. Configure server-side secrets in the Supabase project; never commit service-role keys or local `.env.local` files.

@@ -137,7 +137,10 @@ describe.skipIf(!DatabaseSync)("V3.7 certificates, statements, schedules",()=>{
   await ST.voidCertificate(c,"wrong month");expect(Q("SELECT status FROM wht_certificates WHERE id=?",[c])[0].status).toBe("Void");const c2=await ST.issueCertificate(1,"2026-10");expect(c2).not.toBe(c);
   as("rando",[],false,11);await expect(ST.certificateData(1,"2026-10")).rejects.toThrow(/cannot view/)});
  it("earnings statement totals and payment schedule agree with the earnings table",async()=>{
-  as("boss",[],true);const s=await ST.statementData(1,"2026-01-01","2026-12-31");expect(s.rows.length).toBeGreaterThan(3);expect(s.paid).toBeGreaterThan(0);expect(s.netPaid).toBe(s.paid-s.withheld);
+  as("boss",[],true);const from="2026-01-01",to="2026-12-31",s=await ST.statementData(1,from,to);
+  const expected=Q(`SELECT COALESCE(SUM(CASE WHEN status IN ('Approved','Paid') THEN gross_cents+bonus_cents ELSE 0 END),0) earned,COALESCE(SUM(CASE WHEN status='Paid' THEN gross_cents+bonus_cents ELSE 0 END),0) paid,COALESCE(SUM(CASE WHEN status='Paid' THEN wht_cents ELSE 0 END),0) withheld,COALESCE(SUM(CASE WHEN status='Approved' THEN gross_cents+bonus_cents ELSE 0 END),0) approved FROM writer_earnings WHERE writer_id=? AND substr(COALESCE(CASE WHEN status='Paid' THEN paid_at END,decided_at,created_at),1,10) BETWEEN ? AND ?`,[1,from,to])[0];
+  expect(s.rows.length).toBeGreaterThan(3);expect(s.earned).toBe(expected.earned);expect(s.paid).toBe(expected.paid);expect(s.withheld).toBe(expected.withheld);expect(s.approvedUnpaid).toBe(expected.approved);expect(s.netPaid).toBe(expected.paid-expected.withheld);expect(s.paid).toBeGreaterThan(0);
+  const paidRow=s.rows.find((r:any)=>r.pay_ref==="MP-CERT");expect(paidRow.dt).toBe("2026-10-20");
   const sch=await AC.report("Writer payment schedule",opts("KES","2026-11-30"));expect(sch.rows.at(-1).Writer).toBe("TOTAL");expect(sch.ccy).toBeUndefined();expect(sch.rows[0]["Net to pay (KES)"]).toBeLessThanOrEqual(sch.rows[0]["Gross (KES)"])});
 });
 describe.skipIf(!DatabaseSync)("V3.7 statement import and auto-match",()=>{

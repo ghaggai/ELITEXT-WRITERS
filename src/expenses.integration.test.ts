@@ -40,7 +40,45 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
  it("freelancer: nothing withheld under the threshold, tax caught up when the month total passes it",async()=>{as("boss",[],true);const a=earn(1,101,15000,"2026-05-02"),b=earn(1,102,15000,"2026-05-20");expect((await OP.previewPay(a,"2026-05-10")).wht).toBe(0);await OP.payEarning(a,"M1","2026-05-10");expect(Q("SELECT wht_cents FROM writer_earnings WHERE id=?",[a])[0].wht_cents).toBe(0);
   const p=await OP.previewPay(b,"2026-05-25");expect(p.wht).toBe(K(1500));expect(p.net).toBe(K(13500));await OP.payEarning(b,"M2","2026-05-25");expect(Q("SELECT wht_cents FROM writer_earnings WHERE id=?",[b])[0].wht_cents).toBe(K(1500))});
  it("employees are not subject; non-residents pay 20% from the first shilling",async()=>{const s=earn(2,103,50000,"2026-05-03");expect((await OP.previewPay(s,"2026-05-10")).wht).toBe(0);const f=earn(3,104,5000,"2026-05-03");await OP.payEarning(f,"M3","2026-05-10");expect(Q("SELECT wht_cents FROM writer_earnings WHERE id=?",[f])[0].wht_cents).toBe(K(1000))});
- it("ledger: net cash out, tax held as a liability, then cleared on remittance",async()=>{await AC.syncPosting();expect(await bal("2270")).toBe(K(1500)+K(1000));const r=await OP.whtSummary();expect(r[0].period).toBe("2026-05");expect(r[0].due).toBe("2026-06-20");
-  await OP.remitWht("2026-05","KRA-WHT-1","2026-06-18");await expect(OP.remitWht("2026-05","x","2026-06-19")).rejects.toThrow(/Already/);await AC.syncPosting();expect(await bal("2270")).toBe(0);const t=await AC.report("Trial balance",{from:"2026-01-01",to:"2026-12-31",ccy:"KES"});expect(Math.abs(t.rows.at(-1).Debit-t.rows.at(-1).Credit)).toBeLessThan(0.05)});
+ it("preserves a legacy monthly remittance only for deductions made by its remittance date, then clears later deadline batches",async()=>{
+  R("INSERT INTO wht_remit(period,remitted_at,ref,by_user) VALUES('2026-05','2026-05-20','LEGACY-WHT','boss')");
+  const r=await OP.whtSummary();expect(r).toHaveLength(2);
+  const pending=r.find((x:any)=>x.due_date==="2026-06-02"),legacy=r.find((x:any)=>x.due_date==="2026-05-15");
+  expect(pending?.w).toBe(K(1500));expect(pending?.remitted_at).toBeNull();
+  expect(legacy?.w).toBe(K(1000));expect(legacy?.remitted_at).toBe("2026-05-20");expect(legacy?.ref).toBe("LEGACY-WHT");
+  const cashBefore=await bal("1020"),costBefore=await bal("5000");
+  const posting=await AC.syncPosting();expect(posting.errors).toEqual([]);
+  expect(await bal("5000")-costBefore).toBe(K(35000)); // gross contractor/freelancer cost
+  expect(cashBefore-await bal("1020")).toBe(K(33500)); // net contractor payments plus legacy remittance
+  expect(await bal("2270")).toBe(K(1500)); // unpaid withholding remains a liability
+  await OP.remitWht("2026-06-02","KRA-WHT-1","2026-06-03");
+  await expect(OP.remitWht("2026-06-02","x","2026-06-04")).rejects.toThrow(/no unremitted/i);
+  const cashAfterPayments=await bal("1020");const remittancePosting=await AC.syncPosting();expect(remittancePosting.errors).toEqual([]);
+  expect(cashAfterPayments-await bal("1020")).toBe(K(1500));
+  expect(await bal("2270")).toBe(0);
+  const t=await AC.report("Trial balance",{from:"2026-01-01",to:"2026-12-31",ccy:"KES"});expect(Math.abs(t.rows.at(-1).Debit-t.rows.at(-1).Credit)).toBeLessThan(0.05)
+ });
+ it("keeps WHT payment and deadline atomic and reconciles existing rows with legacy monthly remittances",async()=>{
+  const legacyId=earn(3,106,5000,"2026-05-17");await OP.payEarning(legacyId,"LEGACY-PAY","2026-05-19");
+  const id=earn(3,105,5000,"2026-05-28");
+  h.db.exec("CREATE TRIGGER reject_wht_item_test BEFORE INSERT ON wht_remittance_items BEGIN SELECT RAISE(ABORT, 'test deadline insert failure'); END");
+  await expect(OP.payEarning(id,"ATOMIC-FAIL","2026-05-29")).rejects.toThrow(/test deadline insert failure/);
+  expect(Q("SELECT status FROM writer_earnings WHERE id=?",[id])[0].status).toBe("Approved");
+  expect(Q("SELECT COUNT(*) n FROM wht_remittance_items WHERE earning_id=?",[id])[0].n).toBe(0);
+  R("DROP TRIGGER reject_wht_item_test");
+  await OP.payEarning(id,"ATOMIC-OK","2026-05-29");
+  expect(Q("SELECT status,wht_cents FROM writer_earnings WHERE id=?",[id])[0]).toMatchObject({status:"Paid",wht_cents:K(1000)});
+  expect(Q("SELECT due_date FROM wht_remittance_items WHERE earning_id=?",[id])[0].due_date).toBe("2026-06-08");
+  await OP.whtSummary();
+  expect(Q("SELECT remitted_at,reference FROM wht_remittance_items WHERE earning_id=?",[legacyId])[0]).toMatchObject({remitted_at:"2026-05-20",reference:"LEGACY-WHT"});
+  expect(Q("SELECT remitted_at,reference FROM wht_remittance_items WHERE earning_id=?",[id])[0]).toMatchObject({remitted_at:null,reference:null});
+ });
+ it("contractor payment is single-use and creates exactly one remittance item",async()=>{
+  const id=earn(3,107,5000,"2026-05-30");
+  await OP.payEarning(id,"CONTRACTOR-ONCE","2026-06-01");
+  await expect(OP.payEarning(id,"CONTRACTOR-TWICE","2026-06-02")).rejects.toThrow(/Only approved earnings/);
+  expect(Q("SELECT status,pay_ref FROM writer_earnings WHERE id=?",[id])[0]).toMatchObject({status:"Paid",pay_ref:"CONTRACTOR-ONCE"});
+  expect(Q("SELECT COUNT(*) n FROM wht_remittance_items WHERE earning_id=?",[id])[0].n).toBe(1);
+ });
  it("rates are dated settings and cannot be changed after use without a new date",async()=>{const {p}=await OP.loadTax("2026-05-10");expect(p.prof).toBe(5);await expect(OP.saveTaxParams("2026-02-01",{...p,prof:8},"x")).rejects.toThrow(/already used/);await OP.saveTaxParams("2027-01-01",{...p,prof:8},"Law change");expect((await OP.loadTax("2027-02-01")).p.prof).toBe(8);expect((await OP.loadTax("2026-05-10")).p.prof).toBe(5)});
 });

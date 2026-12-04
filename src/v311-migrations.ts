@@ -322,4 +322,13 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
  ]
 }
 
+,{
+ version:3029,
+ name:"Per-payment contractor withholding remittance deadlines",
+ sql:[
+  "CREATE TABLE IF NOT EXISTS wht_remittance_items(earning_id INTEGER PRIMARY KEY REFERENCES writer_earnings(id) ON DELETE CASCADE,due_date TEXT NOT NULL,remitted_at TEXT,reference TEXT,by_user TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE INDEX IF NOT EXISTS ix_wht_remittance_due ON wht_remittance_items(due_date,remitted_at)"
+ ]
+}
+
 ];
