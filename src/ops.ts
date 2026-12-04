@@ -79,12 +79,12 @@ async function withholdingDueDate(paidAt:string):Promise<string>{
  return fiveWorkingDaysAfter(deductionDate,holidays);
 }
 async function ensureWhtRemittanceItems(){
- const missing=await q("SELECT e.id,e.paid_at,r.remitted_at,r.ref,r.by_user FROM writer_earnings e LEFT JOIN wht_remit r ON r.period=substr(e.paid_at,1,7) AND substr(e.paid_at,1,10)<=substr(r.remitted_at,1,10) LEFT JOIN wht_remittance_items i ON i.earning_id=e.id WHERE e.status='Paid' AND e.wht_cents>0 AND i.earning_id IS NULL");
+ const missing=await q("SELECT e.id,e.paid_at,r.remitted_at,r.ref,r.by_user FROM writer_earnings e LEFT JOIN wht_remit r ON r.period=substr(e.paid_at,1,7) AND substr(e.paid_at,1,10)<=substr(r.remitted_at,1,10) LEFT JOIN wht_remittance_items i ON i.earning_id=e.id WHERE e.status='Paid' AND e.wht_cents>0 AND (i.earning_id IS NULL OR (i.remitted_at IS NULL AND r.remitted_at IS NOT NULL))");
  for(const item of missing){
   const paidAt=String(item.paid_at||"").slice(0,10);
   if(!isValidIsoDate(paidAt))throw new Error(`Cannot backfill WHT deadline: paid earning #${item.id} has no valid payment date.`);
   const due=await withholdingDueDate(paidAt);
-  await xs("INSERT OR IGNORE INTO wht_remittance_items(earning_id,due_date,remitted_at,reference,by_user) VALUES(?,?,?,?,?)",[item.id,due,item.remitted_at||null,item.ref||null,item.by_user||null]);
+  await xs("INSERT INTO wht_remittance_items(earning_id,due_date,remitted_at,reference,by_user) VALUES(?,?,?,?,?) ON CONFLICT(earning_id) DO UPDATE SET remitted_at=excluded.remitted_at,reference=excluded.reference,by_user=excluded.by_user WHERE wht_remittance_items.remitted_at IS NULL AND excluded.remitted_at IS NOT NULL",[item.id,due,item.remitted_at||null,item.ref||null,item.by_user||null]);
  }
 }
 export async function loadTax(date:string):Promise<{p:WhtParams;from:string}>{const from=(await q("SELECT MAX(effective_from) f FROM tax_params WHERE effective_from<=?",[date]))[0]?.f;return from?{p:whtFromRows(await q("SELECT key,value FROM tax_params WHERE effective_from=?",[from])),from}:{p:WHT_DEFAULT,from:""}}
