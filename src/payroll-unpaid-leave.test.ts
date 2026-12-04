@@ -26,7 +26,7 @@ describe("shared unpaid leave payroll policy",()=>{
   expect(validateParams({...DEFAULT_PARAMS,prorationBasis:"invalid" as any})).toMatch(/Proration basis/);
  });
  it("server revalidates unpaid leave independently of the browser payload",()=>{
-  const migration=fs.readFileSync(new URL("../supabase/migrations/20261202203000_payroll_unpaid_leave_parity.sql",import.meta.url),"utf8");
+  const migration=fs.readFileSync(new URL("../supabase/migrations/20261202144028_payroll_unpaid_leave_parity.sql",import.meta.url),"utf8");
   expect(migration).toContain("l.leave_type='Unpaid'");
   expect(migration).toContain("l.status='Approved'");
   expect(migration).toContain("v_expected_basic:=v_expected_basic*(v_employed_workdays-v_unpaid_days)/v_employed_workdays");
