@@ -3,6 +3,7 @@ describe("billing",()=>{
  it("per-page example = $305",()=>{expect(totals([{qty:20,rate:10,disc:0},{qty:15,rate:5,disc:0},{qty:10,rate:3,disc:0}],0,0).total).toBe(305)});
  it("line discount",()=>expect(lineTotal(10,10,10)).toBe(90));
  it("invoice discount + tax",()=>{const t=totals([{qty:10,rate:10,disc:0}],10,10);expect(t.net).toBe(90);expect(t.tax).toBe(9);expect(t.total).toBe(99)});
+ it("30% invoice tax is included in gross amount due",()=>{const t=totals([{qty:10,rate:10,disc:0}],0,30);expect(t.net).toBe(100);expect(t.tax).toBe(30);expect(t.total).toBe(130);expect(t.net+t.tax).toBe(t.total)});
  it("float safety",()=>expect(lineTotal(3,0.1,0)).toBe(0.3));
  it("statuses",()=>{const b={status:"sent",total:100,paid:0,due_date:"2026-01-10"};
   expect(invStatus(b,"2026-01-05")).toBe("Sent");expect(invStatus(b,"2026-02-01")).toBe("Overdue");
