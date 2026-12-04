@@ -1,7 +1,7 @@
 import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 const read=(path:string)=>fs.readFileSync(new URL(path,import.meta.url),"utf8");
-const migration=read("../supabase/migrations/20261201000600_client_portal.sql");
+const migration=read("../supabase/migrations/20261202083952_client_portal.sql");
 const invite=read("../supabase/functions/create-client-portal-invite/index.ts");
 const data=read("../supabase/functions/client-portal-data/index.ts");
 const portal=read("./web/Portal.tsx");

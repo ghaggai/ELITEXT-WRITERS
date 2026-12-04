@@ -2,7 +2,7 @@ import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 
 const read=(path:string)=>fs.readFileSync(new URL(path,import.meta.url),"utf8");
-const migration=read("../supabase/migrations/20261201000300_messaging_campaigns.sql");
+const migration=read("../supabase/migrations/20261202083936_messaging_campaigns.sql");
 const dispatch=read("../supabase/functions/_shared/dispatch.ts");
 const userFunction=read("../supabase/functions/dispatch-message/index.ts");
 const scheduled=read("../supabase/functions/scheduled-dispatch/index.ts");
@@ -11,7 +11,7 @@ const webCampaigns=read("./web/Campaigns.tsx");
 const webConsent=read("./web/Consent.tsx");
 const webCloud=read("./web/cloud.ts");
 const config=read("../supabase/config.toml");
-const webhookMigration=read("../supabase/migrations/20261201000400_messaging_webhooks.sql");
+const webhookMigration=read("../supabase/migrations/20261202083941_messaging_webhooks.sql");
 const metaWebhook=read("../supabase/functions/meta-webhook/index.ts");
 const brevoWebhook=read("../supabase/functions/brevo-webhook/index.ts");
 

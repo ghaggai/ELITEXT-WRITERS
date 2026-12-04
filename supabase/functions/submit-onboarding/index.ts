@@ -58,7 +58,12 @@ Deno.serve(async(request)=>{
  if(formError)return respond({error:"Could not verify this onboarding link."},500);
  if(!form||new Date(form.expires_at).getTime()<=Date.now()||form.status==="used"||form.status==="revoked")return respond({error:"This onboarding link has expired or has already been used."},410);
  if(form.status==="processing"&&form.processing_at&&Date.now()-new Date(form.processing_at).getTime()>15*60*1000){
-  await admin.from("elitext_onboarding_forms").update({status:"open",processing_at:null}).eq("id",form.id).eq("status","processing");
+  // Compare-and-set the stale timestamp as well as the status. Without this guard,
+  // two retries can race: one request can reset a newly claimed processing row and
+  // allow both requests to create submissions.
+  const staleBefore=new Date(Date.now()-15*60*1000).toISOString();
+  await admin.from("elitext_onboarding_forms").update({status:"open",processing_at:null})
+   .eq("id",form.id).eq("status","processing").lt("processing_at",staleBefore);
  }
  const {data:claimed,error:claimError}=await admin.from("elitext_onboarding_forms")
   .update({status:"processing",processing_at:now}).eq("id",form.id).eq("status","open").gt("expires_at",now).select("id").maybeSingle();

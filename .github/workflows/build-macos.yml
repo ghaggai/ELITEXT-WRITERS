@@ -24,7 +24,8 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v4
-      - name: Check the Supabase settings are available
+      - name: Check Supabase settings for release builds
+        if: ${{ github.event_name != 'pull_request' }}
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -64,8 +65,11 @@ jobs:
         run: npx tauri icon src/assets/app-icon-1024.png
       - name: Build Intel DMG
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          # Pull requests may not receive repository secrets. The placeholder values
+          # validate packaging only; release builds are blocked above unless real
+          # Supabase settings are present.
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_build_validation_only' }}
         # hdiutil on hosted runners intermittently reports "Resource busy" while packaging, so retry.
         run: |
           for attempt in 1 2 3; do
@@ -77,8 +81,8 @@ jobs:
           exit 1
       - name: Verify the DMG app is signed, configured and starts up
         env:
-          EXPECTED_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          EXPECTED_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          EXPECTED_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          EXPECTED_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_build_validation_only' }}
         run: |
           MNT="$(mktemp -d)"
           hdiutil attach src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg -nobrowse -readonly -mountpoint "$MNT"
