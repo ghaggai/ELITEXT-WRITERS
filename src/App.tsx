@@ -6,7 +6,7 @@ import {TaxReturns,MyHR,Analytics,OrderRating} from "./App38b";
 import {PolicyRules,OrderRulesCard,OrderApprovalsBox,CertificatesPanel,EarningsTools,StatementImport,ApprovalTrail} from "./App37b";
 import * as L from "./lib";
 import * as Cloud from "./cloud";
-import {r2,usd,today,addDays,lineTotal,totals,invStatus,METHODS,methodKey} from "./calc";
+import {r2,usd,today,addDays,lineTotal,totals,invStatus,METHODS,methodKey,pagesFromWordCount} from "./calc";
 import {verifyChain,PERMS} from "./security";
 import * as O from "./ops";
 import * as AC from "./acct";
@@ -409,47 +409,20 @@ const ORD=()=>`SELECT ${OCOLS},CASE WHEN ?=0 THEN ${CN()} ELSE c.client_code END
 const ACTIVE="('Assigned','In progress','Revision requested','Submitted')";
 const WSEL=`SELECT w.id,w.full_name,w.classification,w.status,w.archived,(SELECT COUNT(*) FROM orders WHERE writer_id=w.id AND status IN ${ACTIVE}) active,(SELECT COALESCE(SUM(pages),0) FROM orders WHERE writer_id=w.id AND status IN ${ACTIVE}) active_pages,(SELECT COALESCE(SUM(pages_approved),0) FROM orders WHERE writer_id=w.id AND status IN ('Approved','Delivered')) done_pages FROM writers w`;
 function useScope(){const {tick}=useC();const [s,setS]=useState(A("orders.view")||A("earnings.view")?0:-1);useEffect(()=>{if(A("orders.view")||A("earnings.view")){setS(0);return}O.myWriter().then((w:any)=>setS(w?.id||-1))},[tick]);return s}
+async function syncOrderChanges(){
+ if(!Cloud.cloudConnected())return;
+ const errors:string[]=[];
+ try{const operational=await Cloud.syncOperationalRecords(100);errors.push(...operational.errors.map((e:any)=>e.entity+" #"+e.localId+": "+e.message));}
+ catch(e:any){errors.push("Order sync: "+String(e?.message||e));}
+ try{const shared=await Cloud.syncSharedDesktopRecords(100);errors.push(...shared.errors.map((e:any)=>e.entity+" #"+e.localId+": "+e.message));}
+ catch(e:any){errors.push("Shared workflow sync: "+String(e?.message||e));}
+ if(errors.length)note("Saved on this device. Cloud sync is still pending: "+errors.slice(0,4).join(" | "));
+}
 function OrderForm(){const {close,bump,open}=useC();const cl=useQ(`SELECT c.id,${CN()} name FROM clients c WHERE c.archived=0 ORDER BY 2`);const sv=useQ("SELECT id,name FROM services WHERE active=1 ORDER BY name");
  const [f,setF]=useState<any>({client_id:"",title:"",service_id:"",pages:"",deadline:addDays(today(),3),priority:"Normal",instructions:""});
  return <><h2>New order</h2><div className="f2"><Sel l="Client" o={f} k="client_id" set={setF} opts={[["","Select…"],...cl.map((c:any)=>[c.id,c.name])]}/><I l="Title / topic" o={f} k="title" set={setF}/><Sel l="Service" o={f} k="service_id" set={setF} opts={[["","Select…"],...sv.map((c:any)=>[c.id,c.name])]}/><I l="Pages" t="number" min="0" step="0.5" o={f} k="pages" set={setF}/><I l="Deadline" t="date" o={f} k="deadline" set={setF}/><Sel l="Priority" o={f} k="priority" set={setF} opts={["Low","Normal","High","Urgent"]}/></div><Ta l="Assignment instructions (never include the client's name; writers see only the client number)" o={f} k="instructions" set={setF}/>
- <button className="btn" onClick={async()=>{try{const id=await O.createOrder(f);bump();open(<OrderDetail id={id}/>)}catch(e){note(e)}}}>Create order</button></>}
+ <button className="btn" onClick={async()=>{try{const id=await O.createOrder(f);await syncOrderChanges();bump();open(<OrderDetail id={id}/>)}catch(e){note(e)}}}>Create order</button></>}
 
-function SharedCloudWorkflow({orderId}:{orderId:number}){
- const {bump}=useC();
- const [data,setData]=useState<any>(null),[members,setMembers]=useState<any[]>([]),[events,setEvents]=useState<any[]>([]);
- const [permissions,setPermissions]=useState<string[]>([]),[assignee,setAssignee]=useState(""),[stage,setStage]=useState<any>("Not Started");
- const [busy,setBusy]=useState(false),[error,setError]=useState("");
- const stages=["Not Started","Drafting","Editing","Quality Review","Revision","Ready for Delivery","Delivered","Paused"];
- const reload=async()=>{
-  if(!Cloud.cloudConnected()){setData({disconnected:true});return}
-  try{
-   const [workflow,perms]=await Promise.all([Cloud.cloudOrderWorkflow(orderId),Cloud.cloudMyOrderPermissions()]);
-   setPermissions(perms);
-   const team=perms.includes("orders.assign")?await Cloud.cloudOrderTeamMembers():[];
-   const history=workflow?await Cloud.cloudOrderWorkflowEvents(orderId):[];
-   setMembers(team);setEvents(history);setData(workflow||{notCreated:true});
-   setAssignee(workflow?.assigned_to||"");setStage(workflow?.production_stage||"Not Started");setError("");
-  }catch(e:any){setError(String(e?.message||e));setData({unavailable:true})}
- };
- useEffect(()=>{let alive=true;const run=async()=>{if(alive)await reload()};void run();const timer=window.setInterval(()=>{if(alive&&!busy)void reload()},30000);return()=>{alive=false;window.clearInterval(timer)}},[orderId,busy]);
- const save=async(fn:()=>Promise<void>)=>{setBusy(true);try{await fn();await reload();bump()}catch(e:any){setError(String(e?.message||e))}finally{setBusy(false)}};
- if(!Cloud.cloudConnected())return <div className="card" style={{margin:"12px 0"}}><h3>Shared production workflow</h3><p className="mut">Connect this desktop installation to the organisation cloud account to view shared staff assignments and production stages. Local writer assignment remains separate.</p></div>;
- if(!data)return <div className="card" style={{margin:"12px 0"}}><h3>Shared production workflow</h3><p className="mut">Loading shared workflow…</p></div>;
- if(data.unavailable)return <div className="card" style={{margin:"12px 0"}}><h3>Shared production workflow</h3><p className="mut">Cloud workflow unavailable. {error||"The workflow migration may not be installed."}</p><button className="btn s sm" disabled={busy} onClick={()=>void reload()}>Retry</button></div>;
- if(data.notCreated&&!permissions.includes("orders.view_all"))return <div className="card" style={{margin:"12px 0"}}><h3>Shared production workflow</h3><p className="mut">No shared workflow is available to this account. An organisation administrator can grant access or assign this order to you. Local writer assignment and private instructions remain separate.</p></div>;
- const ownCloudUser=Cloud.cloudIdentity()?.id;const canAssign=permissions.includes("orders.assign")&&(data.notCreated?permissions.includes("orders.view_all"):(permissions.includes("orders.view_all")||data.assigned_to===ownCloudUser)),canStage=permissions.includes("orders.update_stage")&&!data.notCreated;
- const nextStages:string[]=data.production_stage==="Paused"?[data.paused_from_stage].filter(Boolean):data.production_stage==="Not Started"?["Drafting","Paused"]:data.production_stage==="Drafting"?["Editing","Paused"]:data.production_stage==="Editing"?["Quality Review","Revision","Paused"]:data.production_stage==="Quality Review"?["Revision","Ready for Delivery","Paused"]:data.production_stage==="Revision"?["Editing","Quality Review","Paused"]:data.production_stage==="Ready for Delivery"?["Delivered","Paused"]:[];
- return <div className="card" style={{margin:"12px 0"}}><div className="row"><div><h3 style={{margin:"0 0 4px"}}>Shared production workflow</h3><p className="mut" style={{margin:0}}>Organisation-wide staff coordination. Separate from local writer assignment.</p></div><span className="sp"/><span className="mut">Version {data.version}</span><button className="btn s sm" disabled={busy} onClick={()=>void reload()}>Refresh</button></div>
-  <div className="f2" style={{marginTop:10}}>
-   <label className="f">Staff account assignment<select disabled={!canAssign||busy||!members.length} value={assignee} onChange={e=>setAssignee(e.target.value)}><option value="">Unassigned</option>{members.map((m:any)=><option key={m.user_id} value={m.user_id}>{m.user_id.slice(0,8)}… ({m.role})</option>)}</select></label>
-   <label className="f">Production stage<select disabled={!canStage||busy||!nextStages.length} value={stage} onChange={e=>setStage(e.target.value)}>{[data.production_stage,...nextStages.filter(s=>s!==data.production_stage)].map(s=><option key={s}>{s}</option>)}</select></label>
-  </div>
-  <div className="row">{canAssign&&<button className="btn s" disabled={busy||assignee===(data.assigned_to||"")} onClick={()=>void save(()=>Cloud.cloudAssignOrder(orderId,assignee||null,data.notCreated?0:data.version))}>Save staff assignment</button>}{canStage&&<button className="btn" disabled={busy||stage===data.production_stage} onClick={()=>void save(()=>Cloud.cloudUpdateOrderProductionStage(orderId,stage,data.version))}>Update production stage</button>}{data.notCreated&&<span className="mut">Assign a staff account to initialise the shared workflow. The first assignment uses version 0.</span>}<span className="mut">{data.assigned_to?"Assigned staff account: "+data.assigned_to.slice(0,8)+"…":"No staff account assigned"}</span></div>
-  {error&&<p style={{color:"var(--red)"}}>{error}</p>}
-  <h4>Shared workflow history</h4>{events.length?<table><thead><tr><th>When</th><th>Event</th><th>Change</th><th>Version</th></tr></thead><tbody>{events.slice(0,8).map((ev:any)=><tr key={ev.id}><td className="mut">{new Date(ev.occurred_at).toLocaleString()}</td><td>{ev.event_type}</td><td>{ev.from_value||"—"} → {ev.to_value||"—"}</td><td>{ev.workflow_version}</td></tr>)}</tbody></table>:<p className="mut">No shared workflow events yet.</p>}
-  {!canAssign&&!canStage&&<p className="mut">You have read-only access to this shared workflow.</p>}
- </div>;
-}
 function Orders({embedded}:{embedded?:boolean}){const {open}=useC();const sc=useScope();const [t,setT]=useState("");const [f,setF]=useState("Open");
  const rows=useQ(ORD()+" WHERE (?=0 OR o.writer_id=?) ORDER BY o.deadline,o.id DESC",[sc,sc,sc]);
  const v=rows.filter((o:any)=>(f==="All"||(f==="Open"?!["Delivered","Cancelled"].includes(o.status):f==="Unassigned"?(!o.writer_id&&o.status==="New"):o.status===f))&&(o.number+o.client+o.title+(o.writer||"")).toLowerCase().includes(t.toLowerCase()));
@@ -460,13 +433,16 @@ function OrderDetail({id}:{id:number}){const {bump,tick}=useC();const sc=useScop
   const mw=await O.myWriter(),own=!!mw&&mw.id===o.writer_id&&A("portal.writer");
   setD({o,own,ev:await q("SELECT * FROM order_events WHERE order_id=? ORDER BY id DESC",[id]),e:(A("earnings.view")||own)?(await q("SELECT * FROM writer_earnings WHERE order_id=?",[id]))[0]:null,rate:(A("writers.rates")||own)?o.rate_cents??null:null,ws:A("orders.assign")?await q(WSEL+" WHERE w.archived=0 AND w.status='Active' ORDER BY w.full_name"):[]})})()},[id,sc,tick]);
  if(!d)return null;if(!d.o)return <p>This order was not found or is not available to you.</p>;const {o,own,ev,e,rate,ws}=d;
- const go=(fn:()=>Promise<any>)=>async()=>{try{const r=await fn();setPg("");setNt("");bump();if(r?.pending)note("This action needs approval. It has been sent to the approver and will run when approved.")}catch(err){note(err)}};
+ const go=(fn:()=>Promise<any>)=>async()=>{try{const r=await fn();setPg("");setNt("");if(r?.pending)note("This action needs approval. It has been sent to the approver and will run when approved.");else await syncOrderChanges();bump()}catch(err){note(err)}};
  const moves=(FLOW[o.status]||[]).filter((t:string)=>(own&&WRITER_MOVES.includes(t))||A(t==="Approved"||t==="Revision requested"?"orders.review":t==="Delivered"?"orders.deliver":"orders.status"));
  return <><div className="row"><h2 style={{margin:0,fontSize:18}}>{o.number}</h2><B s={o.status}/><span className="mut">{`Client ${o.client} · `}{o.pages} pages · due {o.deadline}{rate!=null&&` · rate ${kes(rate)}/page`}</span></div>
- <SharedCloudWorkflow orderId={id}/><h3>{o.title}</h3><p className="mut">{o.service_name}</p><div className="card" style={{whiteSpace:"pre-wrap"}}>{o.instructions||"No instructions."}</div>
- <p>Writer: <b>{o.writer||"Not assigned"}</b>{o.pages_submitted?` · submitted ${o.pages_submitted} pages`:""}{o.pages_approved?` · approved ${o.pages_approved}`:""}</p>
- {A("orders.assign")&&["New","Assigned","In progress","Revision requested"].includes(o.status)&&!e&&<div className="row"><select value={wr.w} onChange={ev2=>setWr({...wr,w:ev2.target.value})}><option value="">Choose writer…</option>{ws.map((w:any)=><option key={w.id} value={w.id}>{w.full_name} — {w.active} active, {w.active_pages} pages</option>)}</select>{A("writers.rates")&&<input aria-label="Rate override KES per page" style={{width:200}} type="number" placeholder="Rate override KES/page" value={wr.r} onChange={ev2=>setWr({...wr,r:ev2.target.value})}/>}<button className="btn s" onClick={go(()=>O.assignOrder(id,+wr.w,wr.r))}>{o.writer_id?"Reassign":"Assign"}</button></div>}
- <OrderRating id={id}/>{moves.length>0&&<div className="row">{moves.some((t:string)=>t==="Submitted"||t==="Approved")&&<input style={{width:130}} type="number" min="0" step="0.5" placeholder="Pages" value={pg} onChange={ev2=>setPg(ev2.target.value)}/>}{moves.some((t:string)=>t==="Revision requested"||t==="Cancelled"||t==="Delivered")&&<input aria-label="Reason, feedback or delivery note" style={{width:280}} placeholder="Reason, feedback or delivery note" value={nt} onChange={ev2=>setNt(ev2.target.value)}/>}{moves.map((t:string)=><button key={t} className={t==="Cancelled"?"btn d":"btn"} onClick={go(()=>O.moveOrder(id,t,{pages:+pg,note:nt}))}>{t==="Approved"?"Approve for delivery":t==="Submitted"?"Submit work":t==="In progress"?"Start / resume work":t==="Revision requested"?"Request revision":t==="Delivered"?"Deliver to client":"Cancel order"}</button>)}</div>}
+ <h3>{o.title}</h3><p className="mut">{o.service_name}</p><div className="card" style={{whiteSpace:"pre-wrap"}}>{o.instructions||"No instructions."}</div>
+ <div className="card" style={{margin:"12px 0"}}>
+  <div className="row"><div><h3 style={{margin:"0 0 4px"}}>Production workflow</h3><p className="mut" style={{margin:0}}>{Cloud.cloudConnected()?"One shared workflow. Assignment and stage changes sync to the organisation cloud and browser workspace.":"Changes are saved locally and sync when the organisation cloud is connected."}</p></div><span className="sp"/><B s={o.status}/></div>
+  <p>Writer: <b>{o.writer||"Not assigned"}</b>{o.pages_submitted? ` · submitted ${o.pages_submitted} pages`:""}{o.pages_approved? ` · approved ${o.pages_approved}`:""}</p>
+  {A("orders.assign")&&["New","Assigned","In progress","Revision requested"].includes(o.status)&&!e&&<div className="row"><select value={wr.w} onChange={ev2=>setWr({...wr,w:ev2.target.value})}><option value="">Choose writer…</option>{ws.map((w:any)=><option key={w.id} value={w.id}>{w.full_name} — {w.active} active, {w.active_pages} pages</option>)}</select>{A("writers.rates")&&<input aria-label="Rate override KES per page" style={{width:200}} type="number" placeholder="Rate override KES/page" value={wr.r} onChange={ev2=>setWr({...wr,r:ev2.target.value})}/>}<button className="btn s" onClick={go(()=>O.assignOrder(id,+wr.w,wr.r))}>{o.writer_id?"Reassign":"Assign"}</button></div>}
+  <OrderRating id={id}/>{moves.length>0&&<div className="row">{moves.some((t:string)=>t==="Submitted"||t==="Approved")&&<input style={{width:130}} type="number" min="0" step="0.5" placeholder="Pages" value={pg} onChange={ev2=>setPg(ev2.target.value)}/ >}{moves.some((t:string)=>t==="Revision requested"||t==="Cancelled"||t==="Delivered")&&<input aria-label="Reason, feedback or delivery note" style={{width:280}} placeholder="Reason, feedback or delivery note" value={nt} onChange={ev2=>setNt(ev2.target.value)}/ >}{moves.map((t:string)=><button key={t} className={t==="Cancelled"?"btn d":"btn"} onClick={go(()=>O.moveOrder(id,t,{pages:+pg,note:nt}))}>{t==="Approved"?"Approve for delivery":t==="Submitted"?"Submit work":t==="In progress"?"Start / resume work":t==="Revision requested"?"Request revision":t==="Delivered"?"Deliver to client":"Cancel order"}</button>)}</div>}
+ </div>
  {e&&<div className="card" style={{margin:"12px 0"}}><h2>Writer earnings</h2><p>{e.pages} pages × {kes(e.rate_cents)} = {kes(e.gross_cents)}{e.bonus_cents>0&&` + bonus ${kes(e.bonus_cents)}`} → <b>{kes(e.gross_cents+e.bonus_cents)}</b> <B s={e.status}/>{e.reject_reason&&<span className="mut"> Rejected: {e.reject_reason}</span>}{e.pay_ref&&<span className="mut"> Ref {e.pay_ref}</span>}</p><EarnButtons e={e}/></div>}
  {o.status==="Delivered"&&A("invoices.edit")&&A("clients.view")&&!o.invoice_id&&<button className="btn" style={{margin:"10px 0"}} onClick={()=>open(<InvoiceForm order={o}/>)}>Create invoice from this order</button>}
  <OrderFiles id={id} own={own} status={o.status} clientId={o.client_id}/><h3>Timeline</h3><div style={{display:"flex",gap:8,marginBottom:8}}><input placeholder="Add a note…" value={nt} onChange={ev2=>setNt(ev2.target.value)}/><button className="btn s" onClick={go(()=>O.addNote(id,nt))}>Add note</button></div>
