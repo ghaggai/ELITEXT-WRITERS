@@ -73,7 +73,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(desktop).toContain("/rpc/elitext_assign_order");
   expect(desktop).toContain("/rpc/elitext_update_order_stage");
   expect(desktop).toContain('sharedDomainMap("production_workflow"');
-  expect(desktop).toContain("Local and cloud production workflow changes conflict");
+  expect(desktop).toContain("Neither side was overwritten; reconcile both copies");
   expect(desktopApp).not.toContain("SharedCloudWorkflow");
   expect(desktopApp).toContain("One shared workflow. Assignment and stage changes sync");
   expect(desktopApp).toContain("await syncOrderChanges()");
