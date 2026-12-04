@@ -14,4 +14,5 @@ First completed release, consolidating all earlier development versions and pre-
 - Moved privileged permission evaluators out of the API-exposed schema and hardened row-level security policy evaluation.
 - Prevented concurrent stale-link retries from resetting an active client onboarding submission.
 - Enabled a restrictive Tauri Content Security Policy and limited filesystem access to app data and user-selected files.
+- Removed automatic opening of exported files; users open saved files from their chosen location.
 - Removed personal contact and bank details from public fresh-install defaults; configure payment details locally after installation.
