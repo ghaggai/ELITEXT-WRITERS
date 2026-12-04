@@ -177,7 +177,9 @@ begin
    and old.location is not distinct from new.location and old.start_at is not distinct from new.start_at
    and old.end_at is not distinct from new.end_at and old.all_day is not distinct from new.all_day
    and old.calendar_owner_id is not distinct from new.calendar_owner_id and old.cancelled_at is not distinct from new.cancelled_at
-   and old.category is not distinct from new.category and old.task_id is not distinct from new.task_id then return new; end if;
+   and old.category is not distinct from new.category and old.color is not distinct from new.color
+   and old.timezone is not distinct from new.timezone and old.recurrence_rule is not distinct from new.recurrence_rule
+   and old.task_id is not distinct from new.task_id then return new; end if;
   v_type=case when new.cancelled_at is not null and old.cancelled_at is null then 'event_cancelled' else 'event_updated' end;
   v_title=case when v_type='event_cancelled' then 'Calendar event cancelled' else 'Calendar event updated' end;
   v_body='A calendar event was changed: '||new.title;
