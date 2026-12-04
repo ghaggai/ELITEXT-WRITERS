@@ -46,10 +46,16 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
   const pending=r.find((x:any)=>x.due_date==="2026-06-02"),legacy=r.find((x:any)=>x.due_date==="2026-05-15");
   expect(pending?.w).toBe(K(1500));expect(pending?.remitted_at).toBeNull();
   expect(legacy?.w).toBe(K(1000));expect(legacy?.remitted_at).toBe("2026-05-20");expect(legacy?.ref).toBe("LEGACY-WHT");
-  await AC.syncPosting();expect(await bal("2270")).toBe(K(1500));
+  const cashBefore=await bal("1020"),costBefore=await bal("5000");
+  const posting=await AC.syncPosting();expect(posting.errors).toEqual([]);
+  expect(await bal("5000")-costBefore).toBe(K(35000)); // gross contractor/freelancer cost
+  expect(cashBefore-await bal("1020")).toBe(K(33500)); // net contractor payments plus legacy remittance
+  expect(await bal("2270")).toBe(K(1500)); // unpaid withholding remains a liability
   await OP.remitWht("2026-06-02","KRA-WHT-1","2026-06-03");
   await expect(OP.remitWht("2026-06-02","x","2026-06-04")).rejects.toThrow(/no unremitted/i);
-  await AC.syncPosting();expect(await bal("2270")).toBe(0);
+  const cashAfterPayments=await bal("1020");const remittancePosting=await AC.syncPosting();expect(remittancePosting.errors).toEqual([]);
+  expect(cashAfterPayments-await bal("1020")).toBe(K(1500));
+  expect(await bal("2270")).toBe(0);
   const t=await AC.report("Trial balance",{from:"2026-01-01",to:"2026-12-31",ccy:"KES"});expect(Math.abs(t.rows.at(-1).Debit-t.rows.at(-1).Credit)).toBeLessThan(0.05)
  });
  it("keeps WHT payment and deadline atomic and reconciles existing rows with legacy monthly remittances",async()=>{
