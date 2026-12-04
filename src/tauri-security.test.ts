@@ -34,9 +34,10 @@ describe("desktop security boundaries", () => {
   it("sets a restrictive production CSP and limits network connections to Supabase", () => {
     const csp = tauri.app.security.csp;
     expect(csp["default-src"]).toEqual(["'self'"]);
-    expect(csp["connect-src"]).toContain("https://*.supabase.co");
-    expect(csp["connect-src"]).toContain("wss://*.supabase.co");
+    expect(csp["connect-src"]).toContain("https://tcccvqwwpyecnoasoqmg.supabase.co");
+    expect(csp["connect-src"]).toContain("wss://tcccvqwwpyecnoasoqmg.supabase.co");
     expect(csp["connect-src"]).not.toContain("https:");
+    expect(csp["form-action"]).toEqual(["'self'"]);
   });
 
   it("does not automatically open export paths outside the app-controlled scope", () => {

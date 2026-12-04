@@ -5,7 +5,7 @@ const ui=read("./web/Campaigns.tsx");
 const cloud=read("./web/cloud.ts");
 const retry=read("../supabase/functions/retry-failed-message/index.ts");
 const dispatch=read("../supabase/functions/_shared/dispatch.ts");
-const migration=read("../supabase/migrations/20261201000700_message_retry_audit.sql");
+const migration=read("../supabase/migrations/20261202083957_message_retry_audit.sql");
 const config=read("../supabase/config.toml");
 const workflow=read("../.github/workflows/v311-validation.yml");
 

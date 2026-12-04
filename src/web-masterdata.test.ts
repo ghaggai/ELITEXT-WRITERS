@@ -4,7 +4,7 @@ const read=(path:string)=>fs.readFileSync(new URL(path,import.meta.url),"utf8");
 const cloud=read("./web/cloud.ts");
 const workspace=read("./web/MasterDataWorkspace.tsx");
 const app=read("./web/App.tsx");
-const schema=read("../supabase/migrations/20261201000200_core_cloud_data.sql");
+const schema=read("../supabase/migrations/20261202083920_core_cloud_data.sql");
 
 describe("V3.11 browser client and service master data",()=>{
  it("loads versioned, non-financial client and service fields",()=>{
