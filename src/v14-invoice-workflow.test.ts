@@ -11,7 +11,7 @@ describe("V14 multi-line invoice header compatibility",()=>{
  it("keeps credit notes available for issued, part-paid and paid invoices across migration replacements",()=>{
   const paths=[
    "../supabase/migrations/20261202100956_invoice_credit_refund_reconciliation.sql",
-   "../supabase/migrations/20261202174500_invoice_balance_refresh.sql",
+   "../supabase/migrations/20261202101228_invoice_balance_refresh.sql",
    "../supabase/migrations/20261202135319_allow_paid_invoice_credit_notes.sql"
   ];
   for(const path of paths){
