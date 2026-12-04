@@ -219,7 +219,7 @@ export async function cloudLiveSchemaCheck():Promise<CloudSchemaCheck[]>{
   {name:"Accounting journals",path:"/rest/v1/elitext_accounting_journals?select=id,journal_number,journal_date,status&limit=0"},
   {name:"Accounting journal lines",path:"/rest/v1/elitext_accounting_journal_lines?select=id,journal_id,account_id,debit_base_cents,credit_base_cents&limit=0"},
   {name:"Invoice headers",path:"/rest/v1/elitext_finance_invoices?select=id,invoice_number,client_id,status,version&limit=0"},
-  {name:"Invoice lines",path:"/rest/v1/elitext_finance_invoice_lines?select=id,invoice_id,line_no,quantity,unit_price_cents,line_total_cents&limit=0"},
+  {name:"Invoice lines",path:"/rest/v1/elitext_finance_invoice_lines?select=id,invoice_id,line_no,quantity,unit_price_cents,line_total_cents,word_count&limit=0"},
   {name:"Payments",path:"/rest/v1/elitext_finance_payments?select=id,invoice_id,amount_cents,currency,reference&limit=0"},
   {name:"Credit notes and lines",path:"/rest/v1/elitext_finance_credit_notes?select=id,invoice_id,credit_number,status,version&limit=0"},
   {name:"Credit note lines",path:"/rest/v1/elitext_finance_credit_note_lines?select=id,credit_note_id,line_no,line_total_cents&limit=0"},
@@ -1330,14 +1330,14 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   if(!["USD","KES","GBP","EUR"].includes(currency))throw new Error("Unsupported invoice currency "+currency+".");
   let lines=await q("SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id",[Number(row.id)]);
   if(!lines.length)lines=[{service_name:row.instructions||"Invoice item",description:row.notes||"",qty:1,unit:"unit",rate:Number(row.subtotal),discount_pct:0}];
-  const remoteLines=lines.map((line:any)=>({description:(String(line.service_name||"Item")+(line.description?" — "+line.description:"")).slice(0,500),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(row.tax_rate||0)}));
+  const remoteLines=lines.map((line:any)=>({description:(String(line.service_name||"Item")+(line.description?" — "+line.description:"")).slice(0,500),quantity:Number(line.qty),unit_price_cents:Math.round(Number(line.rate)*100),discount_cents:Math.round(Number(line.qty)*Number(line.rate)*100*Number(line.discount_pct||0)/100),tax_rate:Number(row.tax_rate||0),word_count:line.word_count==null?null:Number(line.word_count)}));
   const subtotal=remoteLines.reduce((sum:number,line:any)=>sum+Math.round(line.quantity*line.unit_price_cents)-line.discount_cents,0);
   const tax=remoteLines.reduce((sum:number,line:any)=>sum+Math.round((Math.round(line.quantity*line.unit_price_cents)-line.discount_cents)*line.tax_rate/100),0);
   if(Math.abs(subtotal-Math.round(Number(row.subtotal)*100))>1||Math.abs(subtotal+tax-Math.round(Number(row.total)*100))>1)throw new Error("The local invoice totals do not reconcile to its line items. It was not uploaded.");
   return {invoice:{invoice_number:String(row.number),client_id:client.cloud_id,issue_date:String(row.issue_date),due_date:String(row.due_date),currency,description:String(row.instructions||remoteLines[0]?.description||"Invoice").slice(0,500),notes:row.notes||null},lines:remoteLines,clientLocalId:Number(row.client_id)};
  };
  const invoiceHash=async(payload:any)=>sharedDomainFingerprint({invoice:payload.invoice,lines:payload.lines});
- const invoiceLineValue=(line:any)=>({description:String(line.description),quantity:Number(line.quantity),unit_price_cents:Number(line.unit_price_cents),discount_cents:Number(line.discount_cents),tax_rate:Number(line.tax_rate)});
+ const invoiceLineValue=(line:any)=>({description:String(line.description),quantity:Number(line.quantity),unit_price_cents:Number(line.unit_price_cents),discount_cents:Number(line.discount_cents),tax_rate:Number(line.tax_rate),word_count:line.word_count==null?null:Number(line.word_count)});
  const clearInvoiceLineMaps=async(localInvoiceId:number,localLineIds:number[])=>{
   for(const id of localLineIds)await xs("DELETE FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND local_key=?",[org,device,String(id)]);
   await xs("DELETE FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND local_key IN (SELECT DISTINCT local_key FROM sync_shared_outbox WHERE organization_id=? AND device_id=? AND entity_type='invoice_line' AND parent_local_key=?)",[org,device,org,device,String(localInvoiceId)]);
@@ -1359,7 +1359,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
   const replaced=await api("/rest/v1/rpc/elitext_replace_draft_invoice_lines",{method:"POST",body:JSON.stringify({p_organization_id:org,p_invoice_id:map.cloud_id,p_expected_version:Number(remoteInvoice.version),p_invoice:payload.invoice,p_lines:payload.lines})},token) as any;
   if(!replaced||String(replaced.id)!==String(map.cloud_id)||!Number.isSafeInteger(Number(replaced.version)))throw new Error("The server-side draft invoice replacement did not return a valid confirmation.");
   const confirmed=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
-  const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
+  const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,word_count,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
   if(!Array.isArray(confirmed)||confirmed.length!==1||confirmed[0].status!=="Draft"||!Array.isArray(lines)||lines.length!==payload.lines.length)throw new Error("The replaced draft invoice could not be confirmed with its complete line set.");
   const r=confirmed[0],verified=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:lines.map(invoiceLineValue)});
   const hash=await invoiceHash(payload);
@@ -1393,8 +1393,8 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     const localIds:number[]=[];
     for(const line of remoteLines){
      const qty=Number(line.quantity),rate=Number(line.unit_price_cents)/100,gross=qty*Number(line.unit_price_cents),discount=Number(line.discount_cents);
-     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?,?)",
-      [localInvoiceId,line.description,null,qty,"unit",rate,gross>0?discount/gross*100:0,Number(line.line_total_cents||Math.round(gross-discount+Math.round((gross-discount)*Number(line.tax_rate)/100)))/100]);
+     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total,word_count) VALUES(?,?,?,?,?,?,?,?,?)",
+      [localInvoiceId,line.description,null,qty,"unit",rate,gross>0?discount/gross*100:0,Number(line.line_total_cents||Math.round(gross-discount+Math.round((gross-discount)*Number(line.tax_rate)/100)))/100,line.word_count==null?null:Number(line.word_count)]);
      const inserted=await q("SELECT last_insert_rowid() AS id");localIds.push(Number(inserted[0]?.id));
     }
     await saveInvoiceLineMaps(localInvoiceId,localIds,remoteLines,payloadLines);
@@ -1415,7 +1415,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
      const existing=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes&organization_id=eq."+encodeURIComponent(org)+"&invoice_number=eq."+encodeURIComponent(payload.invoice.invoice_number),{method:"GET"},token) as any[];
      if(!Array.isArray(existing))throw new Error("The cloud invoice identity lookup is invalid.");
      if(existing.length){
-      const r=existing[0],existingLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",limit,token) as any[];
+      const r=existing[0],existingLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,word_count&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(r.id)+"&order=line_no.asc",limit,token) as any[];
       const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:existingLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
       await saveSharedDomainMap("invoice",key,String(r.id),Number(r.version),remoteHash);
       if(remoteHash!==hash){await sharedDomainConflict("invoice",key,"An invoice with this number exists in the cloud with different content. Both copies were preserved.");result.conflicts++;continue;}
@@ -1446,7 +1446,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     }else if(map.sync_state!=="conflict"){
      const remote=await api("/rest/v1/elitext_finance_invoices?select=id,version,status,invoice_number,client_id,issue_date,due_date,currency,description,notes,subtotal_cents,tax_cents,total_cents&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id),{method:"GET"},token) as any[];
      if(!Array.isArray(remote)||remote.length!==1)throw new Error("The cloud invoice is missing or inaccessible.");
-     const r=remote[0],remoteLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
+     const r=remote[0],remoteLines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,word_count&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(map.cloud_id)+"&order=line_no.asc",limit,token) as any[];
      const remoteHash=await invoiceHash({invoice:{invoice_number:r.invoice_number,client_id:r.client_id,issue_date:r.issue_date,due_date:r.due_date,currency:r.currency,description:r.description,notes:r.notes},lines:remoteLines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))});
      if(row.status==="sent"&&r.status==="Draft"){
       const issued=await api("/rest/v1/elitext_finance_invoices?organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(map.cloud_id)+"&version=eq."+Number(r.version),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:"Issued",updated_by:session!.user.id})},token) as any[];
@@ -1489,7 +1489,7 @@ const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id
   try{
    const client=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='client' AND cloud_id=? AND sync_state='synced'",[org,device,remote.client_id]);
    if(!client.length)throw new Error("Download the invoice client before its invoice.");
-   const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",limit,token) as any[];
+   const lines=await apiPaged("/rest/v1/elitext_finance_invoice_lines?select=id,line_no,description,quantity,unit_price_cents,discount_cents,tax_rate,word_count,line_total_cents&organization_id=eq."+encodeURIComponent(org)+"&invoice_id=eq."+encodeURIComponent(remote.id)+"&order=line_no.asc",limit,token) as any[];
    if(!Array.isArray(lines)||!lines.length)throw new Error("The cloud invoice has no readable line items.");
    const rates=[...new Set(lines.map((l:any)=>Number(l.tax_rate)))];if(rates.length>1)throw new Error("This invoice uses different tax rates per line, which the current desktop invoice editor cannot represent without losing detail.");
    const currency=String(remote.currency),status=remote.status==="Draft"?"draft":remote.status==="Void"?"cancelled":"sent";
@@ -1522,9 +1522,9 @@ const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id
     const inserted=await q("SELECT last_insert_rowid() AS id"),localId=Number(inserted[0]?.id);if(!localId)throw new Error("Downloaded invoice could not be mapped locally.");
     for(const line of lines){
      const rate=Number(line.unit_price_cents)/100,qty=Number(line.quantity),gross=qty*Number(line.unit_price_cents),discount=Number(line.discount_cents),discountPct=gross>0?discount/gross*100:0;
-     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total) VALUES(?,?,?,?,?,?,?,?)",[localId,line.description,null,qty,"unit",rate,discountPct,Number(line.line_total_cents)/100]);
+     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total,word_count) VALUES(?,?,?,?,?,?,?,?,?)",[localId,line.description,null,qty,"unit",rate,discountPct,Number(line.line_total_cents)/100,line.word_count==null?null:Number(line.word_count)]);
      const localLine=await q("SELECT last_insert_rowid() AS id");
-     await saveSharedDomainMap("invoice_line",String(localLine[0].id),String(line.id),1,await sharedDomainFingerprint({description:line.description,quantity:qty,unit_price_cents:Number(line.unit_price_cents),discount_cents:discount,tax_rate:Number(line.tax_rate)}));
+     await saveSharedDomainMap("invoice_line",String(localLine[0].id),String(line.id),1,await sharedDomainFingerprint({description:line.description,quantity:qty,unit_price_cents:Number(line.unit_price_cents),discount_cents:discount,tax_rate:Number(line.tax_rate),word_count:line.word_count==null?null:Number(line.word_count)}));
     }
     const payload={invoice:{invoice_number:number,client_id:String(remote.client_id),issue_date:remote.issue_date,due_date:remote.due_date,currency,description:remote.description,notes:remote.notes||null},lines:lines.map((l:any)=>({description:l.description,quantity:Number(l.quantity),unit_price_cents:Number(l.unit_price_cents),discount_cents:Number(l.discount_cents),tax_rate:Number(l.tax_rate)}))};
     await saveSharedDomainMap("invoice",String(localId),String(remote.id),Number(remote.version),await invoiceHash(payload));
@@ -2768,19 +2768,30 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
    for(const order of localOrders){
     try{
      const orderMap=await localCloudRecordMap("order",Number(order.id));if(!orderMap||orderMap.sync_state!=="synced")continue;
-     const wf=workflows.find((w:any)=>w.order_id===orderMap.cloud_id);if(!wf)continue;
-     let version=Number(wf.version);
+     let wf=workflows.find((w:any)=>w.order_id===orderMap.cloud_id);
+     let assignedTo:string|null=null;
      if(canAssignOrders){
-      let assignedTo:string|null=null;
       if(order.writer_id){
        const writer=await q("SELECT user_id FROM writers WHERE id=?",[order.writer_id]);
        if(writer[0]?.user_id){const user=await q("SELECT username FROM users WHERE id=?",[writer[0].user_id]);assignedTo=await cloudUserForLocal(String(user[0]?.username||""));}
        if(!assignedTo)throw new Error("The assigned writer is not linked to a cloud team member.");
       }
-      if((wf.assigned_to||null)!==assignedTo){
-       const updated=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:assignedTo,p_expected_version:version})},token) as any;
-       if(updated?.version)version=Number(updated.version);
+      // Every synced order gets one shared workflow row, even while it is unassigned.
+      // This makes local assignment/stage controls and the browser production board
+      // operate on the same versioned cloud workflow.
+      if(!wf){
+       const initialized=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:assignedTo,p_expected_version:0})},token) as any;
+       if(!initialized||String(initialized.order_id)!==String(orderMap.cloud_id)||!Number.isSafeInteger(Number(initialized.version)))throw new Error("The shared production workflow could not be initialized for this order.");
+       wf=initialized;
+       workflows.push(initialized);
       }
+     }
+     if(!wf)continue;
+     let version=Number(wf.version);
+     if(canAssignOrders&&(wf.assigned_to||null)!==assignedTo){
+      const updated=await api("/rest/v1/rpc/elitext_assign_order",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_assigned_to:assignedTo,p_expected_version:version})},token) as any;
+      if(updated?.version)version=Number(updated.version);
+      wf={...wf,...updated};
      }
      const remoteOrder=cloudOrders.find((r:any)=>r.id===orderMap.cloud_id);
      let current=workflows.find((w:any)=>w.order_id===orderMap.cloud_id)?.production_stage;
