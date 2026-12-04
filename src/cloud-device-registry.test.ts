@@ -36,7 +36,7 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(desktop).toContain("sync_metadata WHERE key='cloud_device_id'");
  });
  it("keeps desktop sync active while signed in and resumes after network recovery",()=>{
-  expect(desktopApp).toContain("window.setInterval(sync,30000)");
+  expect(desktopApp).toContain("window.setInterval(sync,10000)");
   expect(desktopApp).toContain('window.addEventListener("online",onOnline)');
   expect(desktopApp).toContain("Cloud.syncOperationalRecords(250)");
  });
