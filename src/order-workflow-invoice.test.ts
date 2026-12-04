@@ -12,7 +12,7 @@ const pdf=read("src/pdf.ts");
 
 describe("Unified order workflow",()=>{
  it("initializes a versioned cloud workflow for every synced desktop order, including unassigned orders",()=>{
-  expect(cloud).toContain("Every synced order gets one shared workflow row");
+  expect(cloud).toContain("if(!wf&&canAssignOrders)");
   expect(cloud).toContain("p_expected_version:0");
   expect(cloud).toContain("workflows.push(initialized)");
  });
