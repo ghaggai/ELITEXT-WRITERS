@@ -136,9 +136,10 @@ describe("V14 shared desktop instruction synchronisation",()=>{
 });
 
 describe("V1 cloud sync reliability regressions",()=>{
- it("uses the real composite key for member profile pagination",()=>{
-  expect(cloud.match(/elitext_member_profiles\\?select=user_id,display_name[^\\n]+limit,token,"user_id"/g)?.length).toBe(2);
-  expect(cloud).not.toContain('elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(org),limit,token) as any[]');
+ it("uses the real user_id key for every member profile pagination query",()=>{
+  const profileCalls=cloud.split("\\n").filter(line=>line.includes('apiPaged("/rest/v1/elitext_member_profiles'));
+  expect(profileCalls).toHaveLength(4);
+  expect(profileCalls.every(line=>line.includes('token,"user_id")'))).toBe(true);
  });
  it("resolves missing journal account dependencies without replacing a different local account",()=>{
   expect(cloud).toContain("ensureLocalAccountMapping");
