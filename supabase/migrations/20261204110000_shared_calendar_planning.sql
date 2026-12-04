@@ -204,7 +204,7 @@ begin
  if new.assignee_id is not null and new.assignee_id<>auth.uid()
   and (tg_op='INSERT' or old.due_date is distinct from new.due_date or old.assignee_id is distinct from new.assignee_id or old.title is distinct from new.title) then
   insert into public.elitext_calendar_notifications(organization_id,recipient_user_id,actor_user_id,task_id,notification_type,title,body)
-  values(new.organization_id,new.assignee_id,auth.uid(),null,
+  values(new.organization_id,new.assignee_id,auth.uid(),new.id,
    case when tg_op='INSERT' or old.assignee_id is distinct from new.assignee_id then 'task_assigned' else 'task_rescheduled' end,
    case when tg_op='INSERT' or old.assignee_id is distinct from new.assignee_id then 'Task assigned to you' else 'Task schedule updated' end,
    'Task: '||new.title||case when new.due_date is not null then ' · Due '||new.due_date::text else '' end);
