@@ -2794,24 +2794,34 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
       wf={...wf,...updated};
      }
      const remoteOrder=cloudOrders.find((r:any)=>r.id===orderMap.cloud_id);
-     let current=workflows.find((w:any)=>w.order_id===orderMap.cloud_id)?.production_stage;
-     const moveStage=async(stage:string)=>{const moved=await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:stage,p_expected_version:version})},token) as any;if(moved?.version)version=Number(moved.version);current=stage;};
+     let current=wf.production_stage;
+     const moveStage=async(stage:string)=>{const moved=await api("/rest/v1/rpc/elitext_update_order_stage",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_stage:stage,p_expected_version:version})},token) as any;if(moved?.version)version=Number(moved.version);current=stage;wf={...wf,...moved};};
+     const ensureStage=async(target:string)=>{
+      if(current===target)return;
+      const next:Record<string,string[]>={"Not Started":["Drafting","Paused"],Drafting:["Editing","Paused"],Editing:["Quality Review","Revision","Paused"],"Quality Review":["Revision","Ready for Delivery","Paused"],Revision:["Editing","Quality Review","Paused"],"Ready for Delivery":["Delivered","Paused"],Paused:wf.paused_from_stage?[String(wf.paused_from_stage)]:[],Delivered:[]};
+      const queue:{stage:string;path:string[]}[]=[{stage:String(current),path:[]}],seen=new Set<string>([String(current)]);let path:string[]|null=null;
+      while(queue.length){const item=queue.shift()!;if(item.stage===target){path=item.path;break;}for(const step of next[item.stage]||[]){if(!seen.has(step)){seen.add(step);queue.push({stage:step,path:[...item.path,step]});}}}
+      if(!path)throw new Error("The shared production workflow cannot move from "+current+" to "+target+". Refresh and review the order stage.");
+      for(const step of path)await moveStage(step);
+     };
      if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
-      if(current==="Not Started"&&canUpdateStages)await moveStage("Drafting");
-      if(current==="Drafting"&&canUpdateStages)await moveStage("Editing");
-      if(["Not Started","Drafting","Editing","Revision"].includes(String(current))){
+      if(["Not Started","Drafting"].includes(String(current)))await ensureStage("Editing");
+      if(["Editing","Revision"].includes(String(current))){
        const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
        if(submitted?.workflow?.version)version=Number(submitted.workflow.version);
+       if(submitted?.workflow)wf={...wf,...submitted.workflow};
+       current="Quality Review";
       }
-     }else if(["Approved","Revision"].includes(String(order.status))&&current==="Quality Review"&&canReviewOrders){
+     }else if(["Approved","Revision"].includes(String(order.status))&&canReviewOrders){
+      if(current!=="Quality Review")await ensureStage("Quality Review");
       const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:String(order.status),p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
       if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
+      if(reviewed?.workflow)wf={...wf,...reviewed.workflow};
+      current=String(reviewed?.workflow?.production_stage||current);
      }else if(canUpdateStages){
-      const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Revision:"Revision",Completed:"Delivered",Paused:"Paused"};
+      const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Completed:"Delivered",Paused:"Paused"};
       const desired=stageByStatus[String(order.status)]||null;
-      if(desired==="Editing"&&current==="Not Started")await moveStage("Drafting");
-      if(desired==="Editing"&&current==="Drafting")await moveStage("Editing");
-      else if(desired&&desired!==current)await moveStage(desired);
+      if(desired&&desired!==current)await ensureStage(desired);
      }
     }catch(error){fail("production_order",String(order.id),error)}
    }
