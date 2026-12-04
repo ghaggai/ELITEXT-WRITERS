@@ -25,7 +25,7 @@ export default function CalendarWorkspace({api,userId,role}:Props){
  const admin=role==="owner"||role==="admin";
  const memberName=(id:string)=>data.members.find(m=>m.user_id===id)?.display_name||data.members.find(m=>m.user_id===id)?.user_id?.slice(0,8)||"Team member";
  const managedIds=useMemo(()=>{const found=new Set<string>([userId]);if(admin){data.members.forEach(m=>found.add(m.user_id));return found}let changed=true;while(changed){changed=false;for(const l of data.lines)if(l.active&&found.has(l.manager_user_id)&&!found.has(l.subordinate_user_id)){found.add(l.subordinate_user_id);changed=true}}return found},[data.lines,data.members,userId,admin]);
- const accessible=data.members.filter(m=>managedIds.has(m.user_id));
+ const accessible=data.members.filter(m=>managedIds.has(m.user_id)&&m.active!==false);
  const canManage=(id:string)=>id===userId||managedIds.has(id);
  const load=async()=>{setLoading(true);setError("");try{setData(await api.load())}catch(e){setError((e as Error).message)}finally{setLoading(false)}};
  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30000);return()=>window.clearInterval(timer)},[api.load]);
