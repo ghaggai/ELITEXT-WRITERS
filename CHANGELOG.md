@@ -2,6 +2,10 @@
 
 Versions follow `major.minor.patch`: fixes raise the patch number, new features the minor number, and breaking changes the major number.
 
+## Unreleased
+
+- The macOS build reads the Supabase URL and publishable key from GitHub repository secrets.
+
 ## 1.0.0 (4 December 2026)
 
 First completed release, consolidating all earlier development versions.
