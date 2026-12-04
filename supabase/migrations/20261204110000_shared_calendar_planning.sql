@@ -264,7 +264,8 @@ begin
  if pg_trigger_depth()>1 then return new; end if;
  if old.due_date is not null and new.due_date is not null and old.due_date is distinct from new.due_date then
   update public.elitext_calendar_events e
-   set start_at=e.start_at+make_interval(days => (new.due_date-old.due_date)),end_at=e.end_at+make_interval(days => (new.due_date-old.due_date)),
+   set start_at=((e.start_at at time zone e.timezone)+make_interval(days => (new.due_date-old.due_date))) at time zone e.timezone,
+       end_at=((e.end_at at time zone e.timezone)+make_interval(days => (new.due_date-old.due_date))) at time zone e.timezone,
        version=e.version+1,updated_by=auth.uid(),updated_at=now()
    where e.organization_id=new.organization_id and e.task_id=new.id and e.cancelled_at is null;
  end if;
