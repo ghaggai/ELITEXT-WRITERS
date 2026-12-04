@@ -2823,6 +2823,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
        if(updated?.version)version=Number(updated.version);Object.assign(wf,updated);
       }
       if(order.status==="Submitted"&&(order.pages_submitted||0)>0&&(wf.assigned_to===session.user.id||canUpdateStages)){
+       if(current==="Paused")await ensureStage(wf.paused_from_stage==="Quality Review"?"Quality Review":"Editing");
        if(canUpdateStages&&["Not Started","Drafting"].includes(current))await ensureStage("Editing");
        if(["Not Started","Drafting","Editing","Revision"].includes(current)){
         const submitted=await api("/rest/v1/rpc/elitext_submit_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_pages_submitted:Number(order.pages_submitted),p_writer_notes:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
@@ -2834,6 +2835,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
       }else if(["Approved","Revision","Revision requested"].includes(String(order.status))&&canReviewOrders){
        const decision=order.status==="Approved"?"Approved":"Revision";
        const finalStage=decision==="Approved"?"Ready for Delivery":"Revision";
+       if(current==="Paused"&&wf.paused_from_stage===finalStage)await ensureStage(finalStage);
        if(!(current===finalStage&&remoteOrder?.status===decision)){
         if(current!=="Quality Review")await ensureStage("Quality Review");
         const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:decision,p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
