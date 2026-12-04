@@ -2813,11 +2813,14 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
        current="Quality Review";
       }
      }else if(["Approved","Revision"].includes(String(order.status))&&canReviewOrders){
-      if(current!=="Quality Review")await ensureStage("Quality Review");
-      const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:String(order.status),p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
-      if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
-      if(reviewed?.workflow)wf={...wf,...reviewed.workflow};
-      current=String(reviewed?.workflow?.production_stage||current);
+      const finalStage=order.status==="Approved"?"Ready for Delivery":"Revision";
+      if(!(current===finalStage&&remoteOrder?.status===order.status)){
+       if(current!=="Quality Review")await ensureStage("Quality Review");
+       const reviewed=await api("/rest/v1/rpc/elitext_review_order_work",{method:"POST",body:JSON.stringify({p_organization_id:org,p_order_id:orderMap.cloud_id,p_decision:String(order.status),p_pages_approved:Number(order.pages_approved||0),p_note:null,p_expected_order_version:Number(remoteOrder?.version||0),p_expected_workflow_version:version})},token) as any;
+       if(reviewed?.workflow?.version)version=Number(reviewed.workflow.version);
+       if(reviewed?.workflow)wf={...wf,...reviewed.workflow};
+       current=String(reviewed?.workflow?.production_stage||current);
+      }
      }else if(canUpdateStages){
       const stageByStatus:Record<string,string>={New:"Not Started",Assigned:"Drafting","In Progress":"Editing",Completed:"Delivered",Paused:"Paused"};
       const desired=stageByStatus[String(order.status)]||null;
