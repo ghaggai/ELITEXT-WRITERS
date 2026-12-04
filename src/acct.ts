@@ -133,7 +133,7 @@ export async function netProfit(ccy:string,from="0000-01-01",to="9999-12-31",noC
 export async function corporationTaxEstimate(year:number){
  if(!Number.isInteger(year)||year<2000||year>2100)throw new Error("Choose a valid tax year.");
  const rows=await byAccount("KES",`${year}-01-01`,`${year}-12-31`,true);
- const profit=rows.reduce((s:number,a:any)=>s+(`Revenue Cost of Sales Expense`.split(" ").includes(a.type)&&a.code!=="6700"?a.cr-a.dr:0),0);
+ const profit=rows.reduce((s:number,a:any)=>s+(["Revenue","Cost of Sales","Expense"].includes(a.type)&&a.code!=="6700"?a.cr-a.dr:0),0);
  return {profit,tax:Math.max(0,Math.round(profit*0.30))};
 }
 /** Books a 30% corporation-tax provision on the year's pre-tax accounting profit. Tax adjustments and credits must be reviewed separately before filing. */
