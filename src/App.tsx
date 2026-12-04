@@ -31,6 +31,7 @@ import remL from "./assets/pay/remitly.png";
 import mpeL from "./assets/pay/mpesa.png";
 import {openUrl} from "@tauri-apps/plugin-opener";
 import {Journey} from "./Journey";
+import CalendarWorkspace from "./CalendarWorkspace";
 import {reconcileJourneys} from "./workflow";
 import {V310Page,CRM} from "./V310";
 import {ProposalForm,ProposalDetail} from "./Proposals";
@@ -780,6 +781,9 @@ function Sidebar({page,rail,go}:{page:string;rail:boolean;go:(p:string)=>void}){
 const quickNew=(open:(m:any)=>void)=>([
  [A("invoices.edit")&&A("clients.view"),"New invoice","file",<InvoiceForm/>],[A("clients.edit"),"New client","building",<ClientForm/>],[A("payments.edit"),"Record payment","card",<PaymentForm/>],[A("payments.view"),"Receipt for a payment","receipt",<ReceiptPicker/>],
  [A("orders.edit"),"New order","clipboard",<OrderForm/>],[A("sales.edit")&&A("sales.view"),"New lead","funnel",<LeadForm/>],[A("expenses.submit"),"New expense","coins",<ExpRequestForm/>],[true,"New task","check",<TaskForm/>]] as [boolean,string,IconName,any][]).filter(a=>a[0]).map(([,label,icon,el])=>({label,icon,onClick:()=>open(el)}));
+const desktopCalendarApi={load:Cloud.calendarRows,create:Cloud.calendarCreateEvent,update:Cloud.calendarUpdateEvent,markRead:Cloud.calendarMarkNotificationRead,setReportingLine:Cloud.calendarSetReportingLine};
+function CalendarPage(){const identity=Cloud.cloudIdentity();return <CalendarWorkspace api={desktopCalendarApi} userId={identity?.id||""} role={identity?.role||"staff"}/>}
+
 export default function App(){
  const [ready,setReady]=useState(false);const [err,setErr]=useState("");const [user,setUser]=useState<any>(null);const [setup,setSetup]=useState(false);const [chg,setChg]=useState(false);const [S,setS]=useState<any>({});const [tick,setTick]=useState(0);const [page,setPage]=useState("dashboard");const [modal,setModal]=useState<any>(null);const [sq,setSq]=useState("");const [tab,setTab]=useState("");const [rail,setRail]=useState(()=>store.get("elx.rail")==="1");const body=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(body.current)body.current.scrollTop=0},[page,tab]);
@@ -812,7 +816,7 @@ export default function App(){
  if(user.must)return <ChangePw forced onDone={()=>setUser({...L.me()})}/>;
  const go=(p:string,t?:string)=>{setModal(null);setSq("");setPage(p);setTab(t||"")};
  const ctx={S,tick,bump,open:setModal,close:()=>setModal(null),go,tab,setTab,crumb:sq?"":groupOf(page)?.label};
- const Page:any=!canSee(page,A)?Denied:({orders:Orders,writers:Writers,earnings:Earnings,dashboard:A("dashboard.finance")?Dashboard:Welcome,clients:Clients,invoices:Invoices,payments:Payments,"credit-notes":CreditNotes,refunds:Refunds,services:Services,reports:Reports,settings:Settings,users:Users,accounting:Accounting,suppliers:SuppliersPage,hr:HR,attendance:TimeLeave,payroll:Payroll,analytics:Analytics,my:MyHR,expenses:Expenses,tasks:Tasks,sales:Sales,journey:Journey,owner:OwnerWorkspace,intelligence:V310Page}[page]);
+ const Page:any=!canSee(page,A)?Denied:({orders:Orders,writers:Writers,earnings:Earnings,dashboard:A("dashboard.finance")?Dashboard:Welcome,clients:Clients,invoices:Invoices,payments:Payments,"credit-notes":CreditNotes,refunds:Refunds,services:Services,reports:Reports,settings:Settings,users:Users,accounting:Accounting,suppliers:SuppliersPage,hr:HR,attendance:TimeLeave,payroll:Payroll,analytics:Analytics,my:MyHR,expenses:Expenses,tasks:Tasks,calendar:CalendarPage,sales:Sales,journey:Journey,owner:OwnerWorkspace,intelligence:V310Page}[page]);
  const initials=String(user.name||"?").split(/\s+/).map((w:string)=>w[0]).slice(0,2).join("").toUpperCase();
  return <Ctx.Provider value={ctx}><div className={"app"+(rail?" rail":"")}><Sidebar page={page} rail={rail} go={k=>go(k)}/>
  <div className="main"><div className="top"><button type="button" className="iconbtn" aria-label={rail?"Widen menu":"Narrow menu"} title={rail?"Widen menu":"Narrow menu"} onClick={()=>{store.set("elx.rail",rail?"0":"1");setRail(!rail)}}><Icon n="menu" size={19}/></button>

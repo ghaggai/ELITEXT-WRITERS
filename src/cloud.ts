@@ -37,11 +37,17 @@ async function api(path:string,init:RequestInit={},token?:string){
 }
 async function apiPaged(path:string,requestedPageSize:number,token:string,stableOrderColumn="id"):Promise<any[]>{
  const pageSize=Math.max(1,Math.min(100,Math.floor(requestedPageSize)||100));
- if(!/^[a-z_][a-z0-9_]*$/i.test(stableOrderColumn))throw new Error("The cloud pagination tie-break column is invalid.");
+ const stableColumns=stableOrderColumn.split(",").map(c=>c.trim());
+ if(!stableColumns.length||!stableColumns.every(c=>/^[a-z_][a-z0-9_]*$/i.test(c)))throw new Error("The cloud pagination tie-break column is invalid.");
  let base=path.replace(/&limit=\d+/g,"").replace(/\?limit=\d+/g,"").replace(/[?&]$/,"");
- const tieBreakerPattern=new RegExp("\\b"+stableOrderColumn+"\\.(asc|desc)","i");
- if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order="+stableOrderColumn+".asc";
- else if(!tieBreakerPattern.test(base.match(/[?&]order=([^&]+)/)?.[1]||""))base=base.replace(/([?&]order=[^&]+)/,"$1,"+stableOrderColumn+".asc");
+ if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order="+stableColumns.map(c=>c+".asc").join(",");
+ else{
+  const order=base.match(/[?&]order=([^&]+)/)?.[1]||"";
+  for(const column of stableColumns){
+   const pattern=new RegExp("(?:^|,)\\s*"+column+"\\.(asc|desc)","i");
+   if(!pattern.test(order))base=base.replace(/([?&]order=[^&]+)/,"$1,"+column+".asc");
+  }
+ }
  const all:any[]=[];
  for(let pageNo=0;pageNo<100;pageNo++){
   const separator=base.includes("?")?"&":"?",offset=pageNo*pageSize;
@@ -3256,4 +3262,40 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
    }
   }
  }
+}
+
+/* Shared calendar APIs for the desktop client. */
+export async function calendarRows(){
+ const token=await accessToken();if(!membership||!session)throw new Error("Connect your cloud account to open the shared calendar.");
+ const org="&organization_id=eq."+encodeURIComponent(membership.organization_id);
+ const [events,tasks,members,profiles,lines,notifications]=await Promise.all([
+  apiPaged("/rest/v1/elitext_calendar_events?select=id,calendar_owner_id,title,description,location,category,color,start_at,end_at,all_day,timezone,task_id,recurrence_rule,version,created_by,updated_by,updated_at,cancelled_at"+org+"&cancelled_at=is.null&order=start_at.asc",100,token),
+  apiPaged("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,done_at,version,updated_at"+org+"&deleted_at=is.null&status=not.in.(Done,Cancelled)&order=due_date.asc.nullslast",100,token),
+  apiPaged("/rest/v1/elitext_memberships?select=user_id,role,active"+org+"&active=eq.true",100,token,"user_id"),
+  apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name"+org,100,token,"user_id"),
+  apiPaged("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true",100,token,"manager_user_id,subordinate_user_id"),
+  apiPaged("/rest/v1/elitext_calendar_notifications?select=id,actor_user_id,event_id,task_id,notification_type,title,body,read_at,created_at"+org+"&order=created_at.desc",100,token)
+ ]);
+ return {events,tasks,members:members.map((m:any)=>({...m,display_name:profiles.find((p:any)=>p.user_id===m.user_id)?.display_name||""})),lines,notifications};
+}
+export async function calendarCreateEvent(input:Record<string,unknown>){
+ const token=await accessToken();if(!membership||!session)throw new Error("Cloud account is not connected.");
+ const rows=await api("/rest/v1/elitext_calendar_events",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:membership.organization_id,created_by:session.user.id,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Calendar event was not saved.");return rows[0];
+}
+export async function calendarUpdateEvent(id:string,version:number,patch:Record<string,unknown>){
+ const token=await accessToken();if(!membership||!session)throw new Error("Cloud account is not connected.");
+ const rows=await api("/rest/v1/elitext_calendar_events?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id)+"&version=eq."+version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...patch,updated_by:session.user.id,version:version+1,updated_at:new Date().toISOString()})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("This event changed on another device or you do not have permission. Refresh and try again.");return rows[0];
+}
+export async function calendarMarkNotificationRead(id:string){
+ const token=await accessToken();if(!membership)throw new Error("Cloud account is not connected.");
+ await api("/rest/v1/elitext_calendar_notifications?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(membership.organization_id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({read_at:new Date().toISOString()})},token);
+}
+export async function calendarSetReportingLine(managerId:string,subordinateId:string,active:boolean){
+ const token=await accessToken();if(!membership||!session)throw new Error("Cloud account is not connected.");
+ if(active){
+  await api("/rest/v1/elitext_calendar_reporting_lines?on_conflict=organization_id,manager_user_id,subordinate_user_id",{method:"POST",headers:{"Prefer":"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify({organization_id:membership.organization_id,manager_user_id:managerId,subordinate_user_id:subordinateId,active:true,created_by:session.user.id})},token);
+  await api("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(membership.organization_id)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:true,updated_at:new Date().toISOString()})},token);
+ }else await api("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(membership.organization_id)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:false,updated_at:new Date().toISOString()})},token);
 }

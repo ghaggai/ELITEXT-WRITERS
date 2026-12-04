@@ -300,7 +300,7 @@ export async function webTeamMembers(session:WebSession){
  const token=await webToken(session);
  const [members,profiles]=await Promise.all([
   allRows("/rest/v1/elitext_memberships?select=organization_id,user_id,role,active&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=created_at.asc,user_id.asc",token),
-  allRows("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(session.organizationId),token)
+  allRows("/rest/v1/elitext_member_profiles?select=user_id,display_name&organization_id=eq."+encodeURIComponent(session.organizationId)+"&order=user_id.asc",token)
  ]);
  return members.map((member:any)=>({...member,display_name:profiles.find((p:any)=>p.user_id===member.user_id)?.display_name||""}));
 }
@@ -669,3 +669,39 @@ export async function webConfigureOwnerProfile(session:WebSession,input:{employe
  return rows[0];
 }
 
+
+/* Shared calendar and planning APIs. RLS is the authority for team visibility and edits. */
+export async function webCalendarRows(session:WebSession){
+ const token=await webToken(session),org="&organization_id=eq."+encodeURIComponent(session.organizationId);
+ const [events,tasks,members,lines,notifications]=await Promise.all([
+  allRows("/rest/v1/elitext_calendar_events?select=id,calendar_owner_id,title,description,location,category,color,start_at,end_at,all_day,timezone,task_id,recurrence_rule,version,created_by,updated_by,updated_at,cancelled_at"+org+"&cancelled_at=is.null&order=start_at.asc,id.asc",token),
+  allRows("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,done_at,version,updated_at"+org+"&deleted_at=is.null&status=not.in.(Done,Cancelled)&order=due_date.asc.nullslast,id.asc",token),
+  webTeamMembers(session),
+  allRows("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true&order=manager_user_id.asc,subordinate_user_id.asc",token),
+  allRows("/rest/v1/elitext_calendar_notifications?select=id,actor_user_id,event_id,task_id,notification_type,title,body,read_at,created_at"+org+"&order=created_at.desc,id.asc",token)
+ ]);
+ return {events,tasks,members,lines,notifications};
+}
+export async function webCalendarCreateEvent(session:WebSession,input:Record<string,unknown>){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_calendar_events",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({...input,organization_id:session.organizationId,created_by:session.user.id,updated_by:session.user.id})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Calendar event was not saved.");
+ return rows[0];
+}
+export async function webCalendarUpdateEvent(session:WebSession,id:string,version:number,patch:Record<string,unknown>){
+ const token=await webToken(session);
+ const rows=await request("/rest/v1/elitext_calendar_events?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId)+"&version=eq."+version,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({...patch,updated_by:session.user.id,version:version+1,updated_at:new Date().toISOString()})},token);
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("This event changed on another device or you do not have permission. Refresh and try again.");
+ return rows[0];
+}
+export async function webCalendarMarkNotificationRead(session:WebSession,id:string){
+ const token=await webToken(session);
+ await request("/rest/v1/elitext_calendar_notifications?id=eq."+encodeURIComponent(id)+"&organization_id=eq."+encodeURIComponent(session.organizationId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({read_at:new Date().toISOString()})},token);
+}
+export async function webCalendarSetReportingLine(session:WebSession,managerId:string,subordinateId:string,active:boolean){
+ const token=await webToken(session);
+ if(active){
+  await request("/rest/v1/elitext_calendar_reporting_lines?on_conflict=organization_id,manager_user_id,subordinate_user_id",{method:"POST",headers:{"Prefer":"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify({organization_id:session.organizationId,manager_user_id:managerId,subordinate_user_id:subordinateId,active:true,created_by:session.user.id})},token);
+  await request("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(session.organizationId)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:true,updated_at:new Date().toISOString()})},token);
+ }else await request("/rest/v1/elitext_calendar_reporting_lines?organization_id=eq."+encodeURIComponent(session.organizationId)+"&manager_user_id=eq."+encodeURIComponent(managerId)+"&subordinate_user_id=eq."+encodeURIComponent(subordinateId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({active:false,updated_at:new Date().toISOString()})},token);
+}

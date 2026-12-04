@@ -12,6 +12,7 @@ const EXPENSES=["expenses.submit","expenses.view","expenses.approve","expenses.a
 export const NAV_GROUPS:NavGroup[]=[
  {key:"workspace",label:"Workspace",items:[
   {key:"dashboard",label:"Dashboard",icon:"home"},
+  {key:"calendar",label:"Calendar",icon:"calendar"},
   {key:"tasks",label:"Tasks",icon:"check"},
   {key:"my",label:"My HR",icon:"user",perm:"self.service"}]},
  {key:"work",label:"Sales & Delivery",items:[
