@@ -28,7 +28,7 @@ export default function CalendarWorkspace({api,userId,role}:Props){
  const accessible=data.members.filter(m=>managedIds.has(m.user_id));
  const canManage=(id:string)=>id===userId||managedIds.has(id);
  const load=async()=>{setLoading(true);setError("");try{setData(await api.load())}catch(e){setError((e as Error).message)}finally{setLoading(false)}};
- useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30000);return()=>window.clearInterval(timer)},[api]);
+ useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30000);return()=>window.clearInterval(timer)},[api.load]);
  const unread=data.notifications.filter(n=>!n.read_at).length;
  const events=data.events.filter(e=>(owner==="all"?true:e.calendar_owner_id===owner)&&(categoryFilter==="All"||e.category===categoryFilter)&&(e.title+" "+(e.description||"")).toLowerCase().includes(query.toLowerCase()));
  const tasks=data.tasks.filter(t=>(owner==="all"?true:t.assignee_id===owner)&&t.due_date);
@@ -44,7 +44,7 @@ export default function CalendarWorkspace({api,userId,role}:Props){
  const dayEntries=(d:Date)=>entries.filter(e=>e.date===key(d)).sort((a,b)=>a.time.getTime()-b.time.getTime());
  const entryName=(x:any)=>x.kind==="event"?x.item.title:x.item.title;
  const entryOwner=(x:any)=>x.kind==="event"?x.item.calendar_owner_id:x.item.assignee_id;
- const entryClick=(x:any)=>{if(x.kind==="event")openEdit(x.item);else setNotice("Task deadline · "+x.item.title+" · "+x.item.status+" · Priority "+x.item.priority)};
+ const entryClick=(x:any)=>{if(x.kind==="event")openEdit(x.item);else openNew(new Date(x.item.due_date+"T09:00:00"),x.item)};
  const unreadClick=async(n:any)=>{try{await api.markRead(n.id);await load()}catch(e){setError((e as Error).message)}};
  const setField=(k:string,v:any)=>setForm((f:any)=>({...f,[k]:v}));
  const heading=view==="month"?fmt(cursor,{month:"long",year:"numeric"}):view==="week"?fmt(startOfWeek(cursor),{day:"numeric",month:"short"})+" – "+fmt(new Date(startOfWeek(cursor).getTime()+6*86400000),{day:"numeric",month:"short",year:"numeric"}):fmt(cursor,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
