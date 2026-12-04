@@ -6,7 +6,7 @@ const tauri = JSON.parse(read("../src-tauri/tauri.conf.json"));
 const capabilities = JSON.parse(read("../src-tauri/capabilities/default.json"));
 const appSource = read("./lib.ts");
 const onboarding = read("../supabase/functions/submit-onboarding/index.ts");
-const dbHardening = read("../supabase/migrations/20261204100000_v1_release_security_hardening.sql");
+const dbHardening = read("../supabase/migrations/20261204081207_v1_release_security_hardening.sql");
 
 describe("V1.0.0 release security hardening", () => {
   it("enforces CSP in production and Tauri development", () => {
