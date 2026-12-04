@@ -63,6 +63,19 @@ $$;
 revoke all on function public.elitext_calendar_can_manage_member(uuid,uuid) from public, anon;
 grant execute on function public.elitext_calendar_can_manage_member(uuid,uuid) to authenticated;
 
+create or replace function public.elitext_calendar_can_link_task(p_organization_id uuid,p_task_id uuid)
+returns boolean language sql stable security definer
+set search_path=pg_catalog,public,auth
+as $
+ select p_task_id is null or exists(
+  select 1 from public.elitext_tasks t
+  where t.organization_id=p_organization_id and t.id=p_task_id
+   and (t.created_by=auth.uid() or (t.assignee_id is not null and public.elitext_calendar_can_manage_member(p_organization_id,t.assignee_id)))
+ );
+$;
+revoke all on function public.elitext_calendar_can_link_task(uuid,uuid) from public,anon;
+grant execute on function public.elitext_calendar_can_link_task(uuid,uuid) to authenticated;
+
 create table if not exists public.elitext_calendar_events (
  id uuid primary key default gen_random_uuid(),
  organization_id uuid not null references public.elitext_organizations(id) on delete cascade,
@@ -144,11 +157,11 @@ create policy calendar_events_select on public.elitext_calendar_events for selec
  using (public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id));
 drop policy if exists calendar_events_insert on public.elitext_calendar_events;
 create policy calendar_events_insert on public.elitext_calendar_events for insert to authenticated
- with check (created_by=auth.uid() and updated_by=auth.uid() and public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id));
+ with check (created_by=auth.uid() and updated_by=auth.uid() and public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id) and public.elitext_calendar_can_link_task(organization_id,task_id));
 drop policy if exists calendar_events_update on public.elitext_calendar_events;
 create policy calendar_events_update on public.elitext_calendar_events for update to authenticated
  using (public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id))
- with check (updated_by=auth.uid() and public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id));
+ with check (updated_by=auth.uid() and public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id) and public.elitext_calendar_can_link_task(organization_id,task_id));
 drop policy if exists calendar_events_delete on public.elitext_calendar_events;
 create policy calendar_events_delete on public.elitext_calendar_events for delete to authenticated
  using (public.elitext_calendar_can_manage_member(organization_id,calendar_owner_id));
@@ -229,7 +242,7 @@ returns trigger language plpgsql security definer
 set search_path=pg_catalog,public,auth
 as $calendar$
 begin
- if new.task_id is not null and new.cancelled_at is null then
+ if new.task_id is not null and new.cancelled_at is null and public.elitext_calendar_can_link_task(new.organization_id,new.task_id) then
   update public.elitext_tasks t
    set due_date=(new.start_at at time zone new.timezone)::date,updated_by=auth.uid()
    where t.organization_id=new.organization_id and t.id=new.task_id
