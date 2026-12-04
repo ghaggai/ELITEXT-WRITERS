@@ -128,10 +128,10 @@ function InvoiceForm({dup,order}:{dup?:any;order?:any}){
    return {...a,word_count:words,qty:pagesFromWordCount(words)};
   }
   if(k==="qty")return {...a,qty:v,word_count:null};
-  if(k==="unit")return {...a,unit:v,word_count:v==="page"?a.word_count:null};
+  if(k==="unit"){const hadWords=a.word_count!=null;return {...a,unit:v,word_count:v==="page"?a.word_count:null,qty:v!=="page"&&hadWords?1:a.qty};}
   return {...a,[k]:v};
  }));
- const pick=(n:number,sid:string)=>{const s=services.find(z=>z.id===+sid);if(!s)return;setIt(it.map((a,i)=>i===n?{...a,service_name:s.name,description:a.description||s.description||"",unit:s.unit,rate:cr[s.id]??s.rate}:a))};
+ const pick=(n:number,sid:string)=>{const s=services.find(z=>z.id===+sid);if(!s)return;setIt(it.map((a,i)=>{if(i!==n)return a;const hasWords=a.word_count!=null;return {...a,service_name:s.name,description:a.description||s.description||"",unit:s.unit,rate:cr[s.id]??s.rate,word_count:s.unit==="page"?a.word_count:null,qty:s.unit==="page"&&hasWords?pagesFromWordCount(Number(a.word_count)):s.unit!=="page"&&hasWords?1:a.qty}}))};
  useEffect(()=>{if(!order)return;let ok=true;(async()=>{const svc=order.service_id?(await q("SELECT * FROM services WHERE id=?",[order.service_id]))[0]:null;const custom=order.service_id?(await q("SELECT rate FROM client_custom_rates WHERE client_id=? AND service_id=?",[order.client_id,order.service_id]))[0]:null;const rate=custom?.rate??svc?.rate??0;if(ok)setIt([{service_name:order.service_name||svc?.name||"Writing",description:order.title+(order.instructions?"\n\n"+order.instructions:""),qty:Number(order.pages_approved??order.pages_submitted??order.pages),unit:svc?.unit||"page",rate,disc:0,word_count:null}])})().catch(note);return()=>{ok=false}},[order?.id]);
  const inv=()=>({number:`${S.prefix}-${new Date().getFullYear()}-(assigned on save)`,issue_date:h.issue,due_date:h.due,reference:h.reference,po:h.po,instructions:h.instructions,discount:+h.discount,tax_rate:+h.tax,subtotal:t.sub,total:t.total,paid:0});
  useEffect(()=>{if(step===3&&sel)L.invoicePdf(S,inv(),it.map(i=>({...i,discount_pct:i.disc,total:lineTotal(+i.qty,+i.rate,+i.disc)})),snap).then(d=>setPv(d.output("datauristring")))},[step]);
