@@ -29,7 +29,6 @@ begin
   select l.subordinate_user_id from public.elitext_calendar_reporting_lines l
    join descendants d on d.user_id=l.manager_user_id
    where l.organization_id=new.organization_id and l.active
-    and (tg_op='INSERT' or (l.manager_user_id,l.subordinate_user_id)<>(old.manager_user_id,old.subordinate_user_id))
  )
  select exists(select 1 from descendants where user_id=new.manager_user_id) into v_cycle;
  if v_cycle then raise exception 'This reporting line would create a management cycle.' using errcode='23514'; end if;
