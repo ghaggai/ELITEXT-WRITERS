@@ -64,6 +64,6 @@ describe("shared calendar clients and cross-platform parity",()=>{
   expect(calendar).toContain("All my team calendars");
   expect(calendar).toContain("Calendar alerts");
   expect(calendar).toContain("Team structure");
-  expect(calendar).toContain("Schedule task");
+  expect(calendar).toContain('openNew(new Date(x.item.due_date+"T09:00:00"),x.item)');
  });
 });
