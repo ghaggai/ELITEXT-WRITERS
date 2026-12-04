@@ -67,5 +67,12 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
   expect(Q("SELECT remitted_at,reference FROM wht_remittance_items WHERE earning_id=?",[legacyId])[0]).toMatchObject({remitted_at:"2026-05-20",reference:"LEGACY-WHT"});
   expect(Q("SELECT remitted_at,reference FROM wht_remittance_items WHERE earning_id=?",[id])[0]).toMatchObject({remitted_at:null,reference:null});
  });
+ it("contractor payment is single-use and creates exactly one remittance item",async()=>{
+  const id=earn(3,107,5000,"2026-05-30");
+  await OP.payEarning(id,"CONTRACTOR-ONCE","2026-06-01");
+  await expect(OP.payEarning(id,"CONTRACTOR-TWICE","2026-06-02")).rejects.toThrow(/Only approved earnings/);
+  expect(Q("SELECT status,pay_ref FROM writer_earnings WHERE id=?",[id])[0]).toMatchObject({status:"Paid",pay_ref:"CONTRACTOR-ONCE"});
+  expect(Q("SELECT COUNT(*) n FROM wht_remittance_items WHERE earning_id=?",[id])[0].n).toBe(1);
+ });
  it("rates are dated settings and cannot be changed after use without a new date",async()=>{const {p}=await OP.loadTax("2026-05-10");expect(p.prof).toBe(5);await expect(OP.saveTaxParams("2026-02-01",{...p,prof:8},"x")).rejects.toThrow(/already used/);await OP.saveTaxParams("2027-01-01",{...p,prof:8},"Law change");expect((await OP.loadTax("2027-02-01")).p.prof).toBe(8);expect((await OP.loadTax("2026-05-10")).p.prof).toBe(5)});
 });
