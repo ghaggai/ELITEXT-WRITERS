@@ -15,6 +15,32 @@ create table if not exists public.elitext_calendar_reporting_lines (
 );
 create index if not exists ix_calendar_reporting_subordinate on public.elitext_calendar_reporting_lines(organization_id,subordinate_user_id) where active;
 
+create or replace function public.elitext_calendar_prevent_reporting_cycle()
+returns trigger language plpgsql security definer
+set search_path=pg_catalog,public,auth
+as $cycle$
+declare v_cycle boolean;
+begin
+ if not new.active then return new; end if;
+ with recursive descendants(user_id) as (
+  select l.subordinate_user_id from public.elitext_calendar_reporting_lines l
+   where l.organization_id=new.organization_id and l.manager_user_id=new.subordinate_user_id and l.active
+    and (tg_op='INSERT' or (l.manager_user_id,l.subordinate_user_id)<>(old.manager_user_id,old.subordinate_user_id))
+  union
+  select l.subordinate_user_id from public.elitext_calendar_reporting_lines l
+   join descendants d on d.user_id=l.manager_user_id
+   where l.organization_id=new.organization_id and l.active
+    and (tg_op='INSERT' or (l.manager_user_id,l.subordinate_user_id)<>(old.manager_user_id,old.subordinate_user_id))
+ )
+ select exists(select 1 from descendants where user_id=new.manager_user_id) into v_cycle;
+ if v_cycle then raise exception 'This reporting line would create a management cycle.' using errcode='23514'; end if;
+ return new;
+end $cycle$;
+revoke all on function public.elitext_calendar_prevent_reporting_cycle() from public,anon,authenticated;
+drop trigger if exists trg_calendar_prevent_reporting_cycle on public.elitext_calendar_reporting_lines;
+create trigger trg_calendar_prevent_reporting_cycle before insert or update of manager_user_id,subordinate_user_id,active
+ on public.elitext_calendar_reporting_lines for each row execute function public.elitext_calendar_prevent_reporting_cycle();
+
 create or replace function public.elitext_calendar_can_manage_member(p_organization_id uuid,p_target_user_id uuid)
 returns boolean
 language sql stable security definer
