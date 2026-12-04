@@ -21,7 +21,7 @@ Elitext is an offline-first business management application for writing and edit
 - Supabase migrations are in `supabase/migrations/`; apply them to the intended Supabase project before enabling cloud features.
 - Supabase Edge Functions are in `supabase/functions/`. Configure server-side secrets in the Supabase project; never commit service-role keys or local `.env.local` files.
 - Copy `.env.example` to `.env.local` for local development and supply the Supabase project URL and publishable key. The publishable key is intended for client use; service-role keys must remain server-side.
-- The CI workflow validates tests, TypeScript and the production build. The Intel macOS DMG workflow remains manual and is not part of routine validation.
+- The CI workflow validates tests, TypeScript and the production build. The Intel macOS DMG workflow also runs for pushes and pull requests to `main`.
 
 ## Current boundaries
 
