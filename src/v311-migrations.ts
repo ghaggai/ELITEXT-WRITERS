@@ -330,5 +330,17 @@ export const V311_MIGRATIONS:{version:number;name:string;sql:string[]}[]=[{
   "CREATE INDEX IF NOT EXISTS ix_wht_remittance_due ON wht_remittance_items(due_date,remitted_at)"
  ]
 }
+,
+{
+ version:3030,
+ name:"Invoice final word counts and accurate fractional page quantities",
+ sql:[
+  "ALTER TABLE invoice_items ADD COLUMN word_count INTEGER CHECK(word_count IS NULL OR word_count>=1)",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_invoice_items",
+  "DROP TRIGGER IF EXISTS trg_shared_sync_invoice_items_update",
+  sharedSyncTrigger('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total','word_count'],'id','invoice_id'),
+  sharedSyncUpdateTrigger('invoice_items','invoice_line',['id','invoice_id','service_name','description','qty','unit','rate','discount_pct','total','word_count'],'id','invoice_id')
+ ]
+}
 
 ];
