@@ -117,6 +117,11 @@ describe("V14 shared desktop instruction synchronisation",()=>{
   expect(cloud).toContain("elitext_order_instructions");
   expect(cloud).toContain("updated_by:session.user.id");
  });
+ it("uses the composite order key for paginated instruction downloads instead of assuming an id column",()=>{
+  expect(cloud).toContain('async function apiPaged(path:string,requestedPageSize:number,token:string,stableOrderColumn="id")');
+  expect(cloud).toContain('limit,token,"order_id"');
+  expect(cloud).toContain('order="+stableOrderColumn+".asc');
+ });
  it("uses optimistic instruction versions and preserves concurrent edits as conflicts",()=>{
   expect(cloud).toContain('&version=eq."+base');
   expect(cloud).toContain("Local and cloud instruction copies changed independently");
