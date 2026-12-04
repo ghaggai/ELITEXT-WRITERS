@@ -194,7 +194,7 @@ create trigger trg_calendar_task_notify after insert or update of title,assignee
 create or replace function public.elitext_calendar_event_sync_task_due_date()
 returns trigger language plpgsql security definer
 set search_path=pg_catalog,public,auth
-as $
+as $calendar$
 begin
  if new.task_id is not null and new.cancelled_at is null then
   update public.elitext_tasks t
@@ -212,7 +212,7 @@ create trigger trg_calendar_event_sync_task_due_date after insert or update of s
 create or replace function public.elitext_calendar_task_sync_event_dates()
 returns trigger language plpgsql security definer
 set search_path=pg_catalog,public,auth
-as $
+as $calendar$
 begin
  if pg_trigger_depth()>1 then return new; end if;
  if old.due_date is not null and new.due_date is not null and old.due_date is distinct from new.due_date then
@@ -222,7 +222,7 @@ begin
    where e.organization_id=new.organization_id and e.task_id=new.id and e.cancelled_at is null;
  end if;
  return new;
-end $;
+end $calendar$;
 revoke all on function public.elitext_calendar_task_sync_event_dates() from public,anon,authenticated;
 drop trigger if exists trg_calendar_task_sync_event_dates on public.elitext_tasks;
 create trigger trg_calendar_task_sync_event_dates after update of due_date on public.elitext_tasks
