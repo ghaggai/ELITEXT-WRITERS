@@ -54,6 +54,12 @@ describe("shared calendar clients and cross-platform parity",()=>{
   for(const fn of ["calendarRows","calendarCreateEvent","calendarUpdateEvent","calendarMarkNotificationRead","calendarSetReportingLine"])expect(desktopCloud).toContain("export async function "+fn);
   for(const fn of ["webCalendarRows","webCalendarCreateEvent","webCalendarUpdateEvent","webCalendarMarkNotificationRead","webCalendarSetReportingLine"])expect(webCloud).toContain("export async function "+fn);
  });
+ it("paginates composite-key membership and reporting tables without assuming an id column",()=>{
+  expect(desktopCloud).toContain('stableOrderColumn.split(",")');
+  expect(desktopCloud).toContain('"user_id")');
+  expect(desktopCloud).toContain('"manager_user_id,subordinate_user_id")');
+  expect(webCloud).toContain('order=manager_user_id.asc,subordinate_user_id.asc');
+ });
  it("adds the calendar to both navigation systems and mounts the same workspace component",()=>{
   expect(desktopNav).toContain('key:"calendar"');
   expect(webNav).toContain('id:"calendar"');
