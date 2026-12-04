@@ -2,7 +2,7 @@ import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  new URL("../supabase/migrations/20261201000200_core_cloud_data.sql", import.meta.url),
+  new URL("../supabase/migrations/20261202083920_core_cloud_data.sql", import.meta.url),
   "utf8"
 );
 
