@@ -739,7 +739,7 @@ async function syncSalesEntity(entityType:SalesEntity,limit:number,token:string,
  * Bidirectional sync for mapped client and service master records. Creates use durable UUIDs;
  * updates use optimistic versions. Pulls only apply when the local copy is unchanged.
  */
-export async function syncOperationalRecords(limit=50):Promise<OperationalSyncResult>{
+async function syncOperationalRecordsUnlocked(limit=50):Promise<OperationalSyncResult>{
  const result:OperationalSyncResult={clientsUploaded:0,servicesUploaded:0,clientsUpdated:0,servicesUpdated:0,clientsDownloaded:0,servicesDownloaded:0,leadsUploaded:0,ordersUploaded:0,leadsUpdated:0,ordersUpdated:0,leadsDownloaded:0,ordersDownloaded:0,skipped:0,errors:[]};
  if(!cloudConnected()||!session||!membership)return result;
  if(!Number.isSafeInteger(limit)||limit<1||limit>250)throw new Error("Operational sync batch size must be between 1 and 250.");
@@ -782,6 +782,17 @@ export async function syncOperationalRecords(limit=50):Promise<OperationalSyncRe
  await syncSalesEntity("lead",limit,token,result);
  await syncSalesEntity("order",limit,token,result);
  return result;
+}
+
+
+
+let operationalSyncInFlight:Promise<OperationalSyncResult>|null=null;
+/** Prevent automatic, reconnect and manual sync triggers from racing the same cloud records. */
+export async function syncOperationalRecords(limit=50):Promise<OperationalSyncResult>{
+ if(operationalSyncInFlight)return operationalSyncInFlight;
+ const run=syncOperationalRecordsUnlocked(limit);
+ operationalSyncInFlight=run;
+ try{return await run}finally{if(operationalSyncInFlight===run)operationalSyncInFlight=null}
 }
 
 
