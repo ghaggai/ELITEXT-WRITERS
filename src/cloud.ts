@@ -2851,12 +2851,16 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
   for(const wf of workflows){
    try{
     const mapped=await q("SELECT local_id FROM sync_record_map WHERE organization_id=? AND device_id=? AND entity_type='order' AND cloud_id=? AND sync_state='synced'",[org,device,wf.order_id]);if(!mapped.length)continue;
-    const orderId=Number(mapped[0].local_id),writerUser=await localUserForCloud(wf.assigned_to);
+    const orderId=Number(mapped[0].local_id),workflowMap=await sharedDomainMap("production_workflow",String(orderId));
+    if(workflowMap?.sync_state==="conflict"){result.conflicts++;continue;}
+    const writerUser=await localUserForCloud(wf.assigned_to);
     const writer=writerUser?await q("SELECT id FROM writers WHERE user_id=?",[writerUser.id]):[];
-    const stageStatus:Record<string,string>={"Not Started":"New",Drafting:"Assigned",Editing:"In Progress","Quality Review":"Submitted",Revision:"Revision","Ready for Delivery":"Approved",Delivered:"Completed",Paused:"Paused"};
+    const stageStatus:Record<string,string>={"Not Started":"New",Drafting:"Assigned",Editing:"In Progress","Quality Review":"Submitted",Revision:"Revision requested","Ready for Delivery":"Approved",Delivered:"Completed",Paused:"Paused"};
     const remoteOrder=cloudOrders.find((r:any)=>r.id===wf.order_id);
-    const status=remoteOrder?.status||stageStatus[wf.production_stage]||"New";
+    const status=remoteOrder?.status==="Cancelled"?"Cancelled":stageStatus[wf.production_stage]||remoteOrder?.status||"New";
     await sharedApplyLocal(()=>xs("UPDATE orders SET writer_id=?,status=?,pages_submitted=?,pages_approved=? WHERE id=?",[writer[0]?.id??null,status,remoteOrder?.pages_submitted??null,remoteOrder?.pages_approved??null,orderId]));
+    const finalValue={assigned_to:wf.assigned_to||null,production_stage:String(wf.production_stage),paused_from_stage:wf.paused_from_stage||null};
+    await saveSharedDomainMap("production_workflow",String(orderId),String(wf.order_id),Number(wf.version),await fingerprint(finalValue));
    }catch(error){fail("production_order",String(wf.order_id),error)}
   }
  }
