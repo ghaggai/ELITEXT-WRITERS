@@ -1,5 +1,5 @@
 import type { WebSession } from "./cloud";
-export type WebSection="dashboard"|"tasks"|"my"|"leads"|"journey"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"production"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"owner"|"people"|"writers"|"attendance"|"writer-earnings"|"payroll"|"billing-reports"|"analytics"|"users"|"settings";
+export type WebSection="dashboard"|"calendar"|"tasks"|"my"|"leads"|"journey"|"clients"|"orders"|"services"|"campaigns"|"consent"|"onboarding"|"production"|"invoices"|"payments"|"credit-notes"|"refunds"|"expenses"|"suppliers"|"accounting"|"owner"|"people"|"writers"|"attendance"|"writer-earnings"|"payroll"|"billing-reports"|"analytics"|"users"|"settings";
 export type WebNavItem={id:WebSection;label:string;icon:string;table?:"elitext_clients"|"elitext_services"|"elitext_leads"|"elitext_orders";visible:(session:WebSession,permissions:string[])=>boolean};
 type WebNavGroup={id:string;label:string;items:WebNavItem[]};
 const admin=(s:WebSession)=>s.role==="owner"||s.role==="admin";
@@ -7,6 +7,7 @@ const has=(p:string[],...keys:string[])=>keys.some(x=>p.includes(x));
 export const WEB_NAV_GROUPS:WebNavGroup[]=[
 {id:"workspace",label:"Workspace",items:[
 {id:"dashboard",label:"Dashboard",icon:"home",visible:()=>true},
+{id:"calendar",label:"Calendar",icon:"calendar",visible:()=>true},
 {id:"tasks",label:"Tasks",icon:"check",visible:()=>true},
 {id:"my",label:"My HR",icon:"user",visible:(s,p)=>admin(s)||p.includes("self.service")}]},
 {id:"work",label:"Sales & Delivery",items:[
