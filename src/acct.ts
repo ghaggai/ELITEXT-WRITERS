@@ -143,8 +143,8 @@ export async function provisionCorporationTax(year:number){
  const key=String(year),existing=(await q("SELECT id,number FROM journal_entries WHERE source='corp_tax_provision' AND source_id=? AND status IN('posted','pending')",[key]))[0];
  if(existing)throw new Error(`A corporation-tax provision already exists for ${year} (${existing.number}). Reverse it before posting a replacement.`);
  if(!tax)return {profit,tax:0,posted:false};
- const ct=await closedThrough(),periodEnd=`${year}-12-31`,date=ct&&periodEnd<=ct?addDays(ct,1):periodEnd;
- const r=await post({date,memo:`Estimated corporation tax provision for ${year} (30% of pre-tax accounting profit; subject to tax adjustments)`,ccy:"KES",source:"corp_tax_provision",source_id:key,lines:[{a:"6700",dr:tax/100,ccy:"KES"},{a:"2290",cr:tax/100,ccy:"KES"}]});
+ const ct=await closedThrough(),periodEnd=`${year}-12-31`;if(ct&&periodEnd<=ct)throw new Error(`Books are closed through ${ct}. Reopen the year or post an approved prior-period adjustment before recording the corporation-tax provision.`);
+ const r=await post({date:periodEnd,memo:`Estimated corporation tax provision for ${year} (30% of pre-tax accounting profit; subject to tax adjustments)`,ccy:"KES",source:"corp_tax_provision",source_id:key,lines:[{a:"6700",dr:tax/100,ccy:"KES"},{a:"2290",cr:tax/100,ccy:"KES"}]});
  await audit("corporation tax provision","accounting",r.no,`${year}: profit KES ${profit/100}, provision KES ${tax/100}`);
  return {profit,tax,posted:true,no:r.no};
 }
