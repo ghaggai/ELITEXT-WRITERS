@@ -21,7 +21,27 @@ import type {Img,Imgs} from "./pdf";
 let d:Database;
 const fx=(s:string)=>{let i=0;return s.replace(/\?/g,()=>"$"+(++i))};
 export const q=(s:string,a:any[]=[]):Promise<any[]>=>d.select(fx(s),a);
-export const xs=(s:string,a:any[]=[])=>d.execute(fx(s),a);
+
+// SQLite permits only one active writer. Tauri's SQL plugin uses pooled
+// connections, so overlapping domain writes can otherwise surface SQLITE_BUSY
+// ("database is locked") to users. Serialize writes and retry transient locks.
+let writeQueue:Promise<unknown>=Promise.resolve();
+const isSqliteBusy=(error:unknown)=>/SQLITE_BUSY|database is locked|database table is locked|code:\s*5/i.test(String((error as any)?.message||error));
+const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+async function executeWithBusyRetry(sql:string,args:any[]){
+  for(let attempt=0;;attempt++){
+    try{return await d.execute(fx(sql),args)}
+    catch(error){
+      if(!isSqliteBusy(error)||attempt>=5)throw error;
+      await wait(Math.min(800,50*2**attempt));
+    }
+  }
+}
+export const xs=(s:string,a:any[]=[])=>{
+  const job=writeQueue.then(()=>executeWithBusyRetry(s,a));
+  writeQueue=job.then(()=>undefined,()=>undefined);
+  return job;
+};
 let actor:any=null;let chain:Promise<any>=Promise.resolve();
 export const setActor=(a:any)=>{actor=a};export const me=()=>actor;
 export const allowed=(p:string)=>!!actor&&(actor.admin||actor.perms.has(p));
