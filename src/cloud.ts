@@ -2844,7 +2844,9 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
       }
      }
      const finalValue={assigned_to:wf.assigned_to||null,production_stage:String(wf.production_stage),paused_from_stage:wf.paused_from_stage||null};
-     await saveSharedDomainMap("production_workflow",String(localOrderId),String(orderMap.cloud_id),version,await fingerprint(finalValue));
+     const finalHash=await fingerprint(finalValue),matchesLocal=(finalValue.assigned_to||null)===localAssignedTo&&String(finalValue.production_stage)===desiredStage;
+     if(pushLocal&&!matchesLocal)throw new Error("The cloud workflow did not accept the local assignment or stage change. The local version remains pending for retry.");
+     if(pushLocal||localHash===remoteHash)await saveSharedDomainMap("production_workflow",String(localOrderId),String(orderMap.cloud_id),version,finalHash);
     }catch(error){fail("production_order",String(order.id),error)}
    }
   }
