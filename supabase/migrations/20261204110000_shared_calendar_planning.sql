@@ -25,7 +25,6 @@ begin
  with recursive descendants(user_id) as (
   select l.subordinate_user_id from public.elitext_calendar_reporting_lines l
    where l.organization_id=new.organization_id and l.manager_user_id=new.subordinate_user_id and l.active
-    and (tg_op='INSERT' or (l.manager_user_id,l.subordinate_user_id)<>(old.manager_user_id,old.subordinate_user_id))
   union
   select l.subordinate_user_id from public.elitext_calendar_reporting_lines l
    join descendants d on d.user_id=l.manager_user_id
@@ -200,13 +199,20 @@ create or replace function public.elitext_calendar_task_notify()
 returns trigger language plpgsql security definer
 set search_path=pg_catalog,public,auth
 as $$
+declare v_type text; v_title text;
 begin
- if new.assignee_id is not null and new.assignee_id<>auth.uid()
-  and (tg_op='INSERT' or old.due_date is distinct from new.due_date or old.assignee_id is distinct from new.assignee_id or old.title is distinct from new.title) then
+ if tg_op='INSERT' then
+  v_type='task_assigned'; v_title='Task assigned to you';
+ elsif new.assignee_id is distinct from old.assignee_id then
+  v_type='task_assigned'; v_title='Task assigned to you';
+ elsif new.due_date is distinct from old.due_date or new.title is distinct from old.title then
+  v_type='task_rescheduled'; v_title='Task schedule updated';
+ else
+  return new;
+ end if;
+ if new.assignee_id is not null and new.assignee_id<>auth.uid() then
   insert into public.elitext_calendar_notifications(organization_id,recipient_user_id,actor_user_id,task_id,notification_type,title,body)
-  values(new.organization_id,new.assignee_id,auth.uid(),new.id,
-   case when tg_op='INSERT' or old.assignee_id is distinct from new.assignee_id then 'task_assigned' else 'task_rescheduled' end,
-   case when tg_op='INSERT' or old.assignee_id is distinct from new.assignee_id then 'Task assigned to you' else 'Task schedule updated' end,
+  values(new.organization_id,new.assignee_id,auth.uid(),new.id,v_type,v_title,
    'Task: '||new.title||case when new.due_date is not null then ' · Due '||new.due_date::text else '' end);
  end if;
  return new;
