@@ -229,9 +229,9 @@ as $calendar$
 begin
  if new.task_id is not null and new.cancelled_at is null then
   update public.elitext_tasks t
-   set due_date=new.start_at::date,updated_by=auth.uid()
+   set due_date=(new.start_at at time zone new.timezone)::date,updated_by=auth.uid()
    where t.organization_id=new.organization_id and t.id=new.task_id
-    and t.due_date is distinct from new.start_at::date;
+    and t.due_date is distinct from (new.start_at at time zone new.timezone)::date;
  end if;
  return new;
 end $calendar$;
