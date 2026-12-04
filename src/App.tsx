@@ -790,8 +790,13 @@ export default function App(){
  useEffect(()=>{if(!modal)return;const k=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!document.querySelector(".ov.ask"))setModal(null)};window.addEventListener("keydown",k);return()=>window.removeEventListener("keydown",k)},[modal]);
  useEffect(()=>{const h=(e:PromiseRejectionEvent)=>{e.preventDefault();const m=String((e.reason as any)?.message||e.reason||"Something went wrong");if(!/Not signed in/.test(m))note(m)};window.addEventListener("unhandledrejection",h);return()=>window.removeEventListener("unhandledrejection",h)},[]);
  const [nc,setNc]=useState(0);useEffect(()=>{if(user)NT.notifications().then(l=>setNc(l.length)).catch(()=>0)},[user,tick]);
- const syncT=useRef<any>(null);const cloudWarned=useRef(false);
- const syncCloudRecords=()=>Promise.all([Cloud.syncOperationalRecords(250),Cloud.syncSharedDesktopRecords(100)]).then(([r,shared])=>{setTick(t=>t+1);const errors=[...r.errors,...shared.errors];const failures=errors.length;if((failures||shared.conflicts)&&!cloudWarned.current){cloudWarned.current=true;const details=errors.slice(0,4).map((e:any)=>e.entity+" #"+e.localId+": "+String(e.message||"Unknown sync error").slice(0,220)).join(" | ");L.note(failures+" sync operation(s) failed and "+shared.conflicts+" shared-record conflict(s) need review."+(details?" Details: "+details:"")+" Open Settings → Cloud sync to inspect and retry individual records. Existing cloud data was not silently overwritten.");}}).catch(()=>{});
+ const syncT=useRef<any>(null);const cloudWarned=useRef(false);const syncInFlight=useRef<Promise<void>|null>(null);
+ const syncCloudRecords=()=>{
+  if(syncInFlight.current)return syncInFlight.current;
+  const run=Promise.all([Cloud.syncOperationalRecords(250),Cloud.syncSharedDesktopRecords(100)]).then(([r,shared])=>{setTick(t=>t+1);const errors=[...r.errors,...shared.errors];const failures=errors.length;if((failures||shared.conflicts)&&!cloudWarned.current){cloudWarned.current=true;const details=errors.slice(0,8).map((e:any)=>e.entity+" #"+e.localId+": "+String(e.message||"Unknown sync error").slice(0,180)).join(" | ");L.note(failures+" sync operation(s) failed and "+shared.conflicts+" shared-record conflict(s) need review."+(details?" Details: "+details:"")+" Open Settings → Cloud sync to inspect and retry individual records. Existing cloud data was not silently overwritten.");}}).catch(()=>{}).finally(()=>{if(syncInFlight.current===run)syncInFlight.current=null});
+  syncInFlight.current=run;
+  return run;
+ };
  const bump=()=>{setTick(t=>t+1);clearTimeout(syncT.current);syncT.current=setTimeout(()=>{AC.syncPosting().then(r=>{if(r.posted)setTick(t=>t+1)}).catch(()=>{});Cloud.syncPendingCloudEvents().catch(()=>{});syncCloudRecords()},700)};
  const loadS=async()=>{const s=await L.settings();setS(s);document.documentElement.dataset.theme=s.theme||"light";return s};
  useEffect(()=>{(async()=>{try{await L.init();const s=await loadS();setSetup(await L.needsSetup());setReady(true)}catch(e){setErr(String(e))}})()},[]);
@@ -805,7 +810,7 @@ export default function App(){
   sync();
   EX.generateRecurring().catch(()=>0).then(()=>AC.syncPosting()).then(()=>reconcileJourneys()).then(()=>setTick(t=>t+1)).catch(()=>{});
   // Keep this desktop installation converged with browser edits while signed in.
-  const timer=window.setInterval(sync,30000);
+  const timer=window.setInterval(sync,10000);
   const onOnline=()=>sync();
   window.addEventListener("online",onOnline);
   return()=>{window.clearInterval(timer);window.removeEventListener("online",onOnline)};
