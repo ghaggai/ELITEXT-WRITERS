@@ -57,6 +57,7 @@ as $$
  select exists(
   select 1 from public.elitext_memberships m
   where m.organization_id=p_organization_id and m.user_id=auth.uid() and m.active
+   and exists(select 1 from public.elitext_memberships target where target.organization_id=p_organization_id and target.user_id=p_target_user_id and target.active)
    and (m.role in ('owner','admin') or p_target_user_id=auth.uid() or exists(select 1 from reports where user_id=p_target_user_id))
  );
 $$;
