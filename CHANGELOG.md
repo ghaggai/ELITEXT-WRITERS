@@ -4,6 +4,8 @@ Versions follow `major.minor.patch`: fixes raise the patch number, new features 
 
 ## Unreleased
 
+- Restricted desktop filesystem access to the application backup directory and user-selected files; removed unrestricted path-opening access.
+- Enabled a restrictive Tauri Content Security Policy for bundled content and the configured Supabase endpoint.
 - The macOS build reads the Supabase URL and publishable key from GitHub repository secrets.
 - Fixed adding team member logins: the server function now has permission to read and save memberships.
 - Deployed the member provisioning security fix to Supabase.
