@@ -48,7 +48,7 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
   expect(legacy?.w).toBe(K(1000));expect(legacy?.remitted_at).toBe("2026-05-20");expect(legacy?.ref).toBe("LEGACY-WHT");
   const cashBefore=await bal("1020"),costBefore=await bal("5000");
   const posting=await AC.syncPosting();expect(posting.errors).toEqual([]);
-  expect(await bal("5000")-costBefore).toBe(K(35000)); // gross contractor/freelancer cost
+  expect(await bal("5000")-costBefore).toBe(K(85000)); // gross accrued earnings: KES 35,000 contractor/freelancer plus KES 50,000 approved employee earnings
   expect(cashBefore-await bal("1020")).toBe(K(33500)); // net contractor payments plus legacy remittance
   expect(await bal("2270")).toBe(K(1500)); // unpaid withholding remains a liability
   await OP.remitWht("2026-06-02","KRA-WHT-1","2026-06-03");
