@@ -48,7 +48,6 @@ create table if not exists public.elitext_calendar_events (
  location text,
  category text not null default 'Work' check(category in ('Work','Meeting','Focus time','Personal','Deadline','Leave','Other')),
  color text not null default 'blue' check(color in ('blue','violet','green','amber','rose','slate')),
- visibility text not null default 'team' check(visibility in ('team','private')),
  start_at timestamptz not null,
  end_at timestamptz not null,
  all_day boolean not null default false,
@@ -63,7 +62,7 @@ create table if not exists public.elitext_calendar_events (
  updated_at timestamptz not null default now(),
  unique (organization_id,id),
  foreign key (organization_id,calendar_owner_id) references public.elitext_memberships(organization_id,user_id) on delete cascade,
- foreign key (organization_id,task_id) references public.elitext_tasks(organization_id,id) ;
+ foreign key (organization_id,task_id) references public.elitext_tasks(organization_id,id),
  check(end_at>start_at)
 );
 create index if not exists ix_calendar_events_owner_start on public.elitext_calendar_events(organization_id,calendar_owner_id,start_at) where cancelled_at is null;
@@ -132,14 +131,14 @@ create policy calendar_events_delete on public.elitext_calendar_events for delet
 
 drop policy if exists calendar_notifications_select on public.elitext_calendar_notifications;
 create policy calendar_notifications_select on public.elitext_calendar_notifications for select to authenticated
- using (recipient_user_id=auth.uid() and exists(select 1 from public.elitext_memberships m where m.organization_id=organization_id and m.user_id=auth.uid() and m.active));
+ using (recipient_user_id=auth.uid() and exists(select 1 from public.elitext_memberships m where m.organization_id=elitext_calendar_notifications.organization_id and m.user_id=auth.uid() and m.active));
 drop policy if exists calendar_notifications_update on public.elitext_calendar_notifications;
 create policy calendar_notifications_update on public.elitext_calendar_notifications for update to authenticated
  using (recipient_user_id=auth.uid()) with check (recipient_user_id=auth.uid());
 revoke all on public.elitext_calendar_reporting_lines,public.elitext_calendar_events,public.elitext_calendar_notifications from anon,authenticated;
-grant select,insert,update,delete on public.elitext_calendar_reporting_lines to authenticated;
-grant select,insert,update,delete on public.elitext_calendar_events to authenticated;
-grant select,update on public.elitext_calendar_notifications to authenticated;
+grant select,insert,update(active,updated_at),delete on public.elitext_calendar_reporting_lines to authenticated;
+grant select,insert,update on public.elitext_calendar_events to authenticated;
+grant select,update(read_at) on public.elitext_calendar_notifications to authenticated;
 
 create or replace function public.elitext_calendar_event_audit_notify()
 returns trigger language plpgsql security definer
