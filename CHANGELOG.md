@@ -1,0 +1,13 @@
+# Changelog
+
+Versions follow `major.minor.patch`: fixes raise the patch number, new features the minor number, and breaking changes the major number.
+
+## 1.0.0 (4 December 2026)
+
+First completed release, consolidating all earlier development versions.
+
+- Fixed opening and cloud sign-in of the macOS (Intel) build.
+- Fixed the upgrade check that blocked existing databases.
+- Fixed fresh replay of the cloud database migrations.
+- Fixed account takeover in member provisioning (the server function still has to be deployed).
+- Fixed identical bank statement lines being dropped.
