@@ -55,7 +55,7 @@ describe.skipIf(!DatabaseSync)("withholding tax on freelance payments",()=>{
  it("keeps WHT payment and deadline atomic and reconciles existing rows with legacy monthly remittances",async()=>{
   const legacyId=earn(3,106,5000,"2026-05-17");await OP.payEarning(legacyId,"LEGACY-PAY","2026-05-19");
   const id=earn(3,105,5000,"2026-05-28");
-  R("CREATE TRIGGER reject_wht_item_test BEFORE INSERT ON wht_remittance_items BEGIN SELECT RAISE(ABORT, 'test deadline insert failure'); END");
+  h.db.exec("CREATE TRIGGER reject_wht_item_test BEFORE INSERT ON wht_remittance_items BEGIN SELECT RAISE(ABORT, 'test deadline insert failure'); END");
   await expect(OP.payEarning(id,"ATOMIC-FAIL","2026-05-29")).rejects.toThrow(/test deadline insert failure/);
   expect(Q("SELECT status FROM writer_earnings WHERE id=?",[id])[0].status).toBe("Approved");
   expect(Q("SELECT COUNT(*) n FROM wht_remittance_items WHERE earning_id=?",[id])[0].n).toBe(0);
