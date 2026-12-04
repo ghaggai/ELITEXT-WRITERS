@@ -1394,7 +1394,7 @@ async function syncInvoicesPaymentsAndAdjustments(token:string,limit:number,resu
     for(const line of remoteLines){
      const qty=Number(line.quantity),rate=Number(line.unit_price_cents)/100,gross=qty*Number(line.unit_price_cents),discount=Number(line.discount_cents);
      await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total,word_count) VALUES(?,?,?,?,?,?,?,?,?)",
-      [localInvoiceId,line.description,null,qty,"unit",rate,gross>0?discount/gross*100:0,Number(line.line_total_cents||Math.round(gross-discount+Math.round((gross-discount)*Number(line.tax_rate)/100)))/100,line.word_count==null?null:Number(line.word_count)]);
+      [localInvoiceId,line.description,null,qty,line.word_count==null?"unit":"page",rate,gross>0?discount/gross*100:0,Number(line.line_total_cents||Math.round(gross-discount+Math.round((gross-discount)*Number(line.tax_rate)/100)))/100,line.word_count==null?null:Number(line.word_count)]);
      const inserted=await q("SELECT last_insert_rowid() AS id");localIds.push(Number(inserted[0]?.id));
     }
     await saveInvoiceLineMaps(localInvoiceId,localIds,remoteLines,payloadLines);
@@ -1522,7 +1522,7 @@ const remoteInvoices=await apiPaged("/rest/v1/elitext_finance_invoices?select=id
     const inserted=await q("SELECT last_insert_rowid() AS id"),localId=Number(inserted[0]?.id);if(!localId)throw new Error("Downloaded invoice could not be mapped locally.");
     for(const line of lines){
      const rate=Number(line.unit_price_cents)/100,qty=Number(line.quantity),gross=qty*Number(line.unit_price_cents),discount=Number(line.discount_cents),discountPct=gross>0?discount/gross*100:0;
-     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total,word_count) VALUES(?,?,?,?,?,?,?,?,?)",[localId,line.description,null,qty,"unit",rate,discountPct,Number(line.line_total_cents)/100,line.word_count==null?null:Number(line.word_count)]);
+     await xs("INSERT INTO invoice_items(invoice_id,service_name,description,qty,unit,rate,discount_pct,total,word_count) VALUES(?,?,?,?,?,?,?,?,?)",[localId,line.description,null,qty,line.word_count==null?"unit":"page",rate,discountPct,Number(line.line_total_cents)/100,line.word_count==null?null:Number(line.word_count)]);
      const localLine=await q("SELECT last_insert_rowid() AS id");
      await saveSharedDomainMap("invoice_line",String(localLine[0].id),String(line.id),1,await sharedDomainFingerprint({description:line.description,quantity:qty,unit_price_cents:Number(line.unit_price_cents),discount_cents:discount,tax_rate:Number(line.tax_rate),word_count:line.word_count==null?null:Number(line.word_count)}));
     }
