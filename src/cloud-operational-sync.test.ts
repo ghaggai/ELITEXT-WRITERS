@@ -137,7 +137,7 @@ describe("V14 shared desktop instruction synchronisation",()=>{
 
 describe("V1 cloud sync reliability regressions",()=>{
  it("uses the real user_id key for every member profile pagination query",()=>{
-  const profileCalls=cloud.split("\\n").filter(line=>line.includes('apiPaged("/rest/v1/elitext_member_profiles'));
+  const profileCalls=cloud.split("\n").filter(line=>line.includes('apiPaged("/rest/v1/elitext_member_profiles'));
   expect(profileCalls).toHaveLength(4);
   expect(profileCalls.every(line=>line.includes('token,"user_id")'))).toBe(true);
  });
