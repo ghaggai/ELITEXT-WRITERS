@@ -1,7 +1,7 @@
 import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 const read=(p:string)=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
-const cloudMigration=read("supabase/migrations/20261202233000_shared_production_writers_tasks.sql");
+const cloudMigration=read("supabase/migrations/20261202165232_shared_production_writers_tasks.sql");
 const paymentPolicy=read("supabase/migrations/20261202234500_writer_earning_payment_rls.sql");
 const taskGuard=read("supabase/migrations/20261202235000_production_least_privilege_hardening.sql");
 const orderProduction=read("supabase/migrations/20261202242000_shared_order_submission_review.sql");
