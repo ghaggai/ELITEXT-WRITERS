@@ -39,12 +39,12 @@ async function apiPaged(path:string,requestedPageSize:number,token:string,stable
  const pageSize=Math.max(1,Math.min(100,Math.floor(requestedPageSize)||100));
  const stableColumns=stableOrderColumn.split(",").map(c=>c.trim());
  if(!stableColumns.length||!stableColumns.every(c=>/^[a-z_][a-z0-9_]*$/i.test(c)))throw new Error("The cloud pagination tie-break column is invalid.");
- let base=path.replace(/&limit=\\d+/g,"").replace(/\\?limit=\\d+/g,"").replace(/[?&]$/,"");
+ let base=path.replace(/&limit=\d+/g,"").replace(/\?limit=\d+/g,"").replace(/[?&]$/,"");
  if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order="+stableColumns.map(c=>c+".asc").join(",");
  else{
   const order=base.match(/[?&]order=([^&]+)/)?.[1]||"";
   for(const column of stableColumns){
-   const pattern=new RegExp("(?:^|,)\\\\s*"+column+"\\\\.(asc|desc)","i");
+   const pattern=new RegExp("(?:^|,)\\s*"+column+"\\.(asc|desc)","i");
    if(!pattern.test(order))base=base.replace(/([?&]order=[^&]+)/,"$1,"+column+".asc");
   }
  }
