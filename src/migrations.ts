@@ -203,6 +203,7 @@ export const MIGRATIONS:{version:number;name:string;sql:string[]}[]=[
 ]},
 {version:3012,name:"Reclassify invoice price uplift and add corporate income tax accounts",sql:[
  "UPDATE accounts SET name='Legacy invoice uplift clearing' WHERE code='2400'",
+ "UPDATE business_settings SET value='30' WHERE key='tax_rate' AND value='0'",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('2290','Corporation tax payable','Liability','KES',0,1)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('6700','Corporation income tax expense','Expense','KES',0,1)",
  "INSERT OR IGNORE INTO accounts(code,name,type,ccy,is_cash,system) VALUES('1310','Income tax credits and instalments','Asset','KES',0,1)"
