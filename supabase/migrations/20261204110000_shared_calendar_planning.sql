@@ -63,7 +63,7 @@ create table if not exists public.elitext_calendar_events (
  updated_at timestamptz not null default now(),
  unique (organization_id,id),
  foreign key (organization_id,calendar_owner_id) references public.elitext_memberships(organization_id,user_id) on delete cascade,
- foreign key (organization_id,task_id) references public.elitext_tasks(organization_id,id) on delete set null,
+ foreign key (organization_id,task_id) references public.elitext_tasks(organization_id,id) ;
  check(end_at>start_at)
 );
 create index if not exists ix_calendar_events_owner_start on public.elitext_calendar_events(organization_id,calendar_owner_id,start_at) where cancelled_at is null;
@@ -97,7 +97,7 @@ create policy calendar_reporting_select on public.elitext_calendar_reporting_lin
      or public.elitext_calendar_can_manage_member(organization_id,manager_user_id));
 drop policy if exists calendar_reporting_admin_write on public.elitext_calendar_reporting_lines;
 create policy calendar_reporting_admin_write on public.elitext_calendar_reporting_lines for all to authenticated
- using (exists(select 1 from public.elitext_memberships m where m.organization_id=organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')))
+ using (exists(select 1 from public.elitext_memberships m where m.organization_id=elitext_calendar_reporting_lines.organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')))
  with check (created_by=auth.uid() and exists(select 1 from public.elitext_memberships m where m.organization_id=organization_id and m.user_id=auth.uid() and m.active and m.role in ('owner','admin')));
 
 drop policy if exists calendar_events_select on public.elitext_calendar_events;
