@@ -31,7 +31,8 @@ describe("Unified order workflow",()=>{
   expect(cloud).toContain("production_workflow");
   expect(cloud).toContain("sync_shared_outbox(organization_id,device_id,event_id,entity_type,local_key,operation,payload_json,status,last_error)");
   expect(cloud).toContain("Revision:\"Revision requested\"");
-  expect(cloud).toContain("const finalStage=order.status===\"Approved\"?\"Ready for Delivery\":\"Revision\"");
+  expect(cloud).toContain("const decision=order.status===\"Approved\"?\"Approved\":\"Revision\"");
+  expect(cloud).toContain("const finalStage=decision===\"Approved\"?\"Ready for Delivery\":\"Revision\"");
  });
  it("allows actual submitted pages to exceed the requested estimate",()=>{
   expect(ops).toContain("if(to===\"Submitted\"){if(!(pg>0))");
