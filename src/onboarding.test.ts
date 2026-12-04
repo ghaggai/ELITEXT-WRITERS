@@ -29,6 +29,7 @@ describe("V3.11 secure client onboarding",()=>{
   expect(submit).toContain('status:"processing"');
   expect(submit).toContain('status:"used"');
   expect(submit).toContain("15*60*1000");
+  expect(submit).toContain('.lt("processing_at",staleBefore)');
   expect(submit).toContain("Cache-Control");
   expect(submit).toContain("preferred_contact===\"email\"");
   expect(submit).toContain("Number.isNaN(Date.parse");
