@@ -1,7 +1,7 @@
 import {describe,it,expect} from "vitest";
 import fs from "node:fs";
 
-const migration=fs.readFileSync(new URL("../supabase/migrations/20261202210000_finance_auto_ledger_posting.sql",import.meta.url),"utf8");
+const migration=fs.readFileSync(new URL("../supabase/migrations/20261202144030_finance_auto_ledger_posting.sql",import.meta.url),"utf8");
 const admin=fs.readFileSync(new URL("./web/AdminWorkspace.tsx",import.meta.url),"utf8");
 const cloud=fs.readFileSync(new URL("./web/cloud.ts",import.meta.url),"utf8");
 const rls=fs.readFileSync(new URL("../supabase/migrations/20261202223000_finance_auto_post_rls.sql",import.meta.url),"utf8");
