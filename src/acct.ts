@@ -129,6 +129,18 @@ const val=(c:string,s:string)=>c==="KES"?`l.${s}_kes`:`(CASE WHEN l.ccy='USD' TH
 export const byAccount=(ccy:string,from:string,to:string,noClose=false)=>q(`SELECT a.id,a.code,a.name,a.type,a.is_cash,COALESCE(SUM(${val(ccy,"debit")}),0) dr,COALESCE(SUM(${val(ccy,"credit")}),0) cr FROM accounts a LEFT JOIN ${LSF(noClose)} l ON l.account_id=a.id GROUP BY a.id ORDER BY a.code`,[from,to]);
 export async function balanceOf(code:string,ccy:string){const a=(await byAccount(ccy,"0000-01-01","9999-12-31")).find((r:any)=>r.code===code);if(!a)return 0;return a.type==="Asset"||a.type==="Expense"||a.type==="Cost of Sales"?a.dr-a.cr:a.cr-a.dr}
 export async function netProfit(ccy:string,from="0000-01-01",to="9999-12-31",noClose=true){const r=await byAccount(ccy,from,to,noClose);return r.reduce((s:number,a:any)=>s+(["Revenue","Cost of Sales","Expense"].includes(a.type)?a.cr-a.dr:0),0)}
+/** Books a 30% corporation-tax provision on the year's accounting profit. Tax adjustments and credits must be reviewed separately before filing. */
+export async function provisionCorporationTax(year:number){
+ must("accounting.post");if(!Number.isInteger(year)||year<2000||year>2100)throw new Error("Choose a valid tax year.");
+ const key=String(year),existing=(await q("SELECT id,number FROM journal_entries WHERE source='corp_tax_provision' AND source_id=? AND status IN('posted','pending')",[key]))[0];
+ if(existing)throw new Error(`A corporation-tax provision already exists for ${year} (${existing.number}). Reverse it before posting a replacement.`);
+ const profit=await netProfit("KES",`${year}-01-01`,`${year}-12-31`,true),tax=Math.max(0,Math.round(profit*0.30));
+ if(!tax)return {profit,tax:0,posted:false};
+ const ct=await closedThrough(),periodEnd=`${year}-12-31`,date=ct&&periodEnd<=ct?addDays(ct,1):periodEnd;
+ const r=await post({date,memo:`Estimated corporation tax provision for ${year} (30% of accounting profit; subject to tax adjustments)`,ccy:"KES",source:"corp_tax_provision",source_id:key,lines:[{a:"6700",dr:tax/100,ccy:"KES"},{a:"2290",cr:tax/100,ccy:"KES"}]});
+ await audit("corporation tax provision","accounting",r.no,`${year}: profit KES ${profit/100}, provision KES ${tax/100}`);
+ return {profit,tax,posted:true,no:r.no};
+}
 export const cashBalances=()=>q("SELECT a.code,a.name,a.ccy,COALESCE(SUM(l.orig_debit-l.orig_credit),0) bal FROM accounts a LEFT JOIN (SELECT l.* FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.status IN ('posted','reversed')) l ON l.account_id=a.id WHERE a.is_cash=1 AND a.active=1 GROUP BY a.id ORDER BY a.code");
 export const REPORTS:string[]=["Trial balance","Profit & Loss","Balance sheet","Cash flow","General ledger","Budget vs actual"];
 export type ReportOpts={from:string;to:string;ccy:string;account?:string;year?:number};
