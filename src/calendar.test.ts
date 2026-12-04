@@ -24,6 +24,8 @@ describe("shared calendar security and persistence",()=>{
   expect(migration).toContain("m.role in ('owner','admin')");
   expect(migration).toContain("calendar_reporting_admin_insert");
   expect(migration).toContain("calendar_reporting_admin_update");
+  expect(migration).toContain("trg_calendar_prevent_reporting_cycle");
+  expect(migration).toContain("would create a management cycle");
  });
  it("enforces row-level security and explicit Data API grants for every calendar table",()=>{
   for(const table of ["elitext_calendar_reporting_lines","elitext_calendar_events","elitext_calendar_notifications"])expect(migration).toContain("alter table public."+table+" enable row level security");
