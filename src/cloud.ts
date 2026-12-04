@@ -37,11 +37,17 @@ async function api(path:string,init:RequestInit={},token?:string){
 }
 async function apiPaged(path:string,requestedPageSize:number,token:string,stableOrderColumn="id"):Promise<any[]>{
  const pageSize=Math.max(1,Math.min(100,Math.floor(requestedPageSize)||100));
- if(!/^[a-z_][a-z0-9_]*$/i.test(stableOrderColumn))throw new Error("The cloud pagination tie-break column is invalid.");
- let base=path.replace(/&limit=\d+/g,"").replace(/\?limit=\d+/g,"").replace(/[?&]$/,"");
- const tieBreakerPattern=new RegExp("\\b"+stableOrderColumn+"\\.(asc|desc)","i");
- if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order="+stableOrderColumn+".asc";
- else if(!tieBreakerPattern.test(base.match(/[?&]order=([^&]+)/)?.[1]||""))base=base.replace(/([?&]order=[^&]+)/,"$1,"+stableOrderColumn+".asc");
+ const stableColumns=stableOrderColumn.split(",").map(c=>c.trim());
+ if(!stableColumns.length||!stableColumns.every(c=>/^[a-z_][a-z0-9_]*$/i.test(c)))throw new Error("The cloud pagination tie-break column is invalid.");
+ let base=path.replace(/&limit=\\d+/g,"").replace(/\\?limit=\\d+/g,"").replace(/[?&]$/,"");
+ if(!/[?&]order=/.test(base))base+=(base.includes("?")?"&":"?")+"order="+stableColumns.map(c=>c+".asc").join(",");
+ else{
+  const order=base.match(/[?&]order=([^&]+)/)?.[1]||"";
+  for(const column of stableColumns){
+   const pattern=new RegExp("(?:^|,)\\\\s*"+column+"\\\\.(asc|desc)","i");
+   if(!pattern.test(order))base=base.replace(/([?&]order=[^&]+)/,"$1,"+column+".asc");
+  }
+ }
  const all:any[]=[];
  for(let pageNo=0;pageNo<100;pageNo++){
   const separator=base.includes("?")?"&":"?",offset=pageNo*pageSize;
@@ -3265,9 +3271,9 @@ export async function calendarRows(){
  const [events,tasks,members,profiles,lines,notifications]=await Promise.all([
   apiPaged("/rest/v1/elitext_calendar_events?select=id,calendar_owner_id,title,description,location,category,color,start_at,end_at,all_day,timezone,task_id,recurrence_rule,version,created_by,updated_by,updated_at,cancelled_at"+org+"&cancelled_at=is.null&order=start_at.asc",100,token),
   apiPaged("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,done_at,version,updated_at"+org+"&deleted_at=is.null&status=not.in.(Done,Cancelled)&order=due_date.asc.nullslast",100,token),
-  apiPaged("/rest/v1/elitext_memberships?select=user_id,role,active"+org+"&active=eq.true",100,token),
-  apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name"+org,100,token),
-  apiPaged("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true",100,token),
+  apiPaged("/rest/v1/elitext_memberships?select=user_id,role,active"+org+"&active=eq.true",100,token,"user_id"),
+  apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name"+org,100,token,"user_id"),
+  apiPaged("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true",100,token,"manager_user_id,subordinate_user_id"),
   apiPaged("/rest/v1/elitext_calendar_notifications?select=id,actor_user_id,event_id,task_id,notification_type,title,body,read_at,created_at"+org+"&order=created_at.desc",100,token)
  ]);
  return {events,tasks,members:members.map((m:any)=>({...m,display_name:profiles.find((p:any)=>p.user_id===m.user_id)?.display_name||""})),lines,notifications};
