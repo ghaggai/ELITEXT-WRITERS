@@ -3262,14 +3262,15 @@ async function syncWriterRatesAndEarnings(token:string,limit:number,result:Share
 export async function calendarRows(){
  const token=await accessToken();if(!membership||!session)throw new Error("Connect your cloud account to open the shared calendar.");
  const org="&organization_id=eq."+encodeURIComponent(membership.organization_id);
- const [events,tasks,members,lines,notifications]=await Promise.all([
+ const [events,tasks,members,profiles,lines,notifications]=await Promise.all([
   apiPaged("/rest/v1/elitext_calendar_events?select=id,calendar_owner_id,title,description,location,category,color,visibility,start_at,end_at,all_day,timezone,task_id,recurrence_rule,version,created_by,updated_by,updated_at,cancelled_at"+org+"&cancelled_at=is.null&order=start_at.asc",100,token),
   apiPaged("/rest/v1/elitext_tasks?select=id,title,description,assignee_id,created_by,priority,status,due_date,done_at,version,updated_at"+org+"&deleted_at=is.null&status=not.in.(Done,Cancelled)&order=due_date.asc.nullslast",100,token),
   apiPaged("/rest/v1/elitext_memberships?select=user_id,role,active"+org+"&active=eq.true",100,token),
+  apiPaged("/rest/v1/elitext_member_profiles?select=user_id,display_name"+org,100,token),
   apiPaged("/rest/v1/elitext_calendar_reporting_lines?select=manager_user_id,subordinate_user_id,active"+org+"&active=eq.true",100,token),
   apiPaged("/rest/v1/elitext_calendar_notifications?select=id,actor_user_id,event_id,task_id,notification_type,title,body,read_at,created_at"+org+"&order=created_at.desc",100,token)
  ]);
- return {events,tasks,members,lines,notifications};
+ return {events,tasks,members:members.map((m:any)=>({...m,display_name:profiles.find((p:any)=>p.user_id===m.user_id)?.display_name||""})),lines,notifications};
 }
 export async function calendarCreateEvent(input:Record<string,unknown>){
  const token=await accessToken();if(!membership||!session)throw new Error("Cloud account is not connected.");
