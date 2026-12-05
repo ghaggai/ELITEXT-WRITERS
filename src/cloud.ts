@@ -2,6 +2,7 @@ import {pendingSyncEvents,markSyncEventSynced,recordSyncEventFailure,q,xs,me,all
 import {cloudRecordPayload,validateCloudId} from "./cloud-sync-core";
 import {authenticateSupabase,refreshSupabaseSession,signOutSupabase,type SharedAuthSession} from "./shared/cloud-auth";
 import {workingDays,holidaySet} from "./holidays";
+import {FINANCE_DOCUMENT_ENTITIES,isSameSeedAccount,isServerFinanceJournal,type AccountValue} from "./cloud-ledger-reconcile";
 
 type CloudUser={id:string;email?:string};
 type CloudSession={access_token:string;refresh_token:string;expires_at:number;user:CloudUser};
@@ -2034,7 +2035,10 @@ async function syncPayrollRuns(token:string,limit:number,result:SharedDesktopSyn
       }
      }
     }
-    if(canAccountingPost){
+    // When this desktop's own payroll journal is already in the cloud ledger, posting the
+    // server's payroll journal as well would record the same payroll twice.
+    const ownJournal=await q("SELECT m.cloud_id FROM journal_entries je JOIN sync_shared_record_map m ON m.entity_type='journal_entry' AND m.local_key=CAST(je.id AS TEXT) WHERE m.organization_id=? AND m.device_id=? AND m.sync_state='synced' AND je.source='payroll_accrual' AND je.source_id=? AND je.status='posted' LIMIT 1",[org,device,String(run.id)]);
+    if(canAccountingPost&&!ownJournal.length){
      const cloudState=await api("/rest/v1/elitext_payroll_runs?select=id,status&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(cloudRunId),{method:"GET"},token) as any[];
      if(!Array.isArray(cloudState)||cloudState.length!==1)throw new Error("The cloud payroll status could not be verified before ledger posting.");
      if(["Approved","Paid"].includes(String(cloudState[0].status))){
@@ -2215,6 +2219,30 @@ async function syncPayrollParameters(token:string,limit:number,result:SharedDesk
 }
 
 
+async function adoptSeedAccount(localId:number,local:AccountValue,remote:AccountValue):Promise<boolean>{
+ if(!isSameSeedAccount(local,remote))return false;
+ await sharedApplyLocal(()=>xs("UPDATE accounts SET name=?,ccy=? WHERE id=?",[remote.name,remote.currency,localId]));
+ return true;
+}
+/** Earlier builds flagged built-in accounts as conflicts only because the two seed sets word them differently. */
+async function healSeedAccountConflicts(token:string){
+ const org=membership!.organization_id,device=await cloudDeviceId();
+ const value=(r:any):AccountValue=>({code:String(r.code),name:String(r.name),account_type:String(r.type||r.account_type),currency:r.ccy||r.currency||null,is_cash:!!r.is_cash,is_system:!!(r.system??r.is_system),active:!!r.active});
+ const conflicts=await q("SELECT local_key,cloud_id FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='account' AND sync_state='conflict'",[org,device]);
+ for(const conflict of conflicts){
+  const local=await q("SELECT * FROM accounts WHERE id=?",[Number(conflict.local_key)]);if(!local.length)continue;
+  const remote=await api("/rest/v1/elitext_accounting_accounts?select=id,code,name,account_type,currency,is_cash,is_system,active,updated_at&organization_id=eq."+encodeURIComponent(org)+"&id=eq."+encodeURIComponent(String(conflict.cloud_id)),{method:"GET"},token) as any[];
+  if(!Array.isArray(remote)||remote.length!==1||!await adoptSeedAccount(Number(conflict.local_key),value(local[0]),value(remote[0])))continue;
+  await saveSharedDomainMap("account",String(conflict.local_key),String(remote[0].id),Math.max(1,Date.parse(remote[0].updated_at)||1),await sharedDomainFingerprint(value(remote[0])));
+  await xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type='account' AND local_key=? AND status IN('conflict','pending','failed')",[org,device,String(conflict.local_key)]);
+ }
+}
+/** True when the database posted this journal for a document this desktop holds and posts itself. */
+async function isDuplicateOfLocalDocument(journal:{journal_number:string;source_id:string|null}):Promise<boolean>{
+ if(!journal.source_id||!isServerFinanceJournal(String(journal.journal_number)))return false;
+ const rows=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND cloud_id=? AND entity_type IN("+FINANCE_DOCUMENT_ENTITIES.map(()=>"?").join(",")+") LIMIT 1",[membership!.organization_id,await cloudDeviceId(),journal.source_id,...FINANCE_DOCUMENT_ENTITIES]);
+ return rows.length>0;
+}
 async function syncAccountingJournals(token:string,limit:number,result:SharedDesktopSyncResult){
  const canPost=await cloudPermission("accounting.post",token),canView=await cloudPermission("accounting.view",token);
  if(!canPost&&!canView)return;
@@ -2235,7 +2263,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
   let localId:number;
   if(duplicate.length){
    const localValue=accountLocalValue(duplicate[0]);
-   if(await sharedDomainFingerprint(localValue)!==remoteHash)throw new Error("Cloud account "+remote.code+" differs from the local chart of accounts. Both ledgers were preserved; reconcile that account before importing this journal.");
+   if(await sharedDomainFingerprint(localValue)!==remoteHash&&!await adoptSeedAccount(Number(duplicate[0].id),localValue,remoteValue))throw new Error("Cloud account "+remote.code+" differs from the local chart of accounts. Both ledgers were preserved; reconcile that account before importing this journal.");
    localId=Number(duplicate[0].id);
   }else{
    await sharedApplyLocal(()=>xs("INSERT INTO accounts(code,name,type,ccy,is_cash,system,active) VALUES(?,?,?,?,?,?,?)",[remote.code,remote.name,remote.account_type,remote.currency,remote.is_cash?1:0,remote.is_system?1:0,remote.active?1:0]));
@@ -2315,6 +2343,7 @@ async function syncAccountingJournals(token:string,limit:number,result:SharedDes
   for(const remote of remoteJournals){
    const found=await q("SELECT local_key FROM sync_shared_record_map WHERE organization_id=? AND device_id=? AND entity_type='journal_entry' AND cloud_id=?",[org,device,remote.id]);if(found.length)continue;
    try{
+    if(await isDuplicateOfLocalDocument(remote))continue;
     const payload=await remotePayload(remote),hash=await sharedDomainFingerprint(payload),duplicate=await q("SELECT id FROM journal_entries WHERE number=?",[remote.journal_number]);
     if(duplicate.length){const localHash=await sharedDomainFingerprint(await localPayload(Number(duplicate[0].id)));if(localHash!==hash){result.errors.push({entity:"journal_entry",localId:String(duplicate[0].id),message:"A local journal has the same number but different content; manual ledger review is required."});continue;}await saveSharedDomainMap("journal_entry",String(duplicate[0].id),String(remote.id),1,hash);continue;}
     const remoteLines=await apiPaged("/rest/v1/elitext_accounting_journal_lines?select=id,account_id,debit_base_cents,credit_base_cents,debit_original_cents,credit_original_cents,currency,memo&organization_id=eq."+encodeURIComponent(org)+"&journal_id=eq."+encodeURIComponent(remote.id)+"&order=created_at.asc,id.asc",limit,token) as any[];
@@ -2348,6 +2377,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
  if(!canView)return;
  const org=membership!.organization_id,device=await cloudDeviceId(),version=(v:string)=>Math.max(1,Date.parse(v)||1);
  const accountValue=(r:any)=>({code:String(r.code),name:String(r.name),account_type:String(r.type||r.account_type),currency:r.ccy||r.currency||null,is_cash:!!r.is_cash,is_system:!!(r.system??r.is_system),active:!!r.active});
+ await healSeedAccountConflicts(token);
  if(canManage){
  const accounts=await q("SELECT * FROM accounts ORDER BY code LIMIT ?",[limit]);
  for(const row of accounts){
@@ -2360,7 +2390,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
     if(found.length){
      const r=found[0],remoteHash=await sharedDomainFingerprint(accountValue(r));
      await saveSharedDomainMap("account",key,String(r.id),version(r.updated_at),remoteHash);
-     if(remoteHash!==hash){await sharedDomainConflict("account",key,"An account with this code already exists in the cloud with different settings.");result.conflicts++;}
+     if(remoteHash!==hash&&!await adoptSeedAccount(Number(row.id),value,accountValue(r))){await sharedDomainConflict("account",key,"An account with this code already exists in the cloud with different settings.");result.conflicts++;}
     }else{
      const created=await api("/rest/v1/elitext_accounting_accounts?select=id,updated_at",{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({organization_id:org,...value,created_by:session!.user.id})},token) as any[];
      if(!Array.isArray(created)||created.length!==1)throw new Error("The cloud did not confirm the chart-of-accounts entry.");
@@ -2404,7 +2434,7 @@ async function syncAccountingMasterData(token:string,limit:number,result:SharedD
    result.errors.push({entity:"account",localId,message:"Local account settings changed but this account does not have accounting.manage permission to publish them."});continue;
   }
   const duplicate=await q("SELECT id FROM accounts WHERE code=?",[r.code]);
-  if(duplicate.length){const local=await q("SELECT * FROM accounts WHERE id=?",[Number(duplicate[0].id)]);if(await sharedDomainFingerprint(accountValue(local[0]))!==hash){result.errors.push({entity:"account",localId:String(duplicate[0].id),message:"A local account with this code differs from the cloud chart of accounts."});continue;}await saveSharedDomainMap("account",String(duplicate[0].id),String(r.id),version(r.updated_at),hash);}
+  if(duplicate.length){const local=await q("SELECT * FROM accounts WHERE id=?",[Number(duplicate[0].id)]);if(await sharedDomainFingerprint(accountValue(local[0]))!==hash&&!await adoptSeedAccount(Number(duplicate[0].id),accountValue(local[0]),value)){result.errors.push({entity:"account",localId:String(duplicate[0].id),message:"A local account with this code differs from the cloud chart of accounts."});continue;}await saveSharedDomainMap("account",String(duplicate[0].id),String(r.id),version(r.updated_at),hash);}
   else{await sharedApplyLocal(()=>xs("INSERT INTO accounts(code,name,type,ccy,is_cash,system,active) VALUES(?,?,?,?,?,?,?)",[r.code,r.name,r.account_type,r.currency,r.is_cash?1:0,r.is_system?1:0,r.active?1:0]));const inserted=await q("SELECT last_insert_rowid() AS id"),localId=String(inserted[0]?.id||"");if(!localId)throw new Error("Downloaded account could not be mapped locally.");await saveSharedDomainMap("account",localId,String(r.id),version(r.updated_at),hash);}
  }
  if(canManage){
@@ -2764,7 +2794,7 @@ async function syncProductionTaskRecords(token:string,limit:number,result:Shared
  const fingerprint=(v:any)=>sharedDomainFingerprint(v);
  const canAssignOrders=await cloudPermission("orders.assign",token),canUpdateStages=await cloudPermission("orders.update_stage",token),canReviewOrders=await cloudPermission("orders.review",token)||canUpdateStages;
  if(canAssignOrders||canUpdateStages||canReviewOrders||allowed("orders.view")||allowed("portal.writer")){
-  const workflows=await apiPaged("/rest/v1/elitext_order_workflows?select=order_id,assigned_to,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc",limit,token) as any[];
+  const workflows=await apiPaged("/rest/v1/elitext_order_workflows?select=order_id,assigned_to,production_stage,paused_from_stage,version,updated_at&organization_id=eq."+encodeURIComponent(org)+"&order=updated_at.asc",limit,token,"order_id") as any[];
   const cloudOrders=await apiPaged("/rest/v1/elitext_orders?select=id,version,pages_submitted,pages_approved,status&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
   if(canAssignOrders||canUpdateStages||canReviewOrders||allowed("portal.writer")){
    const localOrders=await q("SELECT id,writer_id,status,pages_submitted,pages_approved FROM orders ORDER BY id LIMIT ?",[limit]);
@@ -3087,7 +3117,7 @@ async function syncOwnerRecords(token:string,limit:number,result:SharedDesktopSy
  const cloudUserForLocal=async(username:string|null)=>{if(!username)return null;if(username===me()?.username)return session!.user.id;const users=await q("SELECT full_name FROM users WHERE lower(username)=lower(?) AND active=1",[username]);if(users.length!==1)return null;const matches=memberProfiles.filter((p:any)=>String(p.display_name||"").trim().toLowerCase()===String(users[0].full_name||"").trim().toLowerCase());return matches.length===1?String(matches[0].user_id):null};
  const fail=async(entity:string,key:string,error:unknown)=>{const message=String((error as Error)?.message||error).slice(0,500);result.errors.push({entity,localId:key,message});await sharedDomainFailure(entity,key,error)};
  const ack=async(entity:string,key:string)=>xs("UPDATE sync_shared_outbox SET status='synced',synced_at=CURRENT_TIMESTAMP,last_error=NULL,next_attempt_at=NULL WHERE organization_id=? AND device_id=? AND entity_type=? AND local_key=? AND status='pending'",[org,device,entity,key]);
- const remoteProfiles=await apiPaged("/rest/v1/elitext_owner_profiles?select=organization_id,user_id,employee_id,writer_id,updated_at&organization_id=eq."+encodeURIComponent(org),limit,token) as any[];
+ const remoteProfiles=await apiPaged("/rest/v1/elitext_owner_profiles?select=organization_id,user_id,employee_id,writer_id,updated_at&organization_id=eq."+encodeURIComponent(org),limit,token,"user_id") as any[];
  if(canManage){
   const locals=await q("SELECT p.* FROM owner_profiles p WHERE NOT EXISTS(SELECT 1 FROM sync_shared_record_map m WHERE m.organization_id=? AND m.device_id=? AND m.entity_type='owner_profile' AND m.local_key=CAST(p.user_id AS TEXT) AND m.sync_state IN('synced','conflict')) OR EXISTS(SELECT 1 FROM sync_shared_outbox o WHERE o.organization_id=? AND o.device_id=? AND o.entity_type='owner_profile' AND o.local_key=CAST(p.user_id AS TEXT) AND o.status='pending' AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=CURRENT_TIMESTAMP)) ORDER BY p.user_id LIMIT ?",[org,device,org,device,limit]);
   for(const local of locals){
