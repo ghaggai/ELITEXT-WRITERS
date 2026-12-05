@@ -76,7 +76,9 @@ describe("V14.0 shared desktop and browser identity",()=>{
   expect(desktop).toContain("Neither side was overwritten; reconcile both copies");
   expect(desktopApp).not.toContain("SharedCloudWorkflow");
   expect(desktopApp).toContain("One shared workflow. Assignment and stage changes sync");
-  expect(desktopApp).toContain("await syncOrderChanges()");
+  // Order changes sync in the background so the screen never waits for the network.
+  expect(desktopApp).toContain("const id=await O.createOrder(f);bump();");
+  expect(desktopApp).toContain("syncCloudRecords()},700)");
   expect(desktopApp).toContain("Cloud.syncSharedDesktopRecords(100)");
  });
  it("surfaces the same connected-device list in desktop cloud settings",()=>{

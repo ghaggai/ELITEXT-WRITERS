@@ -3,6 +3,7 @@ import {useC} from "./ctx";
 import * as L from "./lib";
 import {lineTotal,totals,r2,today,usd,METHODS} from "./calc";
 import {PageHeader} from "./ui";
+import {Btn} from "./busy-button";
 
 const q=L.q,x=L.x,note=L.note,confirmBox=L.confirmBox;
 function useRows(sql:string,args:any[]=[]){
@@ -54,13 +55,13 @@ export function CreditNotes(){
  };
  const rows=useRows("SELECT n.*,i.number invoice_number FROM credit_notes n JOIN invoices i ON i.id=n.invoice_id ORDER BY n.issue_date DESC,n.id DESC");
  const issue=async(r:any)=>{if(!await confirmBox("Issue credit note "+r.number+" for "+usd(r.total)+"? Issued credit notes are immutable."))return;try{await x("UPDATE credit_notes SET status='issued' WHERE id=? AND status='draft'",[r.id]);await L.audit("issue","credit_note",r.id,r.number);bump()}catch(e){note(e)}};
- return <><PageHeader title="Credit notes">{canEdit&&<button className="btn" onClick={()=>setCreating(v=>!v)}>{creating?"Close":"＋ New credit note"}</button>}</PageHeader>
+ return <><PageHeader title="Credit notes">{canEdit&&<Btn className="btn" onClick={()=>setCreating(v=>!v)}>{creating?"Close":"＋ New credit note"}</Btn>}</PageHeader>
  <p className="mut">Create a traceable credit against an issued invoice. Drafts can be reviewed before issue; issued credit notes are immutable and synchronise to the organisation cloud.</p>
  {creating&&canEdit&&<div className="card" style={{marginBottom:14}}><h2>New credit note</h2><div className="f2"><label className="f">Original invoice<select value={invoiceId} onChange={e=>setInvoiceId(e.target.value)}><option value="">Select issued invoice…</option>{invoiceRows.map(r=><option key={r.id} value={r.id}>{r.number} · {r.client} · {usd(r.total)}</option>)}</select></label><Field label="Credit note date" type="date" value={date} onChange={setDate}/></div>
  <Field label="Reason" value={reason} onChange={setReason}/>
  {invoice&&<><p className="mut">Invoice {invoice.number}: {usd(invoice.total)} · Previously issued credits: {usd(Number(previous[0]?.total||0))} · Remaining credit allowance: {usd(r2(Number(invoice.total)-Number(previous[0]?.total||0)))}</p><h3>Credit lines</h3><table><thead><tr><th>Description</th><th>Quantity</th><th>Rate (USD)</th><th>Discount %</th><th className="r">Line total</th></tr></thead><tbody>{items.map((r,i)=><tr key={i}><td><input value={r.description} onChange={e=>update(i,"description",e.target.value)}/></td><td><input type="number" min="0.01" step="0.01" max={r.originalQty} value={r.qty} onChange={e=>update(i,"qty",e.target.value)}/></td><td><input type="number" min="0" step="0.01" value={r.rate} onChange={e=>update(i,"rate",e.target.value)}/></td><td><input type="number" min="0" max="100" step="0.01" value={r.disc} onChange={e=>update(i,"disc",e.target.value)}/></td><td className="r">{usd(lineTotal(Number(r.qty),Number(r.rate),Number(r.disc)))}</td></tr>)}</tbody></table><div className="row" style={{justifyContent:"flex-end",gap:18}}><span>Subtotal <b>{usd(amount.sub)}</b></span><span>Tax <b>{usd(amount.tax)}</b></span><span>Total <b>{usd(amount.total)}</b></span></div></>}
- <div className="row" style={{marginTop:12}}><button className="btn" disabled={busy||!invoice} onClick={()=>create().catch(note)}>{busy?"Saving…":"Save draft credit note"}</button><button className="btn s" onClick={()=>setCreating(false)}>Cancel</button></div></div>}
- <div className="card"><table><thead><tr><th>Credit note</th><th>Invoice</th><th>Date</th><th>Reason</th><th className="r">Total (USD)</th><th>Status</th><th/></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td><b>{r.number}</b></td><td>{r.invoice_number}</td><td>{r.issue_date}</td><td>{r.reason}</td><td className="r">{usd(r.total)}</td><td><span className={"b "+r.status}>{r.status}</span></td><td className="r">{canEdit&&r.status==="draft"&&<button className="btn s sm" onClick={()=>issue(r)}>Issue</button>}</td></tr>)}</tbody></table>{!rows.length&&<p className="empty">No credit notes recorded.</p>}</div></>;
+ <div className="row" style={{marginTop:12}}><Btn className="btn" disabled={busy||!invoice} onClick={()=>create().catch(note)}>{busy?"Saving…":"Save draft credit note"}</Btn><Btn className="btn s" onClick={()=>setCreating(false)}>Cancel</Btn></div></div>}
+ <div className="card"><table><thead><tr><th>Credit note</th><th>Invoice</th><th>Date</th><th>Reason</th><th className="r">Total (USD)</th><th>Status</th><th/></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td><b>{r.number}</b></td><td>{r.invoice_number}</td><td>{r.issue_date}</td><td>{r.reason}</td><td className="r">{usd(r.total)}</td><td><span className={"b "+r.status}>{r.status}</span></td><td className="r">{canEdit&&r.status==="draft"&&<Btn className="btn s sm" onClick={()=>issue(r)}>Issue</Btn>}</td></tr>)}</tbody></table>{!rows.length&&<p className="empty">No credit notes recorded.</p>}</div></>;
 }
 
 export function Refunds(){
@@ -82,12 +83,12 @@ export function Refunds(){
   }catch(e){if(id)await x("DELETE FROM refunds WHERE id=?",[id]).catch(()=>{});throw e}
   finally{setBusy(false)}
  };
- return <><PageHeader title="Refunds">{canEdit&&<button className="btn" onClick={()=>setCreating(v=>!v)}>{creating?"Close":"＋ Record refund"}</button>}</PageHeader>
+ return <><PageHeader title="Refunds">{canEdit&&<Btn className="btn" onClick={()=>setCreating(v=>!v)}>{creating?"Close":"＋ Record refund"}</Btn>}</PageHeader>
  <p className="mut">Refunds are recorded separately from original payments. They cannot exceed the remaining refundable amount and are synchronised as immutable financial records.</p>
  {creating&&canEdit&&<div className="card" style={{marginBottom:14}}><h2>Record refund</h2><label className="f">Original payment<select value={paymentId} onChange={e=>{setPaymentId(e.target.value);setAmount("")}}><option value="">Select payment…</option>{payments.filter(p=>Number(p.amount)-Number(p.refunded)>0.004).map(p=><option key={p.id} value={p.id}>{p.invoice_number} · {p.reference} · paid {usd(p.amount)} · refundable {usd(r2(Number(p.amount)-Number(p.refunded)))}</option>)}</select></label>
  {payment&&<p className="mut">Original payment {payment.reference}: {usd(payment.amount)} · Already refunded: {usd(payment.refunded)} · Available: {usd(available)}</p>}
  <div className="f2"><Field label="Refund amount (USD)" type="number" min="0.01" step="0.01" value={amount} onChange={setAmount}/><Field label="Refund date" type="date" value={date} onChange={setDate}/><label className="f">Refund method<select value={method} onChange={e=>setMethod(e.target.value)}>{METHODS.map(([key,label])=><option key={key}>{label}</option>)}</select></label><Field label="Refund transaction reference" value={reference} onChange={setReference}/></div>
  <label className="f">Notes<textarea rows={3} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
- <div className="row" style={{marginTop:12}}><button className="btn" disabled={busy||!payment} onClick={()=>save().catch(note)}>{busy?"Saving…":"Save refund"}</button><button className="btn s" onClick={()=>setCreating(false)}>Cancel</button></div></div>}
+ <div className="row" style={{marginTop:12}}><Btn className="btn" disabled={busy||!payment} onClick={()=>save().catch(note)}>{busy?"Saving…":"Save refund"}</Btn><Btn className="btn s" onClick={()=>setCreating(false)}>Cancel</Btn></div></div>}
  <div className="card"><table><thead><tr><th>Date</th><th>Invoice</th><th>Original payment</th><th>Refund reference</th><th>Method</th><th className="r">Amount (USD)</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td>{r.date}</td><td>{r.invoice_number}</td><td>{r.payment_reference}</td><td>{r.reference}</td><td>{r.method}</td><td className="r">{usd(r.amount)}</td></tr>)}</tbody></table>{!rows.length&&<p className="empty">No refunds recorded.</p>}</div></>;
 }

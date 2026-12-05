@@ -6,6 +6,7 @@ import SCHEMA from "./schema.sql?raw";
 import elx from "./assets/elitext.png";
 import dng from "./assets/donga.png";
 import {today,fmtNo} from "./calc";
+import {activity} from "./activity";
 import {needPerm,hashPw,verifyPw,passwordProblem,auditHash,GENESIS} from "./security";
 import {runMigrations,dumpAll,restoreAll} from "./migrate";
 import type {Db} from "./migrate";
@@ -45,7 +46,7 @@ export const xs=(s:string,a:any[]=[])=>{
 let actor:any=null;let chain:Promise<any>=Promise.resolve();
 export const setActor=(a:any)=>{actor=a};export const me=()=>actor;
 export const allowed=(p:string)=>!!actor&&(actor.admin||actor.perms.has(p));
-export const x=(s:string,a:any[]=[])=>{if(!actor)return Promise.reject(new Error("Not signed in."));const p=needPerm(s);if(p&&!p.includes("*")&&!p.some(allowed))return Promise.reject(new Error(`Permission denied (${p[0]}). Ask the administrator for access.`));return xs(s,a)};
+export const x=(s:string,a:any[]=[])=>{if(!actor)return Promise.reject(new Error("Not signed in."));const p=needPerm(s);if(p&&!p.includes("*")&&!p.some(allowed))return Promise.reject(new Error(`Permission denied (${p[0]}). Ask the administrator for access.`));return xs(s,a).then(r=>{activity.writes++;return r})};
 
 /** Queue an explicit domain event for future authenticated cloud sync. Never enqueue arbitrary SQL. */
 export async function queueSyncEvent(entityType:"client_interaction",entityId:string,payload:Record<string,unknown>){
@@ -74,7 +75,7 @@ export async function recordSyncEventFailure(eventId:string,error:string){
  await xs("UPDATE sync_outbox SET attempt_count=attempt_count+1,last_error=?,next_attempt_at=datetime('now','+' || min(3600,30 * (1 << min(attempt_count,7))) || ' seconds') WHERE event_id=? AND status='pending'",[String(error).slice(0,1000),eventId]);
 }
 
-export const note=(m:any)=>message(String(m?.message||m),{title:"Elitext Writers Manager"});
+export const note=(m:any)=>{activity.errors++;return message(String(m?.message||m),{title:"Elitext Writers Manager"})};
 export const confirmBox=(m:string)=>ask(m,{title:"Please confirm",kind:"warning"});
 export const audit=(action:string,entity:string,id:any,detail="",before:any=null,after:any=null)=>{
  const job=chain.then(async()=>{const last=(await q("SELECT hash FROM audit_logs WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1"))[0];const prev=last?.hash||GENESIS;
