@@ -25,7 +25,7 @@ describe("Unified order workflow",()=>{
   // Order changes sync in the background so the screen never waits for the network.
   expect(desktop).toContain("const id=await O.createOrder(f);bump();");
   expect(desktop).toContain("syncCloudRecords()},700)");
-  expect(desktop).toContain("Cloud.syncOperationalRecords(100)");
+  expect(desktop).toContain("Cloud.syncOperationalRecords(250)");
   expect(desktop).toContain("Cloud.syncSharedDesktopRecords(100)");
  });
  it("maps local stage changes through valid cloud transitions and avoids replaying completed reviews",()=>{
